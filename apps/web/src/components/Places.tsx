@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { addPlace, deletePlace, listPlaces, updatePlaceCategory, updatePlaceRadius } from '../lib/api';
+import { addPlace, countOpenByPlace, deletePlace, listPlaces, updatePlaceCategory, updatePlaceRadius } from '../lib/api';
+import { PlaceEditSheet } from './PlaceEditSheet';
 import { CATEGORIES, categoryName, placeLabel, shopName } from '../lib/labels';
 import { findExistingPlace, directionsUrl, categoryFromName } from '../lib/placeSearch';
 import type { Household, Place } from '../lib/types';
@@ -17,7 +18,7 @@ const TodoMap = lazy(() => import('./TodoMap'));
 const RADII = [100, 150, 250, 500, 1000];
 
 export function Places({ household }: { household: Household }) {
-  const { t } = useI18n();
+  const { t, tn } = useI18n();
   const toast = useToast();
   const [places, setPlaces] = useState<Place[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -25,11 +26,13 @@ export function Places({ household }: { household: Household }) {
   const { resolved } = useTheme();
   const { here, locate } = useHere(wide);
   const [selected, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Place | null>(null);
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const pins = useMemo(() => buildPins(places, new Map(), {}, (p) => placeLabel(p, t)), [places, t]);
   const [key, setKey] = useState(0); // remounts the search box after adding, so it is empty again
 
   const load = useCallback(async () => {
-    try { setPlaces(await listPlaces(household.id)); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    try { setPlaces(await listPlaces(household.id)); setCounts(await countOpenByPlace(household.id).catch(() => ({}))); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   }, [household.id]);
   useEffect(() => { void load(); }, [load]);
 
@@ -73,8 +76,8 @@ export function Places({ household }: { household: Household }) {
         <div className={`card place${selected === p.id ? ' sel' : ''}`} key={p.id} onClick={() => setSelected(p.id)}>
           <div className="row spread">
             <div className="rt">
-              <strong><Icon name={p.kind === 'category' ? 'store' : 'pin'} size={16} /> {placeLabel(p, t)}</strong>
-              <span className="muted">{p.address ?? (p.kind === 'category' ? t('places.kindCategory') : t('places.kindFixed'))}</span>
+              <strong><Icon name={p.kind === 'category' ? 'store' : 'pin'} size={16} /> {placeLabel(p, t)}{p.silent && <span className="chip plain quiet-tag">{t('places.quietTag')}</span>}</strong>
+              <span className="muted">{[p.address ?? (p.kind === 'category' ? t('places.kindCategory') : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : ''].filter(Boolean).join(' · ')}</span>
             </div>
             {p.lat != null && p.lon != null && <a className="btn small" href={directionsUrl({ lat: p.lat, lon: p.lon })} target="_blank" rel="noreferrer"><Icon name="navigate" size={14} />{t('where.directions')}</a>}
           </div>
@@ -92,12 +95,14 @@ export function Places({ household }: { household: Household }) {
                 </select>
               </label>
             )}
-            <button className="btn small danger" onClick={() => confirm(t('places.confirmDelete', { name: placeLabel(p, t) })) && void run(() => deletePlace(p.id))}>{t('common.delete')}</button>
+            <button className="btn small" onClick={(e) => { e.stopPropagation(); setEditing(p); }}><Icon name="edit" size={14} />{t('places.edit')}</button>
+            <button className="btn small danger" onClick={() => confirm(counts[p.id] ? t('places.confirmDeleteN', { name: placeLabel(p, t), n: counts[p.id] }) : t('places.confirmDelete', { name: placeLabel(p, t) })) && void run(() => deletePlace(p.id))}>{t('common.delete')}</button>
           </div>
         </div>
       ))}
       </div>
       </div>
+      {editing && <PlaceEditSheet place={editing} others={places.filter((x) => x.id !== editing.id)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast({ text: t('places.saved2') }); void load(); }} />}
       {wide && (
         <div className="places-map">
           <Suspense fallback={<div className="map" />}>

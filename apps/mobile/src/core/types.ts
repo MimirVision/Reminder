@@ -8,6 +8,8 @@ export type PlaceRow = {
   lat: number | null;
   lon: number | null;
   radius_m: number;
+  /** A quiet place: its to-dos never ring on arrival (a list of house jobs kept at Home). */
+  silent?: boolean;
 };
 
 export type MemoryRow = {
@@ -16,7 +18,7 @@ export type MemoryRow = {
   status: 'inbox' | 'active' | 'done' | 'dismissed';
   place_id: string | null;
   snoozed_until: string | null;
-  place_trigger?: 'arrive' | 'leave'; // ring when you arrive at the place (default) or when you leave it
+  place_trigger?: 'arrive' | 'leave' | 'none'; // ring when you arrive at the place (default), when you leave it, or never (a quiet to-do kept at the place)
 };
 
 // A concrete shop found for a category place ("any pharmacy").

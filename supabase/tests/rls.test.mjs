@@ -24,7 +24,7 @@ await db.exec(`
   grant usage on schema auth, storage to authenticated;
   grant select, insert, update, delete on storage.objects to authenticated;
 `);
-const MIGRATIONS = ['0001_init.sql', '0002_capture_keys.sql', '0003_maintenance.sql', '0004_suggestions.sql', '0005_hardening.sql', '0006_facts_and_custom_tasks.sql', '0007_feed_keys.sql', '0008_due_dates_and_addresses.sql', '0009_repeat_pushes_recap.sql', '0010_ai_limits_and_account_delete.sql', '0011_assignee_and_pin.sql', '0012_due_pushes.sql', '0013_todo_details.sql', '0014_tags_and_order.sql', '0015_duration_and_travel.sql', '0016_post_alerts.sql', '0017_post_sessions.sql', '0018_post_setup.sql', '0019_place_trigger.sql', '0020_condition_items.sql', '0021_weather_rules.sql', '0022_house_register.sql', '0023_weather_places.sql', '0024_weather_todos.sql'];
+const MIGRATIONS = ['0001_init.sql', '0002_capture_keys.sql', '0003_maintenance.sql', '0004_suggestions.sql', '0005_hardening.sql', '0006_facts_and_custom_tasks.sql', '0007_feed_keys.sql', '0008_due_dates_and_addresses.sql', '0009_repeat_pushes_recap.sql', '0010_ai_limits_and_account_delete.sql', '0011_assignee_and_pin.sql', '0012_due_pushes.sql', '0013_todo_details.sql', '0014_tags_and_order.sql', '0015_duration_and_travel.sql', '0016_post_alerts.sql', '0017_post_sessions.sql', '0018_post_setup.sql', '0019_place_trigger.sql', '0020_condition_items.sql', '0021_weather_rules.sql', '0022_house_register.sql', '0023_weather_places.sql', '0024_weather_todos.sql', '0025_beredskap.sql', '0026_quiet_places.sql'];
 const runMigration = (f) => db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 for (const f of MIGRATIONS) await runMigration(f);
 // upgrade.sql is pasted again by hand after every update, so every migration it contains (0006 on) must survive a second run.
@@ -516,6 +516,24 @@ for (const t of ['post_alert_accounts', 'post_alert_seen', 'post_alert_devices',
     assert.equal((await db.query(`select remind_travel from memories where body = 'buy paracetamol'`)).rows[0].remind_travel, false, 'off by default');
     await rejects(() => db.query(`insert into memories (household_id, body, duration_min) values ($1, 'x', 0)`, [hid]), /memories_duration_valid|check constraint/);
     await rejects(() => db.query(`insert into memories (household_id, body, duration_min) values ($1, 'x', 2000)`, [hid]), /memories_duration_valid|check constraint/);
+  });
+}
+
+// 0026: quiet places and "no ping" to-dos.
+{
+  await as(A, async () => {
+    const ikeaId = (await db.query(`insert into places (household_id, name, kind, lat, lon, radius_m) values ($1, 'Old flat', 'fixed', 59.93, 10.9, 150) returning id`, [hid])).rows[0].id;
+    assert.equal((await db.query(`select silent from places where id = $1`, [ikeaId])).rows[0].silent, false, 'places ring by default');
+    await db.query(`update places set silent = true where id = $1`, [ikeaId]);
+    assert.equal((await db.query(`select silent from places where id = $1`, [ikeaId])).rows[0].silent, true);
+    await db.query(`update places set name = 'Home', address = 'New street 1' where id = $1`, [ikeaId]);
+    const r = (await db.query(`select name, address, lat, lon from places where id = $1`, [ikeaId])).rows[0];
+    assert.deepEqual([r.name, r.address, r.lat, r.lon], ['Home', 'New street 1', 59.93, 10.9], 'a place can be renamed and keeps its spot');
+    const id = (await db.query(`insert into memories (household_id, body, place_id, place_trigger) values ($1, 'fix the gutter', $2, 'none') returning id`, [hid, ikeaId])).rows[0].id;
+    assert.equal((await db.query(`select place_trigger from memories where id = $1`, [id])).rows[0].place_trigger, 'none');
+    await db.query(`delete from places where id = $1`, [ikeaId]);
+    const after = (await db.query(`select place_id, place_trigger from memories where id = $1`, [id])).rows[0];
+    assert.deepEqual([after.place_id, after.place_trigger], [null, 'none'], 'deleting a place leaves its to-dos without a place');
   });
 }
 

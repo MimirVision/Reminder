@@ -194,3 +194,27 @@ test('"when I leave" for a kind of shop: leaving one shop you were never at does
   assert.deepEqual(r.notice?.memoryIds, ['d']);
   assert.equal(r.state.home.inside, false);
 });
+
+test('quiet: a "no ping" to-do and a quiet place never ring on arrival, but "when I leave" still does', () => {
+  const quietHome = { ...home, silent: true };
+  const t0 = Date.parse('2026-10-08T08:00:00Z');
+  // a to-do set to "no ping" at an ordinary place
+  const plain = onRegionEvent({ placeId: 'home', label: 'Home', places: [home], memories: [mem('q', 'home', { place_trigger: 'none', body: 'fix the gutter' }), mem('k', 'home', { body: 'water the plants' })], type: 'enter', state: {}, now: t0 });
+  assert.deepEqual(plain.notice?.memoryIds, ['k'], 'only the one that pings rings');
+  // a quiet place: nothing rings on arrival
+  const quiet = onRegionEvent({ placeId: 'home', label: 'Home', places: [quietHome], memories: [mem('k', 'home', { body: 'water the plants' }), mem('q', 'home', { place_trigger: 'none' })], type: 'enter', state: {}, now: t0 });
+  assert.equal(quiet.notice, null);
+  assert.equal(quiet.outcome, 'nothing-due');
+  // ...but an explicit "when I leave" there still rings, once you had arrived
+  const base = { placeId: 'home', label: 'Home', places: [quietHome], memories: [mem('d', 'home', { place_trigger: 'leave', body: 'take the bins' })] };
+  const arrived = onRegionEvent({ ...base, type: 'enter', state: {}, now: t0 });
+  assert.equal(arrived.notice, null);
+  assert.deepEqual(onRegionEvent({ ...base, type: 'exit', state: arrived.state, now: t0 + 3600_000 }).notice?.memoryIds, ['d']);
+});
+
+test('quiet places are not watched at all, so they do not use one of the 20 regions', () => {
+  const places = [home, { ...home, id: 'cabin', name: 'Cabin', silent: true }];
+  const memories = [mem('a', 'home', { place_trigger: 'none' }), mem('b', 'cabin'), mem('c', 'cabin', { place_trigger: 'leave' })];
+  assert.deepEqual(selectRegions({ places, memories, pois: {}, here: null }).map((r) => r.placeId), ['cabin'], 'home has only quiet to-dos; the cabin has a "when I leave" one');
+  assert.deepEqual(selectRegions({ places, memories: [mem('a', 'home', { place_trigger: 'none' }), mem('b', 'cabin')], pois: {}, here: null }), []);
+});

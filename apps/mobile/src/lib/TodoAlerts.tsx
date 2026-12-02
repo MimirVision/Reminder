@@ -8,7 +8,7 @@ import { font, useTheme } from './theme';
 
 // The reminders for a to-do, in plain sight once it has a date: when to ring before it starts, "tell me when to leave" (drive time to the
 // place), and how long it takes.
-export function TodoAlerts({ value, onChange, hasDate, hasTime, hasPlace, placeFixed }: { value: Details; onChange: (d: Details) => void; hasDate: boolean; hasTime: boolean; hasPlace: boolean; placeFixed: boolean }) {
+export function TodoAlerts({ value, onChange, hasDate, hasTime, hasPlace, placeFixed, quietPlace }: { value: Details; onChange: (d: Details) => void; hasDate: boolean; hasTime: boolean; hasPlace: boolean; placeFixed: boolean; /** The name of the place, when it is a quiet one. */ quietPlace?: string }) {
   const th = useTheme();
   const { t } = useI18n();
   const canTravel = hasDate && hasTime && hasPlace;
@@ -18,11 +18,13 @@ export function TodoAlerts({ value, onChange, hasDate, hasTime, hasPlace, placeF
         <View style={{ gap: 6, paddingVertical: 8 }}>
           <Text style={{ color: th.muted, fontSize: 15, fontFamily: font.body }}>{t('alerts.at')}</Text>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            {(['arrive', 'leave'] as const).map((k) => (
+            {(['arrive', 'leave', 'none'] as const).map((k) => (
               <Chip key={k} label={t(`alerts.${k}` as 'alerts.arrive')} on={value.place_trigger === k} onPress={() => onChange({ ...value, place_trigger: k })} />
             ))}
           </View>
           {value.place_trigger === 'leave' && <Text style={{ color: th.muted, fontSize: 13, lineHeight: 18, fontFamily: font.body }}>{t('alerts.leaveHint')}</Text>}
+          {value.place_trigger === 'none' && <Text style={{ color: th.muted, fontSize: 13, lineHeight: 18, fontFamily: font.body }}>{t('alerts.noneHint')}</Text>}
+          {value.place_trigger === 'arrive' && quietPlace ? <Text style={{ color: th.muted, fontSize: 13, lineHeight: 18, fontFamily: font.body }}>{t('alerts.quietHint', { place: quietPlace })}</Text> : null}
         </View>
       )}
       {hasDate && (

@@ -94,7 +94,7 @@ export type NewMemory = {
   tags?: string[];
   duration_min?: number | null;
   remind_travel?: boolean;
-  place_trigger?: 'arrive' | 'leave';
+  place_trigger?: 'arrive' | 'leave' | 'none';
   remind_before?: number | null;
   capture_lat?: number | null;
   capture_lon?: number | null;
@@ -270,6 +270,19 @@ export async function resolveWhere(householdId: string, where: Where, places: Pl
 
 export async function updatePlaceCategory(id: string, category: string | null) {
   check(await supabase.from('places').update({ category }).eq('id', id));
+}
+
+/** How many open to-dos are kept at each place (to warn before a place is deleted: its to-dos would be left without one). */
+export async function countOpenByPlace(householdId: string): Promise<Record<string, number>> {
+  const rows = check(await supabase.from('memories').select('place_id').eq('household_id', householdId).in('status', ['inbox', 'active']).not('place_id', 'is', null)) as { place_id: string }[];
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.place_id] = (out[r.place_id] ?? 0) + 1;
+  return out;
+}
+
+/** Rename a place, move it (a new address and spot), or make it quiet. Whatever is left out stays as it was. */
+export async function updatePlace(id: string, patch: { name?: string; address?: string | null; lat?: number; lon?: number; silent?: boolean }) {
+  check(await supabase.from('places').update(patch).eq('id', id));
 }
 
 export async function deletePlace(id: string) {

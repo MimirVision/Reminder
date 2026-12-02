@@ -1,4 +1,5 @@
 import type { MemoryRow, PlaceRow } from './types.ts';
+import { effectiveTrigger } from './trigger.ts';
 
 // Notification policy (docs/DESIGN.md §7): fire once per visit, with a cooldown, and never for snoozed memories.
 export const PLACE_COOLDOWN_MS = 3 * 3600_000;
@@ -60,7 +61,8 @@ export function onRegionEvent(args: {
 
   const next: PlaceVisitState = { ...prev, inside: true, insideIds: args.regionId ? [...new Set([...(prev.insideIds ?? []), args.regionId])] : prev.insideIds };
   const cooling = prev.lastNotifiedAt != null && args.now - prev.lastNotifiedAt < PLACE_COOLDOWN_MS;
-  const due = args.memories.filter((m) => awake(m) && m.place_trigger !== 'leave');
+  const place = args.places.find((p) => p.id === args.placeId);
+  const due = args.memories.filter((m) => awake(m) && effectiveTrigger(m, place) === 'arrive');
 
   if (cooling || due.length === 0) {
     return { notice: null, state: { ...args.state, [args.placeId]: next }, outcome: cooling ? 'cooldown' : 'nothing-due' };

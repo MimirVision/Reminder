@@ -789,3 +789,4 @@ body.wall .toast-dock { left: 0; }
 .dash-toolbar .group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
 .dash-toolbar .group:has(.chipbtn) { flex-wrap: wrap; white-space: normal; }
 .dash-toolbar .group > .muted { font-size: 13px; }
+.quiet-tag { margin-left: 8px; font-size: 11px; }

@@ -60,6 +60,11 @@ export async function addPlace(p: Omit<Place, 'id'>): Promise<Place> {
   return check(await supabase.from('places').insert(p).select().single()) as Place;
 }
 
+/** Rename a place, move it (a new address and spot), or make it quiet. Whatever is left out stays as it was. */
+export async function updatePlace(id: string, patch: { name?: string; address?: string | null; lat?: number; lon?: number; silent?: boolean }) {
+  check(await supabase.from('places').update(patch).eq('id', id));
+}
+
 export async function deletePlace(id: string) {
   check(await supabase.from('places').delete().eq('id', id));
 }
@@ -154,7 +159,7 @@ export type NewMemory = {
   tags?: string[];
   duration_min?: number | null;
   remind_travel?: boolean;
-  place_trigger?: 'arrive' | 'leave';
+  place_trigger?: 'arrive' | 'leave' | 'none';
   capture_lat: number | null;
   capture_lon: number | null;
 };

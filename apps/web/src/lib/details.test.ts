@@ -36,3 +36,14 @@ test('tags are sent when used and when changed', () => {
   assert.deepEqual(changedFields({ ...emptyDetails(), tags: ['a'] }, { ...emptyDetails(), tags: [] }, false), { tags: ['a'] });
   assert.deepEqual(changedFields({ ...emptyDetails(), tags: [] }, { ...emptyDetails(), tags: ['a'] }, false), { tags: [] });
 });
+
+test('the place ping: arrive is the default and is not sent; leave and "no ping" are', () => {
+  assert.equal(detailsOf({ place_trigger: 'none' }).place_trigger, 'none');
+  assert.equal(detailsOf({ place_trigger: 'leave' }).place_trigger, 'leave');
+  assert.equal(detailsOf({ place_trigger: 'sideways' as 'arrive' }).place_trigger, 'arrive');
+  assert.equal(detailsOf(null).place_trigger, 'arrive');
+  assert.deepEqual(newFields({ ...emptyDetails(), place_trigger: 'arrive' }, false), {});
+  assert.deepEqual(newFields({ ...emptyDetails(), place_trigger: 'none' }, false), { place_trigger: 'none' });
+  assert.deepEqual(changedFields({ ...emptyDetails(), place_trigger: 'none' }, emptyDetails(), false), { place_trigger: 'none' });
+  assert.deepEqual(changedFields(emptyDetails(), { ...emptyDetails(), place_trigger: 'none' }, false), { place_trigger: 'arrive' });
+});

@@ -209,7 +209,8 @@ export function TodoSheet({ household, places, members = [], userId = '', memory
         <WhereField places={places} value={where} onChange={setWhere} />
         <div className="label">{t('sheet.when')}</div>
         <WhenField value={due} onChange={setDue} />
-        <TodoAlerts value={details} onChange={setDetails} hasDate={!!due.due_on} hasTime={!!due.due_time} hasPlace={where.kind !== 'none'} placeFixed={where.kind === 'hit' || (where.kind === 'place' && places.find((p) => p.id === where.placeId)?.kind === 'fixed')} />
+        <TodoAlerts value={details} onChange={setDetails} hasDate={!!due.due_on} hasTime={!!due.due_time} hasPlace={where.kind !== 'none'} placeFixed={where.kind === 'hit' || (where.kind === 'place' && places.find((p) => p.id === where.placeId)?.kind === 'fixed')}
+          quietPlace={(() => { const q = where.kind === 'place' ? places.find((p) => p.id === where.placeId) : undefined; return q?.silent ? placeLabel(q, t) : undefined; })()} />
         {(photos?.length ?? 0) > 0 && <div className="photos">{photos!.map((u, n) => <button key={u} type="button" className="photo-btn" aria-label={`${t('photo.view')}: ${t('photo.of', { n: n + 1, total: photos!.length })}`} onClick={() => setViewing(n)}><img src={u} alt="" /></button>)}</div>}
         {viewing !== null && photos && <PhotoViewer urls={photos} start={viewing} onClose={() => setViewing(null)} />}
         <div className="row"><label className="chipbtn">

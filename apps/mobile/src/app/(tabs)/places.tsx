@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActionSheetIOS, Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActionSheetIOS, Alert, Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
-import { addPlace, deletePlace, listPlaces, updatePlaceCategory, updatePlaceRadius } from '@/lib/api';
+import { addPlace, deletePlace, listPlaces, updatePlace, updatePlaceCategory, updatePlaceRadius } from '@/lib/api';
+import { PlaceEdit } from '@/lib/PlaceEdit';
 import { Chip } from '@/lib/Chip';
 import { useI18n } from '@/lib/i18n';
 import { refreshRegions } from '@/lib/reminders';
@@ -31,6 +32,7 @@ export default function Places() {
   const [key, setKey] = useState(0); // remounts the search box after adding, so it is empty again
   const [name, setName] = useState('');
   const [savingHere, setSavingHere] = useState(false);
+  const [editing, setEditing] = useState<Place | null>(null);
 
   const load = useCallback(async () => {
     if (!household) return;
@@ -80,13 +82,14 @@ export default function Places() {
   // The "..." menu on a place: directions, or delete (after a confirmation).
   function more(p: Place) {
     const canGo = p.lat != null && p.lon != null;
-    const labels = [...(canGo ? [t('where.directions')] : []), t('common.delete'), t('common.cancel')];
+    const labels = [...(canGo ? [t('where.directions')] : []), t('places.edit'), t('common.delete'), t('common.cancel')];
     ActionSheetIOS.showActionSheetWithOptions(
       { title: placeLabel(p, t), options: labels, cancelButtonIndex: labels.length - 1, destructiveButtonIndex: labels.length - 2, userInterfaceStyle: th.dark ? 'dark' : 'light' },
       (i) => {
         if (canGo && i === 0) void Linking.openURL(directionsUrl({ lat: p.lat as number, lon: p.lon as number }));
+        else if (i === labels.length - 3) setEditing(p);
         else if (i === labels.length - 2) {
-          Alert.alert(t('places.confirmDelete', { name: placeLabel(p, t) }), undefined, [
+          Alert.alert(counts[p.id] ? t('places.confirmDeleteN', { name: placeLabel(p, t), n: counts[p.id] }) : t('places.confirmDelete', { name: placeLabel(p, t) }), undefined, [
             { text: t('common.cancel'), style: 'cancel' },
             { text: t('common.delete'), style: 'destructive', onPress: () => void run(() => deletePlace(p.id)) },
           ]);
@@ -135,7 +138,7 @@ export default function Places() {
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={{ color: th.ink, fontSize: 17, fontFamily: font.semi }}>{placeLabel(p, t)}</Text>
               <Text numberOfLines={1} style={{ color: th.muted, fontSize: 13, fontFamily: font.body }}>
-                {[p.address ?? (p.kind === 'category' ? t('places.kindCategory') : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : ''].filter(Boolean).join(' · ')}
+                {[p.address ?? (p.kind === 'category' ? t('places.kindCategory') : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : '', p.silent ? t('places.quietTag') : ''].filter(Boolean).join(' · ')}
               </Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel={t('places.more')} hitSlop={10} onPress={() => more(p)} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
@@ -149,8 +152,13 @@ export default function Places() {
               options={[{ value: null, label: t('common.none') }, ...CATEGORIES.map((c) => ({ value: c as string | null, label: shopName(c, t) }))]}
               onChange={(c) => void run(() => updatePlaceCategory(p.id, c))} />
           )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+            <Text style={{ flex: 1, color: th.ink, fontSize: 16, fontFamily: font.body }}>{t('places.quiet')}</Text>
+            <Switch value={!!p.silent} onValueChange={(v) => void run(() => updatePlace(p.id, { silent: v }))} accessibilityLabel={`${t('places.quiet')}: ${placeLabel(p, t)}`} />
+          </View>
         </Card>
       ))}
+      {editing ? <PlaceEdit place={editing} others={places.filter((x) => x.id !== editing.id)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); toast({ text: t('places.saved2') }); void load(); void refreshRegions().catch(() => {}); }} /> : null}
     </ScrollView>
   );
 }

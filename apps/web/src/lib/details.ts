@@ -3,14 +3,14 @@
 import { cleanChecklist } from './checklist.ts';
 import type { ChecklistItem, Memory, Priority } from './types';
 
-export type Details = { notes: string; checklist: ChecklistItem[]; priority: Priority; remind_before: number | null; tags: string[]; duration_min: number | null; remind_travel: boolean; place_trigger: 'arrive' | 'leave' };
+export type Details = { notes: string; checklist: ChecklistItem[]; priority: Priority; remind_before: number | null; tags: string[]; duration_min: number | null; remind_travel: boolean; place_trigger: 'arrive' | 'leave' | 'none' };
 export const emptyDetails = (): Details => ({ notes: '', checklist: [], priority: 0, remind_before: null, tags: [], duration_min: null, remind_travel: false, place_trigger: 'arrive' });
 
 export const detailsOf = (m?: Pick<Memory, 'notes' | 'checklist' | 'priority' | 'remind_before' | 'tags' | 'duration_min' | 'remind_travel' | 'place_trigger'> | null): Details => ({
-  notes: m?.notes ?? '', checklist: cleanChecklist(m?.checklist), priority: m?.priority ?? 0, remind_before: m?.remind_before ?? null, tags: m?.tags ?? [], duration_min: m?.duration_min ?? null, remind_travel: !!m?.remind_travel, place_trigger: m?.place_trigger === 'leave' ? 'leave' : 'arrive',
+  notes: m?.notes ?? '', checklist: cleanChecklist(m?.checklist), priority: m?.priority ?? 0, remind_before: m?.remind_before ?? null, tags: m?.tags ?? [], duration_min: m?.duration_min ?? null, remind_travel: !!m?.remind_travel, place_trigger: m?.place_trigger === 'leave' || m?.place_trigger === 'none' ? m.place_trigger : 'arrive',
 });
 
-export type DetailFields = { notes?: string | null; checklist?: ChecklistItem[]; priority?: Priority; remind_before?: number | null; tags?: string[]; duration_min?: number | null; remind_travel?: boolean; place_trigger?: 'arrive' | 'leave' };
+export type DetailFields = { notes?: string | null; checklist?: ChecklistItem[]; priority?: Priority; remind_before?: number | null; tags?: string[]; duration_min?: number | null; remind_travel?: boolean; place_trigger?: 'arrive' | 'leave' | 'none' };
 
 /** For a new to-do: only the details that are set. A reminder needs a date. */
 export function newFields(d: Details, hasDate: boolean): DetailFields {
@@ -22,7 +22,7 @@ export function newFields(d: Details, hasDate: boolean): DetailFields {
     ...(d.tags.length ? { tags: d.tags } : {}),
     ...(d.duration_min != null ? { duration_min: d.duration_min } : {}),
     ...(hasDate && d.remind_travel ? { remind_travel: true } : {}),
-    ...(d.place_trigger === 'leave' ? { place_trigger: 'leave' as const } : {}),
+    ...(d.place_trigger === 'leave' || d.place_trigger === 'none' ? { place_trigger: d.place_trigger } : {}),
   };
 }
 

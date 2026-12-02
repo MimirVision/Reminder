@@ -263,7 +263,8 @@ export default function Add() {
       <WherePicker places={places} value={where} onChange={setWhere} />
       <SectionLabel>{t('sheet.when')}</SectionLabel>
       <WhenPicker value={due} onChange={setDue} />
-      <TodoAlerts value={details} onChange={setDetails} hasDate={!!due.due_on} hasTime={!!due.due_time} hasPlace={where.kind !== 'none'} placeFixed={where.kind === 'hit' || (where.kind === 'place' && places.find((p) => p.id === where.placeId)?.kind === 'fixed')} />
+      <TodoAlerts value={details} onChange={setDetails} hasDate={!!due.due_on} hasTime={!!due.due_time} hasPlace={where.kind !== 'none'} placeFixed={where.kind === 'hit' || (where.kind === 'place' && places.find((p) => p.id === where.placeId)?.kind === 'fixed')}
+        quietPlace={(() => { const q = where.kind === 'place' ? places.find((p) => p.id === where.placeId) : undefined; return q?.silent ? placeLabel(q, t) : undefined; })()} />
       {editId && existing.length > 0 && (
         <View style={styles.row}>
           {existing.map((u, i) => (
