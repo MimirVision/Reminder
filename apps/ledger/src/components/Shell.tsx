@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Building2, CalendarDays, Home, ListChecks, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Plus, Repeat, Search, Settings, X } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarDays, Home, ListChecks, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Plus, Repeat, Search, Settings, X } from 'lucide-react';
 import { isOpen } from '../lib/types';
 import { useStore } from '../data/store';
 import { Link, useRoute } from '../router';
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
   { to: '/clients', label: 'Clients', icon: Building2 },
   { to: '/recurring', label: 'Recurring Work', icon: Repeat },
+  { to: '/year-end', label: 'Årsoppgjør', icon: CalendarCheck },
 ] as const;
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -104,7 +105,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full">
       <a href="#main" className="sr-only z-50 rounded bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
-      <div className="sticky top-0 hidden h-screen shrink-0 lg:block"><Sidebar collapsed={collapsed} onToggle={toggle} /></div>
+      <div className="sticky top-0 hidden h-screen shrink-0 lg:block print:hidden"><Sidebar collapsed={collapsed} onToggle={toggle} /></div>
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 animate-fade-in bg-[rgb(20_20_28/0.25)]" onClick={() => setDrawer(false)} />
@@ -149,7 +150,7 @@ export function Page({ title, crumb, docTitle, subtitle, actions, barActions, ti
       : !narrow && 'min-[1900px]:max-w-[1640px] min-[2600px]:max-w-[2000px] min-[3400px]:max-w-[2400px]');
   return (
     <>
-      <header className="sticky top-0 z-30 h-[52px] shrink-0 border-b border-line bg-canvas/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 h-[52px] shrink-0 border-b border-line bg-canvas/85 backdrop-blur-md print:hidden">
         <div className={cn(width, 'flex h-full items-center gap-3')}>
         <IconButton label="Open menu" className="-ml-1 lg:hidden" onClick={openDrawer}><MenuIcon /></IconButton>
         <nav aria-label="Breadcrumb" className="min-w-0 flex-1 truncate text-[13px] text-ink-3">

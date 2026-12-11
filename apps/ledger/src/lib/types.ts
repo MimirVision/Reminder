@@ -79,6 +79,8 @@ export interface WorkspaceSettings {
   documentRequestLang?: 'nb' | 'en';
   /** When notifications arrive. Read through notifySettings. */
   notifications?: Partial<NotifySettings>;
+  /** Årsoppgjør: weekly hours, earliest start and your own targets. Read through readSeasonSettings. */
+  yearEnd?: unknown;
 }
 
 export interface ChecklistItem { id: string; text: string; done: boolean }
@@ -224,8 +226,20 @@ export interface Snapshot {
   occurrences: Occurrence[];
   reviews: Review[];
   meetings: Meeting[];
+  /** Årsoppgjør: each client's year-end, per regnskapsår. */
+  yearEnds: YearEnd[];
   activity: Activity[];
   runs: GenerationRun[];
+}
+
+/** A client's year-end for one regnskapsår: its plan and progress. The data is read through readYearEnd (lib/yearEnd). */
+export interface YearEnd {
+  id: string;
+  workspaceId: string;
+  clientId: string;
+  year: number;
+  data: Record<string, unknown>;
+  updatedAt: string;
 }
 
 /** A meeting: a day and a time of day (wall-clock, in the workspace's time zone), optionally with a client. */

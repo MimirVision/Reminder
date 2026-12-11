@@ -206,3 +206,13 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--c-accent); outli
 @media (width < 40rem) { .col-sm { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; } }
 @media (width < 48rem) { .col-md { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; } }
 @media (width < 64rem) { .col-lg { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; } }
+
+/* Printing (the year-end season, a client): the page itself on white, without the app around it. */
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
+  main { max-width: none !important; padding: 0 !important; animation: none !important; }
+  section, tr { break-inside: avoid; }
+  [data-radix-popper-content-wrapper] { display: none !important; }
+}

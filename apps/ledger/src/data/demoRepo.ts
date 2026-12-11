@@ -9,8 +9,8 @@ import type { Activity, Client, Meeting, Occurrence, Schedule, Snapshot } from '
 import { meetingErrors } from '../lib/meetings';
 import { isOpen } from '../lib/types';
 import { buildSeed } from './seed';
-import type { Backup, MeetingPatch, NewMeeting, ClientPatch, NewClient, NewOccurrence, NewReview, NewSchedule, OccurrencePatch, Repo, SchedulePatch } from './repo';
-import { checklistError, notifyError, RepoError, upgradeRows } from './repo';
+import type { Backup, MeetingPatch, NewMeeting, ClientPatch, NewClient, NewOccurrence, NewReview, NewSchedule, OccurrencePatch, Repo, SchedulePatch, YearEndWrite } from './repo';
+import { checklistError, notifyError, RepoError, upgradeRows, YEAR_END_MAX_BYTES } from './repo';
 import { calendarOf } from '../lib/holidays';
 
 const KEY = 'ledger-demo-v1';
@@ -23,6 +23,7 @@ export class DemoRepo implements Repo {
   readonly meetings = true;
   readonly notify = true;
   readonly flow = true;
+  readonly yearEnd = true;
   readonly push = null;
   private s: Snapshot;
   private storage: Storage | null;
@@ -39,7 +40,7 @@ export class DemoRepo implements Repo {
       const raw = this.storage?.getItem(KEY);
       if (!raw) return null;
       const snap = JSON.parse(raw) as Snapshot;
-      return upgradeRows({ ...snap, meetings: snap.meetings ?? [] });
+      return upgradeRows({ ...snap, meetings: snap.meetings ?? [], yearEnds: snap.yearEnds ?? [] });
     } catch { return null; }
   }
 
@@ -105,6 +106,7 @@ export class DemoRepo implements Repo {
       throw new RepoError('It still has tasks or schedules attached. Archive it instead, so its history is kept.');
     }
     this.s.clients = this.s.clients.filter((c) => c.id !== id);
+    this.s.yearEnds = this.s.yearEnds.filter((y) => y.clientId !== id);
     this.save();
   }
 
@@ -347,6 +349,29 @@ export class DemoRepo implements Repo {
   }
 
   // Reviews ------------------------------------------------------------------------------------------------------
+  // Årsoppgjør --------------------------------------------------------------------------------------------------
+  async saveYearEnds(rows: YearEndWrite[]) {
+    // Check everything first: all or none, as in the database.
+    for (const r of rows) {
+      if (!this.s.clients.some((c) => c.id === r.clientId)) throw new RepoError('That client no longer exists. Reload to see the latest.');
+      if (!Number.isInteger(r.year) || r.year < 2000 || r.year > 2100) throw new RepoError('That year isn’t allowed.');
+      if (!r.data || typeof r.data !== 'object' || Array.isArray(r.data)) throw new RepoError('Some values aren’t allowed.');
+      if (JSON.stringify(r.data).length > YEAR_END_MAX_BYTES) throw new RepoError('That year-end holds too much text. Shorten the notes.');
+    }
+    for (const r of rows) {
+      const data = structuredClone(r.data) as Record<string, unknown>;
+      const existing = this.s.yearEnds.find((y) => y.clientId === r.clientId && y.year === r.year);
+      if (existing) Object.assign(existing, { data, updatedAt: now() });
+      else this.s.yearEnds.push({ id: uid(), workspaceId: this.s.workspace.id, clientId: r.clientId, year: r.year, data, updatedAt: now() });
+    }
+    this.save();
+  }
+
+  async deleteYearEnds(year: number) {
+    this.s.yearEnds = this.s.yearEnds.filter((y) => y.year !== year);
+    this.save();
+  }
+
   async saveReview(r: NewReview) {
     if (r.status === 'exception' && !r.note.trim()) throw new RepoError('Say why this is an exception.');
     const s = this.find(this.s.schedules, r.scheduleId);
@@ -399,12 +424,13 @@ export class DemoRepo implements Repo {
     this.s.occurrences = fix(u.occurrences);
     this.s.reviews = fix(b.reviews);
     this.s.meetings = fix(b.meetings ?? []);
+    this.s.yearEnds = fix(b.yearEnds ?? []);
     this.s.activity = fix(b.activity ?? []);
     this.save();
   }
 
   async erase() {
-    Object.assign(this.s, { clients: [], schedules: [], pauses: [], occurrences: [], reviews: [], meetings: [], activity: [], runs: [] });
+    Object.assign(this.s, { clients: [], schedules: [], pauses: [], occurrences: [], reviews: [], meetings: [], yearEnds: [], activity: [], runs: [] });
     this.save();
   }
 

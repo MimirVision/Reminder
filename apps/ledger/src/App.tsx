@@ -24,6 +24,7 @@ import { LoadError, NotInstalled, SignIn } from './pages/Auth';
 import { Recurring } from './pages/Recurring';
 import { Settings } from './pages/Settings';
 import { Tasks } from './pages/Tasks';
+import { YearEnd } from './pages/YearEnd';
 import { match, RouterProvider, useRoute } from './router';
 import { Button } from './ui/button';
 import { PageSkeleton } from './ui/states';
@@ -66,6 +67,7 @@ function Screens({ email }: { email?: string | null }) {
   else if (match('/clients/:id', path)) page = <ClientDetail key={path} id={match('/clients/:id', path)!.id} />;
   else if (path === '/recurring') page = <Recurring />;
   else if (path === '/missing') page = <Recurring />; // old links to the removed Missing Tasks page
+  else if (path === '/year-end') page = <YearEnd />;
   else if (path === '/settings') page = <Settings email={email} />;
   else page = (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">

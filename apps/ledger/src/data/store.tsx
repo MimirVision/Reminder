@@ -6,10 +6,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { setWorkspaceTimeZone, todayIn, type ISODate } from '../lib/dates';
 import { setLocale } from '../lib/format';
 import { calendarOf, type HolidayCalendar } from '../lib/holidays';
-import type { Client, Occurrence, Schedule, Snapshot, WorkspaceSettings } from '../lib/types';
+import type { Client, Occurrence, Schedule, Snapshot, WorkspaceSettings, YearEnd } from '../lib/types';
 import { isOpen } from '../lib/types';
 import { isNotInstalled } from './config';
-import { friendlyError, type Repo } from './repo';
+import { friendlyError, type Repo, type YearEndWrite } from './repo';
 import { useToast } from '../ui/toast';
 
 export type LoadState = { kind: 'loading' } | { kind: 'ready' } | { kind: 'not_installed' } | { kind: 'error'; message: string };
@@ -31,11 +31,29 @@ interface Store {
   patchOccurrence(id: string, patch: Partial<Occurrence>, success?: string): Promise<boolean>;
   /** Changes workspace settings on screen at once and saves them in order; a failure shows a message and reloads. */
   saveSettings(patch: Partial<WorkspaceSettings>): Promise<boolean>;
+  /** Year-ends: on screen at once, saved in order; a failure shows a message and reloads. */
+  saveYearEnds(rows: YearEndWrite[]): Promise<boolean>;
+  /** A client's year-end data as it stands now, including changes still being saved. Null when there is none. */
+  yearEndData(clientId: string, year: number): Record<string, unknown> | null;
+}
+
+const yearEndKey = (clientId: string, year: number) => `${clientId}|${year}`;
+/** Lays year-ends that are still being saved over a list. */
+function withPending(list: YearEnd[], pending: Map<string, YearEnd>): YearEnd[] {
+  if (!pending.size) return list;
+  const rest = new Map(pending);
+  const out = list.map((y) => {
+    const p = rest.get(yearEndKey(y.clientId, y.year));
+    if (!p) return y;
+    rest.delete(yearEndKey(y.clientId, y.year));
+    return { ...p, id: y.id };
+  });
+  return [...out, ...rest.values()];
 }
 
 const EMPTY: Snapshot = {
   workspace: { id: '', name: '', timezone: 'Europe/Oslo', settings: {} },
-  clients: [], schedules: [], pauses: [], occurrences: [], reviews: [], meetings: [], activity: [], runs: [],
+  clients: [], schedules: [], pauses: [], occurrences: [], reviews: [], meetings: [], yearEnds: [], activity: [], runs: [],
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -53,6 +71,9 @@ export function StoreProvider({ repo, children }: { repo: Repo; children: ReactN
   // values, so they are laid over whatever a reload returns until they are saved.
   const pendingSettings = useRef(0);
   const pendingPatches = useRef(new Map<string, Partial<Occurrence>[]>());
+  const pendingYearEnds = useRef(new Map<string, YearEnd>());
+  const yearEndSeq = useRef(new Map<string, number>());
+  const yearEndQueue = useRef<Promise<unknown>>(Promise.resolve());
   const snapRef = useRef(snap);
   snapRef.current = snap;
 
@@ -72,6 +93,7 @@ export function StoreProvider({ repo, children }: { repo: Repo; children: ReactN
         return ps ? Object.assign({ ...o }, ...ps) : o;
       });
     }
+    s.yearEnds = withPending(loaded.yearEnds ?? [], pendingYearEnds.current);
     setSnap(s);
     if (s.workspace.settings.locale) setLocale(s.workspace.settings.locale);
     setWorkspaceTimeZone(s.workspace.timezone);
@@ -202,7 +224,41 @@ export function StoreProvider({ repo, children }: { repo: Repo; children: ReactN
     return job;
   }, [repo, toast, reload]);
 
-  const value: Store = { repo, state, snap, today, clientById, scheduleById, calendar, lastGeneration, reload: open, run, patchOccurrence, saveSettings };
+  const saveYearEnds: Store['saveYearEnds'] = useCallback((rows) => {
+    if (!rows.length) return Promise.resolve(true);
+    const stamp = new Date().toISOString();
+    const mine: [string, number][] = [];
+    for (const r of rows) {
+      const key = yearEndKey(r.clientId, r.year);
+      const before = pendingYearEnds.current.get(key) ?? snapRef.current.yearEnds.find((y) => y.clientId === r.clientId && y.year === r.year);
+      pendingYearEnds.current.set(key, {
+        id: before?.id ?? `pending-${key}`, workspaceId: snapRef.current.workspace.id, clientId: r.clientId, year: r.year,
+        data: r.data as Record<string, unknown>, updatedAt: stamp,
+      });
+      const n = (yearEndSeq.current.get(key) ?? 0) + 1;
+      yearEndSeq.current.set(key, n);
+      mine.push([key, n]);
+    }
+    const pending = pendingYearEnds.current;
+    setSnap((s) => ({ ...s, yearEnds: withPending(s.yearEnds, pending) }));
+    // Saved once the last change to a client's year has landed; until then a reload keeps showing it.
+    const settle = () => { for (const [key, n] of mine) if (yearEndSeq.current.get(key) === n) pending.delete(key); };
+    const job = yearEndQueue.current.then(() => repo.saveYearEnds(rows)).then(() => { settle(); return true; }, async (e) => {
+      settle();
+      toast.show(friendlyError(e), { tone: 'error' });
+      await reload().catch(() => {});
+      return false;
+    });
+    yearEndQueue.current = job;
+    return job;
+  }, [repo, toast, reload]);
+
+  const yearEndData: Store['yearEndData'] = useCallback((clientId, year) => {
+    const key = yearEndKey(clientId, year);
+    return pendingYearEnds.current.get(key)?.data ?? snapRef.current.yearEnds.find((y) => y.clientId === clientId && y.year === year)?.data ?? null;
+  }, []);
+
+  const value: Store = { repo, state, snap, today, clientById, scheduleById, calendar, lastGeneration, reload: open, run, patchOccurrence, saveSettings, saveYearEnds, yearEndData };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -1,5 +1,5 @@
 import type { ISODate } from '../lib/dates';
-import type { ChecklistItem, Client, Meeting, Occurrence, Review, Schedule, Snapshot, Workspace } from '../lib/types';
+import type { ChecklistItem, Client, Meeting, Occurrence, Review, Schedule, Snapshot, Workspace, YearEnd } from '../lib/types';
 
 type ClientExtras = 'contactName' | 'contactEmail' | 'contactPhone' | 'documents';
 export type NewClient = Pick<Client, 'name' | 'reference' | 'notes'> & Partial<Pick<Client, 'status' | ClientExtras>>;
@@ -20,6 +20,11 @@ export type NewReview = Pick<Review, 'scheduleId' | 'periodKey' | 'status' | 'no
 export type NewMeeting = Pick<Meeting, 'clientId' | 'title' | 'date' | 'start' | 'end' | 'location' | 'notes'> & Partial<Pick<Meeting, 'notifyMinutes'>>;
 export type MeetingPatch = Partial<NewMeeting>;
 
+/** A client's year-end to save whole (it replaces what was there). */
+export interface YearEndWrite { clientId: string; year: number; data: object }
+/** The size the database allows for one year-end. */
+export const YEAR_END_MAX_BYTES = 200_000;
+
 /** A full export of a workspace. Restoring it recreates the same ids, so it is also the restore format. */
 export interface Backup {
   format: 'ledger-backup';
@@ -33,6 +38,8 @@ export interface Backup {
   reviews: Review[];
   /** Missing in backups made before meetings existed. */
   meetings?: Meeting[];
+  /** Missing in backups made before årsoppgjør existed. */
+  yearEnds?: YearEnd[];
   activity: Snapshot['activity'];
 }
 
@@ -53,6 +60,8 @@ export interface Repo {
   readonly notify: boolean;
   /** False while the database is older than 0006_ledger_flow.sql: chains of steps and planned time are then off. */
   readonly flow: boolean;
+  /** False while the database is older than 0007_ledger_year_ends.sql: årsoppgjør can't be saved until it is run. */
+  readonly yearEnd: boolean;
   /** Notifications with Ledger closed (Web Push through the ledger-notify function). Null in demo mode. */
   readonly push: PushApi | null;
   load(): Promise<Snapshot>;
@@ -82,6 +91,11 @@ export interface Repo {
   createMeeting(m: NewMeeting): Promise<Meeting>;
   updateMeeting(id: string, patch: MeetingPatch): Promise<void>;
   deleteMeeting(id: string): Promise<void>;
+
+  /** Saves year-ends, each replacing that client's year (all or none). */
+  saveYearEnds(rows: YearEndWrite[]): Promise<void>;
+  /** Removes a whole season: every client's year-end for that year. */
+  deleteYearEnds(year: number): Promise<void>;
 
   saveReview(r: NewReview): Promise<void>;
   deleteReview(id: string): Promise<void>;
@@ -144,6 +158,7 @@ export function withUuids(b: Backup): Backup {
     occurrences: b.occurrences.map((o) => ({ ...o, id: id(o.id), clientId: id(o.clientId), scheduleId: o.scheduleId && id(o.scheduleId) })),
     reviews: b.reviews.map((r) => ({ ...r, id: id(r.id), scheduleId: id(r.scheduleId) })),
     meetings: (b.meetings ?? []).map((m) => ({ ...m, id: id(m.id), clientId: m.clientId && id(m.clientId) })),
+    yearEnds: (b.yearEnds ?? []).map((y) => ({ ...y, id: id(y.id), clientId: id(y.clientId) })),
     activity: [],
   };
 }
@@ -152,7 +167,7 @@ export function toBackup(s: import('../lib/types').Snapshot): Backup {
   return {
     format: 'ledger-backup', version: 1, exportedAt: new Date().toISOString(),
     workspace: { name: s.workspace.name, timezone: s.workspace.timezone, settings: s.workspace.settings },
-    clients: s.clients, schedules: s.schedules, pauses: s.pauses, occurrences: s.occurrences, reviews: s.reviews, meetings: s.meetings, activity: s.activity,
+    clients: s.clients, schedules: s.schedules, pauses: s.pauses, occurrences: s.occurrences, reviews: s.reviews, meetings: s.meetings, yearEnds: s.yearEnds, activity: s.activity,
   };
 }
 
@@ -188,5 +203,8 @@ export function parseBackup(raw: unknown): Backup {
     if (!Array.isArray(b[k])) throw new RepoError(`The backup is missing its ${k}.`);
   }
   // Backups made before checklists, contacts and documents existed restore with empty ones.
-  return upgradeRows({ activity: [], meetings: [], ...b } as Backup);
+  if (b.yearEnds !== undefined && (!Array.isArray(b.yearEnds) || b.yearEnds.some((y) => !y || typeof y.clientId !== 'string' || !Number.isInteger(y.year) || !y.data || typeof y.data !== 'object'))) {
+    throw new RepoError('The backup’s year-ends aren’t readable.');
+  }
+  return upgradeRows({ activity: [], meetings: [], yearEnds: [], ...b } as Backup);
 }

@@ -4,7 +4,8 @@
 import { addDays, addMonths, fromParts, parts, startOfMonth, type ISODate } from '../lib/dates';
 import { occurrenceFromPeriod, planGeneration } from '../lib/generation';
 import { createOn, frequencyToUnit, listPeriods, periodContaining, periodKey, recurrenceOf } from '../lib/recurrence';
-import type { Activity, ChecklistItem, Client, ClientDocument, DueRule, Frequency, Occurrence, Priority, Schedule, Snapshot, TaskStatus, TaskType } from '../lib/types';
+import type { Activity, ChecklistItem, Client, ClientDocument, DueRule, Frequency, Occurrence, Priority, Schedule, Snapshot, TaskStatus, TaskType, YearEnd } from '../lib/types';
+import { dueFor, guessProfile, milestonesFor, newYearEnd, seasonFor, type MilestoneEntry, type MilestoneKey } from '../lib/yearEnd';
 
 function rng(seed: number) {
   return () => ((seed = (seed * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32);
@@ -267,8 +268,34 @@ export function buildSeed(today: ISODate): Snapshot {
     date: addDays(today, day), start, end, location, notes: '', createdAt: stamp, updatedAt: stamp,
   }));
 
+  // Last year's årsoppgjør, finished: it gives this season "last year" dates, carried-over profiles and notes.
+  // This season is not started, so the demo opens on its set-up.
+  const lastSeason = seasonFor(today) - 1;
+  const NEXT_YEAR: Record<number, string> = {
+    0: 'Ny CNC-maskin kjøpt i november: avskrivning fra kjøpsdato. Be om fakturaen tidlig.',
+    9: 'Leverandørfakturaene for desember kom først i mars. Purr i første uke av januar.',
+    11: 'Varetellingen kom sent. Avtal dato for telling før jul, og be om signerte lister.',
+    15: 'Årsmøtet er i april: regnskapet må være klart innen 20. mars.',
+  };
+  const yearEnds: YearEnd[] = clients.flatMap((c, i) => {
+    // Not the client who left, the one on a July–June year, or the one that came this autumn.
+    if (c.status !== 'active' || i === 8 || i === 13) return [];
+    const profile = { ...guessProfile(c, occurrences, schedules), audited: [4, 7, 14].includes(i) };
+    const milestones: Partial<Record<MilestoneKey, MilestoneEntry>> = {};
+    for (const m of milestonesFor(profile)) {
+      const on = addDays(dueFor(m, lastSeason, profile).date, -(2 + Math.floor(r() * 18)));
+      if (on < today) milestones[m.key] = { state: 'done', on };
+    }
+    const data = {
+      ...newYearEnd(profile), milestones, nextYear: NEXT_YEAR[i] ?? '', gfDate: milestones.approved?.on ?? null,
+      gf: { chair: CONTACTS[i]?.[0] ?? '', dividend: '', place: '', withoutMeeting: false },
+    };
+    return [{ id: `year-end-${i + 1}-${lastSeason}`, workspaceId: ws, clientId: c.id, year: lastSeason, data: data as unknown as Record<string, unknown>, updatedAt: stamp }];
+  });
+
   return {
     meetings,
+    yearEnds,
     workspace: { id: ws, name: 'Demo workspace', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Oslo', settings: { displayName: '', pinnedClients: ['client-10', 'client-1', 'client-14'], checklistTemplates: TEMPLATES } },
     clients, schedules, pauses, occurrences, reviews, activity,
     runs: [{ id: 'run-1', workspaceId: ws, trigger: 'app', startedAt: stamp, finishedAt: stamp, created: occurrences.length, errors: [] }],

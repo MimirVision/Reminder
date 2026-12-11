@@ -15,9 +15,9 @@ describe('Steps and planned time', () => {
   const task = (title: string, after: string | null = null) => t.one<{ id: string }>(
     `insert into ledger_occurrences (workspace_id, client_id, title, due_date, after_id) values ($1, $2, $3, '2026-11-30', $4) returning id`, [ws, client, title, after]).then((r) => r.id);
 
-  it('reports schema version 6', async () => {
+  it('reports schema version 6 or later', async () => {
     await t.as(A, async () => {
-      expect(Number((await t.one<{ v: number }>(`select public.ledger_schema_version() v`)).v)).toBe(6);
+      expect(Number((await t.one<{ v: number }>(`select public.ledger_schema_version() v`)).v)).toBeGreaterThanOrEqual(6);
     });
   });
 

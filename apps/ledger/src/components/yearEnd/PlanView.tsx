@@ -1,0 +1,190 @@
+// The season plan: every client's closing work as a bar across the weeks, against what a week holds. Ledger can
+// plan it for you (earliest deadline first, around Easter and the weeks you have already planned); drag a bar to
+// move it, drag its end to make it longer, or use the arrow keys on it.
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { CalendarRange, Info, Sparkles, Wand2 } from 'lucide-react';
+import { useStore } from '../../data/store';
+import { addDays, diffDays, isoWeek, maxDate, startOfWeek, type ISODate } from '../../lib/dates';
+import { holidayName } from '../../lib/holidays';
+import { autoPlan, defaultHours, planWindow, weekCapacity, weekLoad, weeksBetween } from '../../lib/yearEnd';
+import { Button } from '../../ui/button';
+import { cn } from '../../ui/cn';
+import { Confirm } from '../../ui/overlay';
+import { EmptyState } from '../../ui/states';
+import { useToast } from '../../ui/toast';
+import { dayMonth, FormPill, RiskDot } from './bits';
+import type { Season, SeasonRow } from './useSeason';
+
+const COL = 46;
+
+export function usePlanner(season: Season) {
+  const { calendar } = useStore();
+  const toast = useToast();
+  const { rows, settings, year, today } = season;
+  const live = (r: SeasonRow) => { const c = r.views.find((v) => v.key === 'closing'); return !!c && (c.state === 'todo' || c.state === 'doing'); };
+  /** Plans the clients without a week (or everyone), earliest deadline first. */
+  return async (mode: 'rest' | 'all') => {
+    const todo = rows.filter((r) => live(r) && (mode === 'all' || !r.data.plannedWeek));
+    if (!todo.length) { toast.show('Every client has a week already.'); return; }
+    const fixed = mode === 'all' ? [] : rows.filter((r) => r.data.plannedWeek).map((r) => ({ week: r.data.plannedWeek!, weeks: r.data.planWeeks, hours: r.data.estHours ?? defaultHours(r.data.profile) }));
+    const plan = autoPlan(todo.map((r) => {
+      const w = planWindow(year, settings, r.views);
+      return { clientId: r.client.id, name: r.client.name, hours: r.data.estHours ?? defaultHours(r.data.profile), earliest: maxDate(w.earliest, today), latest: w.latest };
+    }), { capacity: settings.capacity, cal: calendar === 'none' ? 'NO' : calendar, fixed });
+    const by = new Map(plan.map((p) => [p.clientId, p]));
+    const ok = await season.updateMany(todo.map((r) => r.client), (d, c) => ({ ...d, plannedWeek: by.get(c.id)!.week, planWeeks: by.get(c.id)!.weeks }));
+    if (!ok) return;
+    const tight = plan.filter((p) => p.late || p.overbooked).length;
+    toast.show(`Planned ${plan.length} client${plan.length === 1 ? '' : 's'}${tight ? `. ${tight} don’t fit before their target: they’re marked.` : '.'}`);
+  };
+}
+
+export function PlanView({ season, onOpen }: { season: Season; onOpen: (r: SeasonRow) => void }) {
+  const { calendar } = useStore();
+  const { rows, settings, year, today } = season;
+  const plan = usePlanner(season);
+  const [confirm, setConfirm] = useState(false);
+  const cal = calendar === 'none' ? 'NO' : calendar;
+
+  // From the new year (or the earliest planned week) to a fortnight past the last one.
+  const first = rows.reduce((m, r) => (r.data.plannedWeek && r.data.plannedWeek < m ? r.data.plannedWeek : m), startOfWeek(`${year + 1}-01-01`));
+  const lastPlanned = rows.reduce((m, r) => (r.data.plannedWeek ? maxDate(m, addDays(r.data.plannedWeek, 7 * (r.data.planWeeks - 1))) : m), `${year + 1}-04-30`);
+  const weeks = useMemo(() => weeksBetween(first, addDays(lastPlanned, 14)), [first, lastPlanned]);
+  const load = useMemo(() => weekLoad(rows.map((r) => ({ week: r.data.plannedWeek, weeks: r.data.planWeeks, hours: r.data.estHours ?? defaultHours(r.data.profile) }))), [rows]);
+  const capOf = (w: ISODate) => weekCapacity(w, settings.capacity, cal);
+  const holidayIn = (w: ISODate) => Array.from({ length: 5 }, (_, i) => holidayName(addDays(w, i), cal)).find(Boolean) ?? null;
+  const totalHours = rows.reduce((s, r) => s + (r.data.estHours ?? defaultHours(r.data.profile)), 0);
+  const closingTarget = rows[0] ? planWindow(year, settings, rows[0].views).latest : `${year + 1}-04-15`;
+  const available = weeksBetween(maxDate(first, startOfWeek(today)), closingTarget).reduce((s, w) => s + capOf(w), 0);
+  const overWeeks = weeks.filter((w) => (load.get(w) ?? 0) > capOf(w) + 0.01).length;
+  const unplanned = rows.filter((r) => !r.data.plannedWeek && r.views.some((v) => v.key === 'closing' && (v.state === 'todo' || v.state === 'doing'))).length;
+  const peak = Math.max(settings.capacity, ...weeks.map((w) => load.get(w) ?? 0));
+  const thisWeek = startOfWeek(today);
+
+  if (!rows.length) return <EmptyState icon={CalendarRange} title="No clients in the season" />;
+
+  return (
+    <section className="overflow-clip rounded-2xl border border-line bg-surface" aria-label="Season plan">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3">
+        <p className="text-[12.5px] text-ink-2">
+          <span className="num font-semibold text-ink">{Math.round(totalHours)} h</span> of work ·{' '}
+          <span className="num font-semibold text-ink">{Math.round(available)} h</span> free until {dayMonth(closingTarget)} at {settings.capacity} h a week
+          {overWeeks > 0 && <> · <span className="font-medium text-danger">{overWeeks} week{overWeeks === 1 ? '' : 's'} overbooked</span></>}
+        </p>
+        <div className="ml-auto flex items-center gap-2">
+          {unplanned > 0 && <Button size="sm" variant="primary" onClick={() => void plan('rest')}><Wand2 /> Plan {unplanned} client{unplanned === 1 ? '' : 's'}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}><Sparkles /> Re-plan everyone</Button>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <div className="min-w-max">
+          {/* What each week holds against your capacity. */}
+          <div className="flex border-b border-line">
+            <div className="sticky left-0 z-10 flex w-[230px] shrink-0 items-end bg-surface px-4 pb-1.5 text-[11px] text-ink-3">Hours a week</div>
+            {weeks.map((w) => {
+              const h = load.get(w) ?? 0, cap = capOf(w), over = h > cap + 0.01;
+              return (
+                <div key={w} className={cn('relative flex h-[64px] shrink-0 flex-col justify-end px-[5px] pb-1', w === thisWeek && 'bg-accent-soft/50')} style={{ width: COL }}
+                  title={`Week ${isoWeek(w).week}: ${Math.round(h * 10) / 10} h planned of ${Math.round(cap * 10) / 10} h${holidayIn(w) ? ` (${holidayIn(w)})` : ''}`}>
+                  <div className="absolute right-[5px] left-[5px] border-t border-dashed border-ink-3/50" style={{ bottom: 4 + (cap / peak) * 44 }} />
+                  <div className={cn('w-full rounded-t-[3px] transition-[height]', over ? 'bg-danger' : h ? 'bg-accent/70' : '')} style={{ height: Math.max(h ? 2 : 0, (h / peak) * 44) }} />
+                  {h > 0 && <span className={cn('num absolute top-1 right-0 left-0 text-center text-[9.5px]', over ? 'font-semibold text-danger' : 'text-ink-3')}>{Math.round(h)}</span>}
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex border-b border-line">
+            <div className="sticky left-0 z-10 w-[230px] shrink-0 bg-surface px-4 py-1.5 text-[11px] font-medium text-ink-3">Client</div>
+            {weeks.map((w) => (
+              <div key={w} className={cn('shrink-0 py-1.5 text-center', w === thisWeek && 'bg-accent-soft/50')} style={{ width: COL }}>
+                <span className={cn('num block text-[10.5px] font-medium', holidayIn(w) ? 'text-warn' : 'text-ink-2')} title={holidayIn(w) ?? undefined}>W{isoWeek(w).week}</span>
+                <span className="num block text-[9.5px] text-ink-3">{dayMonth(w)}</span>
+              </div>
+            ))}
+          </div>
+          {rows.map((r) => <PlanRow key={r.client.id} row={r} season={season} weeks={weeks} thisWeek={thisWeek} onOpen={() => onOpen(r)} />)}
+        </div>
+      </div>
+      <p className="flex items-start gap-2 border-t border-line px-4 py-2.5 text-[11.5px] text-ink-3">
+        <Info className="mt-px size-3.5 shrink-0" />
+        Drag a bar to move it, or its right edge to spread it over more weeks. Click an empty week to place a client there. With a bar focused, ← → move it and Shift + ← → change its length.
+        The red line is the client’s target for closing the books.
+      </p>
+      <Confirm open={confirm} onOpenChange={setConfirm} tone="primary" title="Re-plan every client?" confirmLabel="Re-plan"
+        body="Every client whose books aren’t closed gets a new week, earliest deadline first, within your weekly hours. Weeks you set yourself are replaced."
+        onConfirm={() => plan('all')} />
+    </section>
+  );
+}
+
+function PlanRow({ row, season, weeks, thisWeek, onOpen }: { row: SeasonRow; season: Season; weeks: ISODate[]; thisWeek: ISODate; onOpen: () => void }) {
+  const { data } = row;
+  const closing = row.views.find((v) => v.key === 'closing');
+  const closed = closing?.state === 'done' || closing?.state === 'na';
+  const target = closing?.due.date ?? null;
+  const [drag, setDrag] = useState<{ x: number; mode: 'move' | 'size'; dw: number } | null>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const idx = data.plannedWeek ? diffDays(data.plannedWeek, weeks[0]) / 7 : -1;
+  const shift = drag?.mode === 'move' ? drag.dw : 0;
+  const grow = drag?.mode === 'size' ? drag.dw : 0;
+  const len = Math.max(1, data.planWeeks + grow);
+  const finish = data.plannedWeek ? addDays(data.plannedWeek, 7 * (data.planWeeks - 1) + 4) : null;
+  const lateFinish = !!(finish && target && finish > target && !closed);
+  const hours = data.estHours ?? defaultHours(data.profile);
+
+  const save = (week: ISODate | null, n = data.planWeeks) => season.update(row.client, (d) => ({ ...d, plannedWeek: week, planWeeks: Math.min(8, Math.max(1, n)) }));
+  const down = (e: ReactPointerEvent, mode: 'move' | 'size') => {
+    e.preventDefault(); e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDrag({ x: e.clientX, mode, dw: 0 });
+  };
+  const move = (e: ReactPointerEvent) => { if (drag) setDrag({ ...drag, dw: Math.round((e.clientX - drag.x) / COL) }); };
+  const up = () => {
+    if (!drag || !data.plannedWeek) { setDrag(null); return; }
+    if (drag.dw) {
+      if (drag.mode === 'move') void save(addDays(data.plannedWeek, 7 * drag.dw));
+      else void save(data.plannedWeek, data.planWeeks + drag.dw);
+    }
+    setDrag(null);
+  };
+
+  return (
+    <div className="group flex border-b border-line/70 last:border-0 hover:bg-hover/30">
+      <div className="sticky left-0 z-10 flex w-[230px] shrink-0 items-center gap-2 bg-surface px-4 py-1.5 group-hover:bg-[color-mix(in_srgb,var(--c-hover)_30%,var(--c-surface))]">
+        <RiskDot level={row.risk.level} />
+        <button onClick={onOpen} className="min-w-0 flex-1 truncate text-left text-[12.5px] font-medium hover:text-accent">{row.client.name}</button>
+        <FormPill form={data.profile.form} audited={data.profile.audited} />
+        <input type="number" min={0} max={500} step={0.5} value={data.estHours ?? ''} placeholder={String(defaultHours(data.profile))} aria-label={`Hours for ${row.client.name}`}
+          onChange={(e) => void season.update(row.client, (d) => ({ ...d, estHours: e.target.value === '' ? null : Math.max(0, Math.min(500, Number(e.target.value))) }))}
+          className="num h-6 w-11 rounded border border-transparent bg-transparent px-1 text-right text-[11.5px] text-ink-3 hover:border-line-strong focus:border-accent focus:text-ink" />
+      </div>
+      <div ref={trackRef} className="relative flex h-10" onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}>
+        {weeks.map((w) => (
+          <button key={w} tabIndex={-1} aria-hidden onClick={() => !closed && void save(w)}
+            className={cn('h-full shrink-0 border-r border-line/40', w === thisWeek && 'bg-accent-soft/40', !closed && 'hover:bg-accent-soft/60')} style={{ width: COL }} />
+        ))}
+        {target && <div className="pointer-events-none absolute inset-y-1 w-[2px] rounded bg-danger/70" style={{ left: ((diffDays(target, weeks[0]) + 0.5) / 7) * COL }} title={`Target ${dayMonth(target)}`} />}
+        {data.plannedWeek && idx + shift >= -len && (
+          <button
+            aria-label={`${row.client.name}: week ${isoWeek(data.plannedWeek).week}${data.planWeeks > 1 ? ` to ${isoWeek(addDays(data.plannedWeek, 7 * (data.planWeeks - 1))).week}` : ''}, ${hours} hours`}
+            onPointerDown={(e) => !closed && down(e, 'move')}
+            onKeyDown={(e) => {
+              if (closed || !data.plannedWeek) return;
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                const d = e.key === 'ArrowLeft' ? -1 : 1;
+                if (e.shiftKey) void save(data.plannedWeek, data.planWeeks + d); else void save(addDays(data.plannedWeek, 7 * d));
+              }
+              if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); void save(null); }
+            }}
+            className={cn('absolute top-1.5 bottom-1.5 flex touch-none items-center overflow-hidden rounded-md px-2 text-left text-[11px] font-medium shadow-soft select-none',
+              closed ? 'bg-ok-soft text-ok' : lateFinish ? 'bg-danger text-white' : 'bg-accent text-on-accent', !closed && 'cursor-grab active:cursor-grabbing', drag && 'opacity-90 ring-2 ring-accent/40')}
+            style={{ left: (idx + shift) * COL + 2, width: len * COL - 4 }}>
+            <span className="num truncate">{hours} h</span>
+            {!closed && <span onPointerDown={(e) => down(e, 'size')} className="absolute inset-y-0 right-0 w-2.5 cursor-ew-resize" aria-hidden />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
