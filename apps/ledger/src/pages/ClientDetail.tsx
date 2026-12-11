@@ -4,6 +4,7 @@ import { ClientDocuments, outstanding } from '../components/ClientDocuments';
 import { ActivityList } from '../components/ActivityList';
 import { Page } from '../components/Shell';
 import { ClientDialog } from '../components/TaskForms';
+import { ClientYearEnd } from '../components/yearEnd/ClientSeason';
 import { TaskTable } from '../components/TaskTable';
 import { useUI } from '../components/ui-state';
 import { useStore } from '../data/store';
@@ -21,7 +22,7 @@ import { EmptyState } from '../ui/states';
 import { useClientStats } from './Clients';
 import { ScheduleList } from './Recurring';
 
-type Tab = 'open' | 'recurring' | 'completed' | 'meetings' | 'documents' | 'notes' | 'activity';
+type Tab = 'open' | 'recurring' | 'completed' | 'meetings' | 'documents' | 'yearEnd' | 'notes' | 'activity';
 
 export function ClientDetail({ id }: { id: string }) {
   const { snap, clientById, run, today, repo } = useStore();
@@ -52,6 +53,7 @@ export function ClientDetail({ id }: { id: string }) {
     { id: 'completed', label: 'Completed', count: done.length },
     ...(repo.meetings ? [{ id: 'meetings' as const, label: 'Meetings', count: upcomingMeetings.length || undefined }] : []),
     ...(repo.current ? [{ id: 'documents' as const, label: 'Documents', count: outstanding(client).length || undefined }] : []),
+    ...(repo.yearEnd ? [{ id: 'yearEnd' as const, label: 'Årsoppgjør' }] : []),
     { id: 'notes', label: 'Notes' }, { id: 'activity', label: 'Activity' },
   ];
 
@@ -162,6 +164,7 @@ export function ClientDetail({ id }: { id: string }) {
         </div>
       )}
       {tab === 'documents' && <ClientDocuments client={client} disabled={archived} />}
+      {tab === 'yearEnd' && <ClientYearEnd client={client} />}
       {tab === 'notes' && (
         <div className="max-w-2xl">
           <Textarea aria-label="Client notes" rows={10} maxLength={10000} value={notes ?? client.notes} onChange={(e) => setNotes(e.target.value)}

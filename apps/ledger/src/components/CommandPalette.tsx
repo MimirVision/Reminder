@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog as D } from 'radix-ui';
-import { Building2, CalendarDays, CornerDownLeft, Home, ListChecks, Plus, Repeat, Search, Settings, Upload, Users } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarDays, CornerDownLeft, Home, ListChecks, Plus, Repeat, Search, Settings, Upload, Users } from 'lucide-react';
 import { useStore } from '../data/store';
 import { formatDue } from '../lib/format';
 import { parseQuickAdd } from '../lib/quickadd';
@@ -52,6 +52,9 @@ export function CommandPalette() {
       { id: 'calendar', label: 'Calendar', icon: CalendarDays, group: 'Go to', run: go('/calendar') },
       { id: 'clients', label: 'Clients', icon: Building2, group: 'Go to', run: go('/clients') },
       { id: 'recurring', label: 'Recurring Work', icon: Repeat, group: 'Go to', run: go('/recurring') },
+      { id: 'year-end', label: 'Årsoppgjør', hint: 'Year-end season', icon: CalendarCheck, group: 'Go to', run: go('/year-end') },
+      { id: 'year-end-plan', label: 'Year-end season plan', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=plan') },
+      { id: 'year-end-docs', label: 'Year-end documents', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=documents') },
       { id: 'settings', label: 'Settings', icon: Settings, group: 'Go to', run: go('/settings') },
     ];
     const s = q.trim().toLowerCase();
@@ -69,7 +72,7 @@ export function CommandPalette() {
     }] : [{ id: 'create', label: `New task “${draft.title || q.trim()}”…`, icon: Plus, group: 'Create', hint: 'add @client to create it right away', run: () => ui.openNewTask({ title: q.trim() }) }];
     const words = s.split(/\s+/);
     const hit = (t: string) => words.every((w) => t.toLowerCase().includes(w));
-    const out = base.filter((i) => hit(i.label));
+    const out = base.filter((i) => hit(`${i.label} ${i.hint ?? ''}`));
     for (const c of snap.clients) if (hit(`${c.name} ${c.reference ?? ''}`)) out.push({ id: c.id, label: c.name, hint: c.reference ?? undefined, icon: Building2, group: 'Clients', run: go(`/clients/${c.id}`) });
     for (const sc of snap.schedules) {
       const cn = clientById.get(sc.clientId)?.name ?? '';

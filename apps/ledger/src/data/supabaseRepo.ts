@@ -3,8 +3,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ISODate } from '../lib/dates';
-import type { Activity, Client, GenerationRun, Meeting, Occurrence, Pause, Review, Schedule, Snapshot, Workspace } from '../lib/types';
-import type { Backup, PushApi, PushDevice, PushStatus, MeetingPatch, NewMeeting, ClientPatch, NewClient, NewOccurrence, NewReview, NewSchedule, OccurrencePatch, Repo, SchedulePatch } from './repo';
+import type { Activity, Client, GenerationRun, Meeting, Occurrence, Pause, Review, Schedule, Snapshot, Workspace, YearEnd } from '../lib/types';
+import type { Backup, PushApi, PushDevice, PushStatus, MeetingPatch, NewMeeting, ClientPatch, NewClient, NewOccurrence, NewReview, NewSchedule, OccurrencePatch, Repo, SchedulePatch, YearEndWrite } from './repo';
 import { friendlyError, RepoError, withUuids } from './repo';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -37,6 +37,7 @@ const toMeeting = (r: Row): Meeting => ({
 const meetingRow = (m: Partial<NewMeeting>): Row => strip({
   client_id: m.clientId, title: m.title, meeting_date: m.date, start_time: m.start, end_time: m.end, location: m.location, notes: m.notes, notify_minutes: m.notifyMinutes,
 });
+const toYearEnd = (r: Row): YearEnd => ({ id: r.id, workspaceId: r.workspace_id, clientId: r.client_id, year: Number(r.year), data: r.data ?? {}, updatedAt: r.updated_at });
 const toReview = (r: Row): Review => ({ id: r.id, workspaceId: r.workspace_id, scheduleId: r.schedule_id, periodKey: r.period_key, status: r.status, note: r.note, createdAt: r.created_at, updatedAt: r.updated_at });
 const toActivity = (r: Row): Activity => ({ id: String(r.id), workspaceId: r.workspace_id, entity: r.entity, entityId: r.entity_id, clientId: r.client_id, action: r.action, details: r.details ?? {}, actorId: r.actor_id, createdAt: r.created_at });
 const toRun = (r: Row): GenerationRun => ({ id: String(r.id), workspaceId: r.workspace_id, trigger: r.trigger, startedAt: r.started_at, finishedAt: r.finished_at, created: r.created_count, errors: r.errors ?? [] });
@@ -81,6 +82,7 @@ export class SupabaseRepo implements Repo {
   meetings = false;
   notify = false;
   flow = false;
+  yearEnd = false;
   readonly push: PushApi;
   private ws: Workspace | null = null;
   constructor(private sb: SupabaseClient) {
@@ -117,17 +119,19 @@ export class SupabaseRepo implements Repo {
     this.meetings = !v.error && Number(v.data) >= 4;
     this.notify = !v.error && Number(v.data) >= 5;
     this.flow = !v.error && Number(v.data) >= 6;
-    const [clients, schedules, pauses, occurrences, reviews, meetings, activity, runs] = await Promise.all([
+    this.yearEnd = !v.error && Number(v.data) >= 7;
+    const [clients, schedules, pauses, occurrences, reviews, meetings, yearEnds, activity, runs] = await Promise.all([
       this.all('ledger_clients'), this.all('ledger_schedules'), this.all('ledger_schedule_pauses'), this.all('ledger_occurrences', 'due_date'),
       this.all('ledger_reviews'),
       this.meetings ? this.all('ledger_meetings', 'meeting_date') : Promise.resolve([] as Row[]),
+      this.yearEnd ? this.all('ledger_year_ends') : Promise.resolve([] as Row[]),
       this.sb.from('ledger_activity').select('*').order('created_at', { ascending: false }).limit(1000).then(check),
       this.sb.from('ledger_generation_runs').select('*').order('started_at', { ascending: false }).limit(20).then(check),
     ]);
     return {
       workspace: this.ws!,
       clients: clients.map(toClient), schedules: schedules.map(toSchedule), pauses: pauses.map(toPause),
-      occurrences: occurrences.map(toOccurrence), reviews: reviews.map(toReview), meetings: meetings.map(toMeeting),
+      occurrences: occurrences.map(toOccurrence), reviews: reviews.map(toReview), meetings: meetings.map(toMeeting), yearEnds: yearEnds.map(toYearEnd),
       activity: (activity as Row[]).map(toActivity), runs: (runs as Row[]).map(toRun),
     };
   }
@@ -211,6 +215,20 @@ export class SupabaseRepo implements Repo {
     check(await this.sb.from('ledger_meetings').delete().eq('id', id));
   }
 
+  async saveYearEnds(rows: YearEndWrite[]) {
+    if (!this.yearEnd) throw new RepoError('Årsoppgjør needs the database update: run ledger.sql again (see Settings).');
+    if (!rows.length) return;
+    const ws = await this.workspaceId();
+    // One request: all or none.
+    check(await this.sb.from('ledger_year_ends').upsert(
+      rows.map((r) => ({ workspace_id: ws, client_id: r.clientId, year: r.year, data: r.data })),
+      { onConflict: 'workspace_id,client_id,year' }));
+  }
+  async deleteYearEnds(year: number) {
+    if (!this.yearEnd) return;
+    check(await this.sb.from('ledger_year_ends').delete().eq('workspace_id', await this.workspaceId()).eq('year', year));
+  }
+
   async saveReview(r: NewReview) {
     check(await this.sb.from('ledger_reviews').upsert(
       { workspace_id: await this.workspaceId(), schedule_id: r.scheduleId, period_key: r.periodKey, status: r.status, note: r.note },
@@ -231,6 +249,7 @@ export class SupabaseRepo implements Repo {
     if (existing.length) throw new RepoError('Restore needs an empty workspace. Erase it first.');
     // Check before writing anything, so a backup this database can't fully hold doesn't half-restore.
     if ((b.meetings ?? []).length && !this.meetings) throw new RepoError('This backup has meetings. Run the database update (Settings) first, then restore.');
+    if ((b.yearEnds ?? []).length && !this.yearEnd) throw new RepoError('This backup has årsoppgjør. Run the database update (Settings) first, then restore.');
     await this.updateWorkspace({ name: b.workspace.name, timezone: b.workspace.timezone, settings: b.workspace.settings });
     const put = async (table: string, rows: Row[]) => {
       for (let i = 0; i < rows.length; i += 500) check(await this.sb.from(table).insert(rows.slice(i, i + 500).map((r) => this.w(r))));
@@ -242,6 +261,7 @@ export class SupabaseRepo implements Repo {
       await put('ledger_occurrences', b.occurrences.map((o) => ({ id: o.id, workspace_id: ws, ...occurrenceRow(o), created_at: o.createdAt })));
       await put('ledger_reviews', b.reviews.map((r) => ({ id: r.id, workspace_id: ws, schedule_id: r.scheduleId, period_key: r.periodKey, status: r.status, note: r.note })));
       if (this.meetings) await put('ledger_meetings', (b.meetings ?? []).map((m) => ({ id: m.id, workspace_id: ws, ...meetingRow(m), created_at: m.createdAt })));
+      if (this.yearEnd) await put('ledger_year_ends', (b.yearEnds ?? []).map((y) => ({ id: y.id, workspace_id: ws, client_id: y.clientId, year: y.year, data: y.data })));
     } catch (e) {
       throw new RepoError(`The restore stopped partway (${friendlyError(e)}). Erase all data in Settings, then restore again.`);
     }

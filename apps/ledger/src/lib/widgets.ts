@@ -8,7 +8,7 @@
 export type WidgetType =
   | 'greeting' | 'quickAdd' | 'today' | 'overdue' | 'upcoming' | 'week' | 'waiting'
   | 'stats' | 'progress' | 'attention' | 'pinned' | 'activity' | 'notes' | 'deadlines' | 'calendar' | 'documents' | 'agenda'
-  | 'workload' | 'heatmap' | 'pace' | 'ontime' | 'mix' | 'clients';
+  | 'workload' | 'heatmap' | 'pace' | 'ontime' | 'mix' | 'clients' | 'yearEnd';
 
 export interface WidgetItem {
   id: string;
@@ -68,6 +68,7 @@ export const WIDGETS: WidgetSpec[] = [
   { type: 'ontime', name: 'On time', description: 'The share of tasks finished by their due date, its trend, and the change from before.', w: 4, h: 3, minW: 3, minH: 3, maxH: 5, single: true },
   { type: 'mix', name: 'Open work by type', description: 'How your open work splits into bookkeeping, VAT, payroll, reporting and year-end.', w: 4, h: 5, minW: 3, minH: 4, maxH: 8, single: true },
   { type: 'clients', name: 'Busiest clients', description: 'Bars of each client’s work in the next 30 days, overdue marked.', w: 4, h: 5, minW: 3, minH: 3, maxH: 12, single: true },
+  { type: 'yearEnd', name: 'Årsoppgjør', description: 'The year-end season: how far it has come, the next deadline counting down, and what needs you now.', w: 4, h: 5, minW: 3, minH: 4, maxH: 9, single: true },
   { type: 'calendar', name: 'Month at a glance', description: 'A small calendar with the busy days marked.', w: 4, h: 5, minW: 3, minH: 4, maxH: 7, single: true },
 ];
 

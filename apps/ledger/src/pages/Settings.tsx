@@ -4,6 +4,7 @@ import { CheckCircle2, Database, Download, FileSpreadsheet, LogOut, RefreshCw, R
 import { cn } from '../ui/cn';
 import { Page } from '../components/Shell';
 import { useStore } from '../data/store';
+import { downloadText } from '../lib/download';
 import { parseBackup, toBackup } from '../data/repo';
 import { buildSeed } from '../data/seed';
 import { DemoRepo } from '../data/demoRepo';
@@ -41,12 +42,6 @@ const ZONES = (() => {
   try { return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone'); } catch { return ['Europe/Oslo', 'Europe/Stockholm', 'Europe/Copenhagen', 'Europe/London', 'UTC']; }
 })();
 
-function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 const csvCell = (v: unknown) => {
   const s = String(v ?? '');
@@ -59,7 +54,7 @@ export function Settings({ email }: { email?: string | null }) {
   const ui = useUI();
   // The hosted page can't start downloads, so there the export goes to the clipboard instead.
   const save = (name: string, text: string, type: string) => {
-    if (!IS_ARTIFACT) return download(name, text, type);
+    if (!IS_ARTIFACT) return downloadText(name, text, type);
     navigator.clipboard.writeText(text).then(
       () => toast.show(`Copied to the clipboard. Paste it into a file named ${name} to keep it.`),
       () => toast.show('Your browser didn’t allow copying. Run Ledger from the repository to download files.', { tone: 'error' }),
@@ -214,7 +209,7 @@ export function Settings({ email }: { email?: string | null }) {
       </Section>
 
       <Section title="Application and data status">
-        {repo.mode === 'supabase' && !repo.flow && <DatabaseUpdate />}
+        {repo.mode === 'supabase' && !repo.yearEnd && <DatabaseUpdate />}
         <dl className="grid grid-cols-[160px_1fr] gap-x-4 gap-y-2 text-[13px]">
           <dt className="text-ink-3">Storage</dt>
           <dd className="flex items-center gap-1.5">
@@ -271,8 +266,8 @@ export function DatabaseUpdate() {
     <div className="rounded-lg border border-warn/30 bg-warn-soft p-4 text-[12.5px] text-warn">
       <p className="font-semibold">Database update available</p>
       <p className="mt-1 text-ink-2">
-        Run <code className="num rounded bg-surface px-1">apps/ledger/supabase/ledger.sql</code> again in Supabase → SQL Editor to turn on {repo.notify ? 'steps that follow each other (chains) and setting time aside for tasks in the calendar'
-          : repo.meetings ? 'notifications with Ledger closed, chains of steps and time set aside for tasks'
+        Run <code className="num rounded bg-surface px-1">apps/ledger/supabase/ledger.sql</code> again in Supabase → SQL Editor to turn on {repo.flow ? 'Årsoppgjør, the year-end planner' : repo.notify ? 'Årsoppgjør, steps that follow each other (chains) and setting time aside for tasks in the calendar'
+          : repo.meetings ? 'notifications with Ledger closed, chains of steps, time set aside for tasks and Årsoppgjør'
           : repo.current ? 'meetings in the calendar and phone/PC notifications' : <>meetings, notifications, checklists,
         “waiting since”, client contacts and documents, and holiday-aware due dates</>}. It only adds to Ledger’s own tables; Home Memory and Post
         are not touched, and nothing you have is changed.
