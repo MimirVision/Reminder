@@ -35,6 +35,8 @@ export interface RegistryInfo {
   auditor: string | null;
   /** The registered accounting firm, if any. */
   accountant: string | null;
+  /** Ledger's own: suggestions from these facts you said aren't needed ("add-vat"…). Kept across refreshes. */
+  dismissed?: string[];
 }
 
 /** Digits only. */
@@ -139,7 +141,20 @@ export function readRegistry(raw: unknown): RegistryInfo | null {
     founded: iso(r.founded), lastAccounts: Number.isInteger(r.lastAccounts) ? (r.lastAccounts as number) : null,
     bankrupt: r.bankrupt === true, dissolving: r.dissolving === true,
     manager: s(r.manager), chair: s(r.chair), auditor: s(r.auditor), accountant: s(r.accountant),
+    ...dismissedOf(r.dismissed),
   };
+}
+
+function dismissedOf(v: unknown): { dismissed?: string[] } {
+  const list = Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && /^[a-z-]{1,20}$/.test(x)))].slice(0, 10) : [];
+  return list.length ? { dismissed: list } : {};
+}
+
+/** New facts for the same company keep the suggestions dismissed on the old ones. */
+export function carryDismissed(next: RegistryInfo, prev: unknown): RegistryInfo {
+  const out: RegistryInfo = { ...next };
+  delete out.dismissed;
+  return { ...out, ...dismissedOf(readRegistry(prev)?.dismissed) };
 }
 
 async function getJson(url: string, fetchImpl: typeof fetch): Promise<{ status: number; body: Json | null }> {

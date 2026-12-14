@@ -78,6 +78,17 @@ differs. Privacy: only the number is sent, only when you press the button, with 
 read or stored, and only what Ledger shows is kept with the client. Needs `0008_ledger_registry.sql` (run `ledger.sql`).
 Ledger is a planning aid: the register and Altinn remain the record of what is filed.
 
+**The register against the recurring work.** When the facts from Enhetsregisteret and a client's schedules disagree,
+the client's page (and *Check Brønnøysund…*) says so and offers a fix: in Merverdiavgiftsregisteret but no VAT schedule
+→ *Add MVA-melding* (two-monthly terms, due the 10th of the second month after the term; check May–June, which is due
+31 August); out of the register but a VAT schedule still runs → *End it today* (tasks already created stay); employees
+registered but no a-melding → *Add A-melding* (monthly, due the 5th). *Not needed* hides a suggestion for that client
+(Undo). Nothing changes until you press a button.
+
+**Tidying up after a profile change.** When a year-end profile changes (no employees, not audited, another company
+form) or a step is marked not applicable, the open tasks already made for those steps are listed in the client's
+year-end panel, on the season page and after *Check Brønnøysund…*: *Cancel* them (Undo) or *Keep* them.
+
 **Copy a schedule to other clients.** In a schedule, *Copy to clients…* (or the copy button on its row in Recurring
 Work) makes the same schedule for every client you tick, or a whole group such as VAT clients. Each copy is separate
 and starts from the current period; clients that already have one like it are marked and left out of groups.

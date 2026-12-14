@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { parseQuickAdd } from '../lib/quickadd';
 import { CalendarDays, Search } from 'lucide-react';
-import { cleanOrgNumber, formatOrgNumber, orgNumberError, prettyCompanyName, readRegistry, type RegistryInfo } from '../lib/brreg';
+import { carryDismissed, cleanOrgNumber, formatOrgNumber, orgNumberError, prettyCompanyName, readRegistry, type RegistryInfo } from '../lib/brreg';
 import { RegistryPreview, useRegistryLookup } from './Registry';
 import { useStore } from '../data/store';
 import { formatDayLong } from '../lib/format';
@@ -176,7 +176,8 @@ export function ClientDialog({ open, onOpenChange, client, onSaved }: { open: bo
     if (err || !orgClean) { brreg.setError(err ?? 'Type the nine-digit organisasjonsnummer first.'); return; }
     const info = await brreg.lookup(orgClean);
     if (!info) return;
-    setRegistry(info); setFetchedFor(orgClean); setOrg(formatOrgNumber(orgClean));
+    // A fresh lookup of the client's own number keeps what was dismissed on the old facts.
+    setRegistry(client?.orgNumber === orgClean ? carryDismissed(info, client.registry) : info); setFetchedFor(orgClean); setOrg(formatOrgNumber(orgClean));
     if (!nameTouched || !name.trim()) setName(prettyCompanyName(info.name));
   };
 

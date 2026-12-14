@@ -125,3 +125,78 @@ test('G then W opens the weekly review, and older weeks can be looked back on', 
   await expect(page).toHaveURL(/\/review\?week=\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByRole('button', { name: 'This week' })).toBeEnabled();
 });
+
+test('the register against the recurring work: add a VAT schedule, hide a suggestion, end VAT when the register says so', async ({ page }) => {
+  // Brønnøysundregistrene, faked with a fictional company: VAT registered, 7 employees; later out of the VAT register.
+  let vat = true;
+  await page.route('https://data.brreg.no/**', (route) => {
+    if (route.request().url().endsWith('/roller')) return route.fulfill({ json: { rollegrupper: [] } });
+    return route.fulfill({ json: { navn: 'TINDE BYGG OG BÅT AS', organisasjonsform: { kode: 'AS', beskrivelse: 'Aksjeselskap' }, registrertIMvaregisteret: vat,
+      harRegistrertAntallAnsatte: true, antallAnsatte: 7, sisteInnsendteAarsregnskap: '2025', konkurs: false } });
+  });
+  await page.goto('/clients');
+  await page.getByRole('button', { name: /New client|Add client/ }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Organisasjonsnummer').fill('812 345 672');
+  await dialog.getByRole('button', { name: 'Look up' }).click();
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Tinde Bygg og Båt AS');
+  await dialog.getByRole('button', { name: 'Add client' }).click();
+  await page.waitForURL(/\/clients\//);
+
+  const card = page.getByRole('region', { name: 'Register and recurring work' });
+  await expect(card).toContainText('Registered for VAT, but no VAT return is scheduled.');
+  await expect(card).toContainText('7 employees registered, but no a-melding is scheduled.');
+  await card.getByRole('button', { name: 'Add MVA-melding' }).click();
+  await expect(page.getByText('Added MVA-melding for Tinde Bygg og Båt AS')).toBeVisible();
+  await expect(card).not.toContainText('VAT return');
+  await expect(page.getByRole('tab', { name: 'Recurring 1' })).toBeVisible();
+
+  await card.getByRole('button', { name: 'Not needed' }).click();
+  const hidden = page.getByText('Suggestion hidden for this client');
+  await expect(card).toHaveCount(0);
+  await hidden.locator('..').getByRole('button', { name: 'Undo' }).click();
+  await expect(card).toContainText('no a-melding is scheduled');
+
+  vat = false;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(card).toContainText('Not in Merverdiavgiftsregisteret, but “MVA-melding” still runs.');
+  await card.getByRole('button', { name: 'End it today' }).click();
+  await expect(page.getByText(/^Ended “MVA-melding” for Tinde Bygg og Båt AS\./)).toBeVisible();
+  await expect(card).not.toContainText('MVA-melding');
+  await expect(card).toContainText('no a-melding is scheduled');
+
+  // Hidden for good: a refresh from the register keeps it hidden.
+  await card.getByRole('button', { name: 'Not needed' }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Updated from Enhetsregisteret')).toBeVisible();
+  await expect(card).toHaveCount(0);
+});
+
+test('a profile change offers to cancel the tasks already made for steps that no longer apply', async ({ page }) => {
+  await startSeason(page);
+  await page.getByRole('button', { name: 'More season actions' }).click();
+  await page.getByRole('menuitem', { name: 'Create tasks for the steps…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Create \d+ tasks$/ }).click();
+  await expect(page.getByText(/^Created \d+ tasks for \d+ clients$/)).toBeVisible();
+
+  await page.goto('/year-end?client=client-15');
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toContainText('Bergsli Elektro AS');
+  const employees = sheet.getByRole('switch', { name: 'Ansatte' });
+  await expect(employees).toHaveAttribute('aria-checked', 'true');
+  await employees.click();
+  const stray = sheet.getByRole('region', { name: 'Tasks for steps that no longer apply' });
+  await expect(stray).toContainText('Sammenstillingsoppgaver');
+  await expect(stray).toContainText('Lønn, no employees');
+  await stray.getByRole('button', { name: 'Cancel it' }).click();
+  const cancelled = page.getByText('Cancelled 1 task for steps that no longer apply');
+  await expect(cancelled).toBeVisible();
+  await expect(stray).toHaveCount(0);
+  // Undo on the toast leaves the panel open.
+  await cancelled.locator('..').getByRole('button', { name: 'Undo' }).click();
+  await expect(stray).toBeVisible();
+  await stray.getByRole('button', { name: 'Keep it' }).click();
+  await expect(page.getByText(/^Kept 1 task\./)).toBeVisible();
+  await expect(stray).toHaveCount(0);
+});

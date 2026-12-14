@@ -7,7 +7,7 @@
 
 import { addDays, daysInMonth, diffDays, fromParts, isISODate, localISODate, parts, startOfWeek, type ISODate } from './dates';
 import { isHoliday, toBusinessDay, type HolidayCalendar } from './holidays';
-import type { Client, ClientDocument, Occurrence, Schedule, TaskType } from './types';
+import { isOpen, type Client, type ClientDocument, type Occurrence, type Schedule, type TaskType } from './types';
 
 // ── Company and profile ─────────────────────────────────────────────────────────
 
@@ -246,6 +246,8 @@ export interface YearEndData {
   nextYear: string;
   /** For the draft protocol. */
   gf: { chair: string; dividend: string; place: string; withoutMeeting: boolean };
+  /** Open tasks for steps that no longer apply, which you chose to keep. */
+  keptTasks: string[];
 }
 
 const STATES: MilestoneState[] = ['todo', 'doing', 'done', 'na'];
@@ -311,6 +313,7 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
     notes: str(r.notes),
     nextYear: str(r.nextYear),
     gf: { chair: str(gf.chair, 200), dividend: str(gf.dividend, 100), place: str(gf.place, 200), withoutMeeting: bool(gf.withoutMeeting) },
+    keptTasks: Array.isArray(r.keptTasks) ? [...new Set(r.keptTasks.filter((x): x is string => typeof x === 'string' && x.length <= 80))].slice(-200) : [],
   };
 }
 
@@ -362,6 +365,22 @@ export function seasonTasks(clientId: string, year: number, occurrences: Occurre
     if (!inSeason) continue;
     const key = classifyTitle(o.title);
     if (key) out.set(key, [...(out.get(key) ?? []), o]);
+  }
+  return out;
+}
+
+export interface StrayTask { key: MilestoneKey; task: Occurrence }
+
+/**
+ * Open tasks for steps that don't apply to the client: left out by its profile (no employees, not audited, not an AS…)
+ * or marked not applicable. Usually a profile change made them; the tasks you chose to keep are left out.
+ */
+export function strayTasks(data: Pick<YearEndData, 'profile' | 'milestones' | 'keptTasks'>, tasks: Map<MilestoneKey, Occurrence[]>): StrayTask[] {
+  const applies = new Set(milestonesFor(data.profile).map((m) => m.key));
+  const out: StrayTask[] = [];
+  for (const m of MILESTONES) {
+    if (applies.has(m.key) && data.milestones[m.key]?.state !== 'na') continue;
+    for (const task of tasks.get(m.key) ?? []) if (isOpen(task.status) && !data.keptTasks.includes(task.id)) out.push({ key: m.key, task });
   }
   return out;
 }

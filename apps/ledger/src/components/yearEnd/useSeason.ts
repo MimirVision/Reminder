@@ -7,8 +7,8 @@ import { profileFromRegistry, readRegistry } from '../../lib/brreg';
 import type { Client, Occurrence } from '../../lib/types';
 import {
   checklistFor, checklistProgress, deadlineSummary, focusItems, guessProfile, milestoneViews, newYearEnd, nextStep, progressOf,
-  readSeasonSettings, readYearEnd, riskOf, seasonFor, seasonTasks, type MilestoneView, type Risk, type SeasonSettings, type YearEndData,
-  type YearEndProfile,
+  readSeasonSettings, readYearEnd, riskOf, seasonFor, seasonTasks, strayTasks, type MilestoneView, type Risk, type SeasonSettings,
+  type StrayTask, type YearEndData, type YearEndProfile,
 } from '../../lib/yearEnd';
 
 export interface SeasonRow {
@@ -22,6 +22,8 @@ export interface SeasonRow {
   checklist: { done: number; total: number };
   /** Last season, for "last year" dates and notes. */
   prev: { data: YearEndData; views: MilestoneView[] } | null;
+  /** Open tasks for steps that no longer apply. */
+  stray: StrayTask[];
 }
 
 export function useSeason(year: number) {
@@ -52,9 +54,8 @@ export function useSeason(year: number) {
     return raw ? readYearEnd(raw, guess(c)) : null;
   }, [stored, guess]);
 
-  const viewsOf = useCallback((c: Client, y: number, data: YearEndData) => milestoneViews({
-    year: y, today, data, tasks: seasonTasks(c.id, y, tasksByClient.get(c.id) ?? []), documents: c.documents ?? [], targets: settings.targets,
-    filedYear: readRegistry(c.registry)?.lastAccounts ?? null,
+  const viewsOf = useCallback((c: Client, y: number, data: YearEndData, tasks = seasonTasks(c.id, y, tasksByClient.get(c.id) ?? [])) => milestoneViews({
+    year: y, today, data, tasks, documents: c.documents ?? [], targets: settings.targets, filedYear: readRegistry(c.registry)?.lastAccounts ?? null,
   }), [today, tasksByClient, settings.targets]);
 
   const started = useMemo(() => snap.yearEnds.some((y) => y.year === year), [snap.yearEnds, year]);
@@ -66,7 +67,8 @@ export function useSeason(year: number) {
       const data = read(c, year);
       if (!data) continue;
       if (!data.inScope) { excluded.push({ client: c, data }); continue; }
-      const views = viewsOf(c, year, data);
+      const tasks = seasonTasks(c.id, year, tasksByClient.get(c.id) ?? []);
+      const views = viewsOf(c, year, data, tasks);
       const docs = (c.documents ?? []).filter((d) => data.docIds.includes(d.id));
       const waiting = docs.filter((d) => !d.received && d.requestedOn).map((d) => diffDays(today, d.requestedOn!));
       const prevData = read(c, year - 1);
@@ -75,10 +77,11 @@ export function useSeason(year: number) {
         docs: { total: docs.length, received: docs.filter((d) => d.received).length, requested: docs.filter((d) => d.requestedOn).length, waitingDays: waiting.length ? Math.max(...waiting) : null },
         checklist: checklistProgress(checklistFor(data)),
         prev: prevData ? { data: prevData, views: viewsOf(c, year - 1, prevData) } : null,
+        stray: strayTasks(data, tasks),
       });
     }
     return { rows, excluded };
-  }, [snap.clients, read, viewsOf, year, today]);
+  }, [snap.clients, read, viewsOf, year, today, tasksByClient]);
 
   const seasonClients = useMemo(() => rows.map((r) => ({ clientId: r.client.id, data: r.data, views: r.views, documents: r.client.documents ?? [] })), [rows]);
   const focus = useMemo(() => focusItems(seasonClients, year, today), [seasonClients, year, today]);

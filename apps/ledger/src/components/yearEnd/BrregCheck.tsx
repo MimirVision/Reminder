@@ -3,15 +3,18 @@
 // profiles that differ, clients in bankruptcy or winding up. Nothing in the season changes until you apply it.
 
 import { useState } from 'react';
-import { AlertTriangle, Building2, CheckCircle2, FileCheck2 } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, FileCheck2, Repeat } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { accountsFiled, BrregError, lookupRegistry, profileDifferences, profileFromRegistry, type RegistryInfo } from '../../lib/brreg';
+import { accountsFiled, BrregError, carryDismissed, lookupRegistry, profileDifferences, profileFromRegistry, readRegistry, type RegistryInfo } from '../../lib/brreg';
+import { workSuggestions } from '../../lib/registryWork';
 import { isOpen, type Client } from '../../lib/types';
 import { Button } from '../../ui/button';
 import { Checkbox } from '../../ui/field';
 import { Dialog } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
 import { Link } from '../../router';
+import { WorkSuggestionRow } from '../Registry';
+import { StrayList } from './Stray';
 import type { Season } from './useSeason';
 
 type Result = { client: Client; info: RegistryInfo | null; error?: string };
@@ -32,7 +35,7 @@ async function inBatches<T, R>(items: T[], size: number, fn: (x: T) => Promise<R
 }
 
 export function BrregCheckDialog({ season, open, onOpenChange }: { season: Season; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { run, today, repo } = useStore();
+  const { run, today, repo, snap, clientById } = useStore();
   const toast = useToast();
   const withOrg = season.rows.filter((r) => r.client.orgNumber);
   const without = season.rows.filter((r) => !r.client.orgNumber);
@@ -49,7 +52,7 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
       catch (e) { return { client: r.client, info: null, error: e instanceof BrregError ? e.message : 'The lookup failed.' }; }
     }, setProgress);
     const found = out.filter((x) => x.info);
-    if (found.length) await run(async (rp) => { for (const x of found) await rp.updateClient(x.client.id, { registry: x.info }); });
+    if (found.length) await run(async (rp) => { for (const x of found) await rp.updateClient(x.client.id, { registry: carryDismissed(x.info!, x.client.registry) }); });
     setResults(out);
     setApply(new Set(out.filter((x) => x.info && differences(x).length).map((x) => x.client.id)));
     setProgress(null);
@@ -62,6 +65,13 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
   const changed = (results ?? []).filter((x) => differences(x).length);
   const warnings = (results ?? []).filter((x) => x.info?.bankrupt || x.info?.dissolving);
   const failed = (results ?? []).filter((x) => x.error);
+  const checkedRows = season.rows.filter((r) => (results ?? []).some((x) => x.info && x.client.id === r.client.id));
+  // From the client as it is now: the facts just saved, with what was dismissed since.
+  const work = (results ?? []).flatMap((x) => {
+    const client = clientById.get(x.client.id);
+    if (!x.info || !client || client.status === 'archived') return [];
+    return workSuggestions(readRegistry(client.registry), snap.schedules.filter((s) => s.clientId === client.id)).map((suggestion) => ({ client, suggestion }));
+  });
 
   const applyProfiles = async () => {
     const picked = changed.filter((x) => apply.has(x.client.id));
@@ -116,6 +126,13 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
               <Button size="sm" className="mt-2 self-start" disabled={!apply.size} onClick={() => void applyProfiles()}>Use the register’s facts for {apply.size}</Button>
             </> : <p className="text-ink-3">Every profile matches the register.</p>}
           </Section>
+          <StrayList season={season} rows={checkedRows} showClient />
+          {work.length > 0 && (
+            <Section icon={Repeat} tone="text-info" title={`Recurring work that doesn’t match: ${work.length}`}>
+              <p className="mb-2 text-[12.5px] text-ink-3">From VAT registration and employees in the register. Nothing changes until you press a button.</p>
+              <ul className="flex flex-col gap-2">{work.map((w) => <WorkSuggestionRow key={`${w.client.id}:${w.suggestion.kind}`} client={w.client} suggestion={w.suggestion} showClient />)}</ul>
+            </Section>
+          )}
           {warnings.length > 0 && (
             <Section icon={AlertTriangle} tone="text-danger" title="Needs attention">
               <ul className="flex flex-col gap-0.5 text-ink-2">

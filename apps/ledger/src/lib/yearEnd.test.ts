@@ -3,7 +3,7 @@ import type { ClientDocument, Occurrence } from './types';
 import {
   autoPlan, boardColumn, checklistFor, hoursLeft, stepsBefore, classifyTitle, deadlineSummary, defaultHours, dueFor, focusItems, guessProfile, MILESTONE, MILESTONES,
   milestonesFor, milestoneViews, missingTasks, newYearEnd, onDay, progressOf, readSeasonSettings, readYearEnd, riskOf,
-  seasonFor, seasonTasks, weekCapacity, weekLoad, yearEndDocuments, type SeasonClient, type YearEndData, type YearEndProfile,
+  seasonFor, seasonTasks, strayTasks, weekCapacity, weekLoad, yearEndDocuments, type SeasonClient, type YearEndData, type YearEndProfile,
 } from './yearEnd';
 
 const AS: YearEndProfile = { form: 'AS', audited: false, employees: false, vat: true, inventory: false, projects: false, car: false };
@@ -366,5 +366,34 @@ describe('stored seasons', () => {
   it('keeps every step’s definitions consistent', () => {
     expect(new Set(MILESTONES.map((m) => m.key)).size).toBe(MILESTONES.length);
     expect(MILESTONES.every((m) => /^\d\d-\d\d$/.test(m.md(AS)))).toBe(true);
+  });
+});
+
+describe('tasks for steps that no longer apply', () => {
+  const tasks = [
+    task({ title: 'Sammenstillingsoppgaver 2026', dueDate: '2027-01-31' }),
+    task({ title: 'Lønnsavstemming 2026', dueDate: '2027-01-20', status: 'done' }),
+    task({ title: 'Årsregnskap 2026 sendt til revisor', dueDate: '2027-04-15' }),
+    task({ title: 'Skattemelding 2026' }),
+  ];
+  const map = seasonTasks('c1', 2026, tasks);
+  const keys = (d: YearEndData) => strayTasks(d, map).map((s) => `${s.key}:${s.task.title}`);
+
+  it('finds open tasks for steps the profile leaves out', () => {
+    // AS, not audited, no employees: payroll and auditor don't apply. The done payroll task is left alone.
+    expect(keys(data())).toEqual(['payroll:Sammenstillingsoppgaver 2026', 'auditor:Årsregnskap 2026 sendt til revisor']);
+    expect(keys(data({}, { ...AS, employees: true, audited: true }))).toEqual([]);
+  });
+
+  it('counts steps marked not applicable, and leaves out the tasks you kept', () => {
+    const d = data({ milestones: { taxReturn: { state: 'na' } } }, { ...AS, employees: true, audited: true });
+    expect(keys(d)).toEqual(['taxReturn:Skattemelding 2026']);
+    expect(keys({ ...data(), keptTasks: ['Sammenstillingsoppgaver 2026'] })).toEqual(['auditor:Årsregnskap 2026 sendt til revisor']);
+  });
+
+  it('reads the kept list defensively', () => {
+    expect(readYearEnd({ keptTasks: ['a', 'a', 3, 'b'] }, AS).keptTasks).toEqual(['a', 'b']);
+    expect(readYearEnd({ keptTasks: 'a' }, AS).keptTasks).toEqual([]);
+    expect(newYearEnd(AS).keptTasks).toEqual([]);
   });
 });

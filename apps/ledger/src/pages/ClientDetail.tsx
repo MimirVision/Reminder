@@ -4,7 +4,7 @@ import { ClientDocuments, outstanding } from '../components/ClientDocuments';
 import { ActivityList } from '../components/ActivityList';
 import { Page } from '../components/Shell';
 import { ClientDialog } from '../components/TaskForms';
-import { ClientRegistryLine } from '../components/Registry';
+import { ClientRegistryLine, RegistryWork } from '../components/Registry';
 import { ClientYearEnd } from '../components/yearEnd/ClientSeason';
 import { TaskTable } from '../components/TaskTable';
 import { useUI } from '../components/ui-state';
@@ -114,6 +114,7 @@ export function ClientDetail({ id }: { id: string }) {
           </Menu>
         </div>
       </div>
+      <RegistryWork client={client} />
       {archived && (
         <div className="mb-5 rounded-lg border border-line bg-sunken px-4 py-3 text-[12.5px] text-ink-2">
           This client is archived. Its history is kept, but its schedules no longer create or expect tasks. Reactivate it to resume.
