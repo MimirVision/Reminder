@@ -1,10 +1,11 @@
 // One client's year-end: the steps with their dates (and last year's), its profile and planned week, the checklist,
 // the season's documents, a draft protocol for the general meeting, and notes, including one for next year.
 import { useState, type ReactNode } from 'react';
-import { Check, ChevronDown, ClipboardCopy, Download, ExternalLink, FileText, Lightbulb, ListChecks, Mail, MinusCircle, Plus, Trash2, X } from 'lucide-react';
+import { Building2, Check, ChevronDown, ClipboardCopy, Download, ExternalLink, FileText, Lightbulb, ListChecks, Mail, MinusCircle, Plus, Trash2, X } from 'lucide-react';
 import { IS_ARTIFACT } from '../../data/config';
 import { useStore } from '../../data/store';
 import { isISODate, startOfWeek, isoWeek, addDays, type ISODate } from '../../lib/dates';
+import { profileDifferences, profileFromRegistry, readRegistry } from '../../lib/brreg';
 import { downloadText } from '../../lib/download';
 import { formatDate } from '../../lib/format';
 import type { Client, ClientDocument } from '../../lib/types';
@@ -70,6 +71,8 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
   const checklist = checklistFor(data);
   const { docs, missing } = seasonDocs(client, data, season.year);
   const isCompany = data.profile.form === 'AS' || data.profile.form === 'SA';
+  const registry = readRegistry(client.registry);
+  const registryDiff = registry ? profileDifferences(data.profile, registry) : [];
 
   const toggleDoc = (d: ClientDocument) => run((r) => r.updateClient(client.id, {
     documents: (client.documents ?? []).map((x) => (x.id === d.id ? { ...x, received: !x.received, receivedOn: x.received ? null : today } : x)),
@@ -143,6 +146,13 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
               );
             })}
           </div>
+          {registryDiff.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-info-soft px-3 py-2 text-[12px] text-ink-2">
+              <Building2 className="size-3.5 shrink-0 text-info" />
+              <span>Enhetsregisteret ({formatDate(registry!.fetchedOn)}) says: {registryDiff.join(' · ')}</span>
+              <button className="font-medium text-accent hover:underline" onClick={() => void set((d) => ({ ...d, profile: profileFromRegistry(d.profile, registry!) }))}>Use these</button>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Hours
               <Input type="number" min={0} max={500} step={0.5} value={data.estHours ?? ''} placeholder={String(defaultHours(data.profile))} className="num"

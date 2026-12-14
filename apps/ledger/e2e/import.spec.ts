@@ -104,3 +104,55 @@ test('an import can be undone, and a file dropped on Ledger opens the import', a
   });
   expect(after).toEqual({ e2e: 0, clients: clientsBefore });
 });
+
+test('importing a newer list shows what changed, and can close what it no longer lists', async ({ page }) => {
+  await page.goto('/tasks');
+  await chooseFile(page);
+  const dialog = page.getByRole('dialog', { name: 'Import tasks' });
+  await dialog.getByRole('button', { name: 'Import 4 tasks' }).click();
+  await page.getByRole('dialog', { name: 'Import finished' }).getByRole('button', { name: 'Close', exact: true }).last().click();
+
+  // A week later: the VAT return moved, the bookkeeping is finished, and November's payroll run is gone from the list
+  // (December's is there).
+  const newer = xlsx([
+    HEADER,
+    r('E2E Skattemelding merverdiavgift', 'Nordvik Snekkeri AS', 'Regnskap', '10.2026', '2026-12-14'),
+    r('E2E Bokføring og regnskapsarbeid', 'Testfjord Revisjon AS', 'Regnskap', '11.2026', '2026-12-03', 'Fullført'),
+    r('E2E Årsregnskap', 'Testfjord Revisjon AS', 'Årsoppgjør', '12.2026', '2027-06-30'),
+    r('E2E Lønnskjøring', 'Nordvik Snekkeri AS', 'Lønn', '12.2026', '2026-12-17'),
+  ]);
+  await page.getByRole('button', { name: 'Import tasks from Excel or CSV' }).click();
+  await expect(dialog.getByText(/^Last import .* from Frister\.xlsx: 4 new tasks/)).toBeVisible();
+  await page.getByLabel('Choose a file to import').setInputFiles({ ...FILE, name: 'Frister uke 51.xlsx', buffer: newer });
+
+  const changes = dialog.getByRole('region', { name: 'What changed' });
+  await expect(changes.getByText('New due date (1)')).toBeVisible();
+  await expect(changes.getByRole('listitem').filter({ hasText: 'E2E Skattemelding merverdiavgift' })).toContainText('14 Dec 2026');
+  await expect(changes.getByText('Closed in the file (1)')).toBeVisible();
+  await expect(changes.getByText('In Ledger, no longer in the file (1)')).toBeVisible();
+  await expect(changes.getByRole('listitem').filter({ hasText: 'E2E Lønnskjøring' })).toContainText('19 Nov 2026');
+  // A task added by hand for the same client is not the file's business.
+  await expect(changes).not.toContainText('Fixed asset register update');
+  await changes.getByLabel('Mark it done').check();
+  await dialog.getByRole('button', { name: 'Import 1 task' }).click();
+
+  const done = page.getByRole('dialog', { name: 'Import finished' });
+  await expect(done.getByText(/1 due date moved\. 1 closed as in the file\. 1 no longer in the file marked done/)).toBeVisible();
+  await expect(done.getByRole('list', { name: 'Moved due dates' })).toContainText('E2E Skattemelding merverdiavgift');
+  const state = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('ledger-demo-v1')!);
+    const by = (t: string, due?: string) => s.occurrences.find((o: { title: string; dueDate: string }) => o.title === t && (!due || o.dueDate === due));
+    return { vat: by('E2E Skattemelding merverdiavgift').dueDate, books: by('E2E Bokføring og regnskapsarbeid').status, pay: by('E2E Lønnskjøring', '2026-11-19').status };
+  });
+  expect(state).toEqual({ vat: '2026-12-14', books: 'done', pay: 'done' });
+
+  // Undo takes all of it back.
+  await done.getByRole('button', { name: 'Undo import' }).click();
+  await expect(page.getByText('Import undone')).toBeVisible();
+  const undone = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('ledger-demo-v1')!);
+    const by = (t: string, due?: string) => s.occurrences.find((o: { title: string; dueDate: string }) => o.title === t && (!due || o.dueDate === due));
+    return { vat: by('E2E Skattemelding merverdiavgift').dueDate, books: by('E2E Bokføring og regnskapsarbeid').status, pay: by('E2E Lønnskjøring', '2026-11-19').status, extra: !!by('E2E Lønnskjøring', '2026-12-17') };
+  });
+  expect(undone).toEqual({ vat: '2026-12-10', books: 'in_progress', pay: 'todo', extra: false });
+});

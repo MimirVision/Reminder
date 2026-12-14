@@ -315,9 +315,9 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
 }
 
 /** A new season for a client: last season's profile, hours and chair carry over; statuses, plan and notes start fresh. */
-export function newYearEnd(profile: YearEndProfile, prev?: YearEndData | null): YearEndData {
+export function newYearEnd(profile: YearEndProfile, prev?: YearEndData | null, chair?: string | null): YearEndData {
   const p = prev?.profile ?? profile;
-  return readYearEnd({ profile: p, estHours: prev?.estHours ?? defaultHours(p), gf: { chair: prev?.gf.chair ?? '', place: prev?.gf.place ?? '' } }, p);
+  return readYearEnd({ profile: p, estHours: prev?.estHours ?? defaultHours(p), gf: { chair: prev?.gf.chair || chair || '', place: prev?.gf.place ?? '' } }, p);
 }
 
 // ── Linking the tasks you already have ──────────────────────────────────────────
@@ -460,8 +460,8 @@ export interface MilestoneView {
   overdue: boolean;
   /** Days until it is due (negative once passed). */
   daysLeft: number;
-  /** Where the state comes from: set by hand, the tasks, the documents, the checklist, or nothing yet. */
-  source: 'manual' | 'tasks' | 'documents' | 'checklist' | 'none';
+  /** Where the state comes from: set by hand, the tasks, the documents, the checklist, Enhetsregisteret, or nothing yet. */
+  source: 'manual' | 'tasks' | 'documents' | 'checklist' | 'registry' | 'none';
   tasks: Occurrence[];
   doneOn: ISODate | null;
   note: string;
@@ -474,6 +474,8 @@ export const isLive = (s: MilestoneState) => s === 'todo' || s === 'doing';
 export function milestoneViews(a: {
   year: number; today: ISODate; data: YearEndData; tasks: Map<MilestoneKey, Occurrence[]>; documents: ClientDocument[];
   targets?: SeasonSettings['targets'];
+  /** The last regnskapsår Enhetsregisteret shows as filed, when the client's facts have been fetched. */
+  filedYear?: number | null;
 }): MilestoneView[] {
   const { data } = a;
   const books = checklistFor(data).filter((c) => (c.phase === 'books' || c.phase === 'entries') && !c.na);
@@ -482,7 +484,10 @@ export function milestoneViews(a: {
     const due = dueFor(def, a.year, data.profile, { targets: a.targets, override: entry.due });
     const tasks = a.tasks.get(def.key) ?? [];
     let state: MilestoneState = 'todo', source: MilestoneView['source'] = 'none', doneOn: ISODate | null = null;
-    if (entry.state) {
+    // The register is the proof that the accounts were filed: it wins over anything but a date set by hand, or N/A.
+    if (def.key === 'filed' && a.filedYear != null && a.filedYear >= a.year && entry.state !== 'done' && entry.state !== 'na') {
+      state = 'done'; source = 'registry';
+    } else if (entry.state) {
       state = entry.state; source = 'manual'; doneOn = entry.state === 'done' ? entry.on ?? null : null;
     } else if (tasks.length) {
       source = 'tasks';
@@ -693,4 +698,23 @@ export function missingTasks(clients: { clientId: string; year: number; profile:
   return clients.flatMap((c) => c.views
     .filter((v) => v.key !== 'docs' && keys.includes(v.key) && v.source !== 'tasks' && v.source !== 'manual' && isLive(v.state))
     .map((v) => ({ clientId: c.clientId, key: v.key, title: v.def.taskTitle(c.profile, c.year), taskType: v.def.taskType, dueDate: v.due.date })));
+}
+
+// ── The step board and the risk chart ───────────────────────────────────────────
+
+/** The board column a client sits in: its next step, or 'done' when every step is finished. */
+export const boardColumn = (views: MilestoneView[]): MilestoneKey | 'done' => nextStep(views)?.key ?? 'done';
+
+/** Moving a client to a later column: the steps still open before it, which become done. Empty when moving back. */
+export function stepsBefore(views: MilestoneView[], target: MilestoneKey | 'done'): MilestoneKey[] {
+  const order = MILESTONES.map((m) => m.key);
+  const end = target === 'done' ? order.length : order.indexOf(target);
+  return views.filter((v) => isLive(v.state) && order.indexOf(v.key) < end).map((v) => v.key);
+}
+
+/** A rough measure of the work left: the client's hours times the share of its steps not yet done. */
+export function hoursLeft(data: YearEndData, views: MilestoneView[]): number {
+  const p = progressOf(views);
+  const hours = data.estHours ?? defaultHours(data.profile);
+  return Math.round(hours * (1 - p.ratio) * 10) / 10;
 }

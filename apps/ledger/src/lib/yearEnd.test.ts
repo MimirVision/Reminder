@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ClientDocument, Occurrence } from './types';
 import {
-  autoPlan, checklistFor, classifyTitle, deadlineSummary, defaultHours, dueFor, focusItems, guessProfile, MILESTONE, MILESTONES,
+  autoPlan, boardColumn, checklistFor, hoursLeft, stepsBefore, classifyTitle, deadlineSummary, defaultHours, dueFor, focusItems, guessProfile, MILESTONE, MILESTONES,
   milestonesFor, milestoneViews, missingTasks, newYearEnd, onDay, progressOf, readSeasonSettings, readYearEnd, riskOf,
   seasonFor, seasonTasks, weekCapacity, weekLoad, yearEndDocuments, type SeasonClient, type YearEndData, type YearEndProfile,
 } from './yearEnd';
@@ -194,6 +194,31 @@ describe('where each step stands', () => {
     expect(v.find((x) => x.key === 'approved')).toMatchObject({ state: 'na', overdue: false });
   });
 
+  it('takes the register’s word that the accounts were filed, unless set by hand to done or N/A', () => {
+    const filed = (d: YearEndData, filedYear: number | null) =>
+      milestoneViews({ year: 2026, today: '2027-08-15', data: d, tasks: new Map(), documents: [], filedYear }).find((x) => x.key === 'filed')!;
+    expect(filed(data(), 2026)).toMatchObject({ state: 'done', source: 'registry', overdue: false });
+    expect(filed(data(), 2025)).toMatchObject({ state: 'todo', overdue: true });
+    expect(filed(data({ milestones: { filed: { state: 'doing' } } }), 2026)).toMatchObject({ state: 'done', source: 'registry' });
+    expect(filed(data({ milestones: { filed: { state: 'done', on: '2027-07-01' } } }), 2026)).toMatchObject({ source: 'manual', doneOn: '2027-07-01' });
+    expect(filed(data({ milestones: { filed: { state: 'na' } } }), 2026)).toMatchObject({ state: 'na', source: 'manual' });
+  });
+
+  it('places a client on the board by its next step, and knows what moving it right marks done', () => {
+    const d = data({ milestones: { docs: { state: 'done' } } });
+    const v = views(d, '2027-01-10');
+    expect(boardColumn(v)).toBe('shareholders');
+    expect(stepsBefore(v, 'accounts')).toEqual(['shareholders', 'closing']);
+    expect(stepsBefore(v, 'docs')).toEqual([]);
+    // Dropped on Ferdig: every step still open.
+    expect(stepsBefore(v, 'done')).toEqual(v.filter((x) => x.state !== 'done' && x.state !== 'na').map((x) => x.key));
+    expect(stepsBefore(v, 'done')).not.toContain('docs');
+    const all = views(data({ milestones: Object.fromEntries(MILESTONES.map((m) => [m.key, { state: 'done' }])) }), '2027-01-10');
+    expect(boardColumn(all)).toBe('done');
+    expect(hoursLeft(d, v)).toBeGreaterThan(0);
+    expect(hoursLeft(d, all)).toBe(0);
+  });
+
   it('follows the documents and the checklist', () => {
     const docs: ClientDocument[] = [
       { id: 'd1', text: 'Bank', received: true, requestedOn: '2026-12-01', receivedOn: '2026-12-20' },
@@ -334,6 +359,8 @@ describe('stored seasons', () => {
     expect(next.notes).toBe('');
     expect(next.milestones).toEqual({});
     expect(newYearEnd(ENK).estHours).toBe(5);
+    expect(newYearEnd(AS, null, 'Per Fjell').gf.chair).toBe('Per Fjell');
+    expect(newYearEnd(AS, prev, 'Per Fjell').gf.chair).toBe('Kari Nordmann');
   });
 
   it('keeps every step’s definitions consistent', () => {

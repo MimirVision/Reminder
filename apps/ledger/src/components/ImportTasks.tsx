@@ -2,13 +2,13 @@
 // will happen (columns, clients, options, a preview), import, and undo if it wasn't right. The file is read in the
 // browser; only the tasks you import are saved, to your own workspace. The rules live in lib/importTasks.ts.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, FileSpreadsheet, History, RotateCcw, Upload } from 'lucide-react';
 import { useStore } from '../data/store';
 import type { NewOccurrence } from '../data/repo';
-import { formatDate } from '../lib/format';
+import { formatDate, formatTimestamp } from '../lib/format';
 import {
-  FIELDS, buildPlan, cellText, defaultActions, findHeaderRow, guessMapping, ignoredReason, readRows,
-  type ClientAction, type Mapping, type Options, type Plan,
+  FIELDS, buildPlan, cellText, defaultActions, findHeaderRow, guessMapping, ignoredReason, readLastImport, readRows,
+  type ClientAction, type LastImport, type Mapping, type Options, type Plan,
 } from '../lib/importTasks';
 import { STATUS_LABEL, TYPE_LABEL } from '../lib/labels';
 import { periodText } from '../lib/recurrence';
@@ -45,13 +45,19 @@ export function ImportTasks() {
   return ui.importing ? <ImportDialog key={ui.importing instanceof File ? ui.importing.name : 'pick'} initial={ui.importing instanceof File ? ui.importing : null} /> : null;
 }
 
-type Done = { created: string[]; clients: string[]; updated: { id: string; before: Pick<Occurrence, 'dueDate' | 'status' | 'description' | 'completedAt'> }[] };
+type Done = {
+  created: string[]; clients: string[]; updated: { id: string; before: Pick<Occurrence, 'dueDate' | 'status' | 'description' | 'completedAt'> }[];
+  /** What changed for tasks already in Ledger, for the report. */
+  moved: Moved[]; closed: number; gone: number;
+};
+type Moved = { id: string; title: string; client: string; from: string; to: string };
 
 function ImportDialog({ initial }: { initial: File | null }) {
   const ui = useUI();
-  const { snap, repo, run } = useStore();
+  const { snap, repo, run, saveSettings, clientById } = useStore();
   const toast = useToast();
   const { navigate, path } = useRoute();
+  const last = readLastImport(snap.workspace.settings.lastImport);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -86,7 +92,7 @@ function ImportDialog({ initial }: { initial: File | null }) {
         }, { success: 'Import undone' });
         if (ok) close();
       }} openTasks={path === '/tasks' ? undefined : () => { close(); navigate('/tasks'); }} />
-        : sheet ? <Review key={sheet.name} sheet={sheet} busy={busy} onBack={() => setSheet(null)} onCancel={close} onImport={async (plan, actions) => {
+        : sheet ? <Review key={sheet.name} sheet={sheet} busy={busy} onBack={() => setSheet(null)} onCancel={close} onImport={async (plan, actions, closeGone) => {
           setBusy(true);
           const result = await run(async (r) => {
             const made = new Map<string, string>();
@@ -109,11 +115,21 @@ function ImportDialog({ initial }: { initial: File | null }) {
                 status: p.status, priority: p.priority, tags: p.tags, ...(templates?.[p.taskType]?.length ? { checklist: fromLines(templates[p.taskType]) } : {}),
               }));
               created = await r.createOccurrences(list);
+              const before = (t: Occurrence) => ({ dueDate: t.dueDate, status: t.status, description: t.description, completedAt: t.completedAt });
               for (const u of plan.updates) {
                 await r.updateOccurrence(u.task.id, u.patch);
-                updated.push({ id: u.task.id, before: { dueDate: u.task.dueDate, status: u.task.status, description: u.task.description, completedAt: u.task.completedAt } });
+                updated.push({ id: u.task.id, before: before(u.task) });
               }
-              return { created, clients: [...made.values()], updated };
+              // No longer in the file: finished in the other system, if you said so.
+              const gone = closeGone ? plan.gone : [];
+              for (const t of gone) {
+                await r.updateOccurrence(t.id, { status: 'done' });
+                updated.push({ id: t.id, before: before(t) });
+              }
+              const moved = plan.updates.filter((u) => u.patch.dueDate).map((u) => ({
+                id: u.task.id, title: u.task.title, client: clientById.get(u.task.clientId)?.name ?? '', from: u.task.dueDate, to: u.patch.dueDate!,
+              }));
+              return { created, clients: [...made.values()], updated, moved, closed: plan.updates.filter((u) => u.patch.status).length, gone: gone.length };
             } catch (e) {
               // Leave the workspace as it was: take back the tasks, the updates and the clients this import made.
               if (created.length) await r.deleteOccurrences(created).catch(() => {});
@@ -123,14 +139,19 @@ function ImportDialog({ initial }: { initial: File | null }) {
             }
           });
           setBusy(false);
-          if (result) { setDone(result); toast.show(`Imported ${result.created.length} task${result.created.length === 1 ? '' : 's'}`); }
+          if (result) {
+            setDone(result);
+            toast.show(`Imported ${result.created.length} task${result.created.length === 1 ? '' : 's'}`);
+            const report: LastImport = { at: new Date().toISOString(), file: sheet.name.slice(0, 80), created: result.created.length, moved: result.moved.length, closed: result.closed, gone: result.gone };
+            void saveSettings({ lastImport: report });
+          }
         }} />
-        : <Pick reading={reading} error={error} onFile={(f) => void open(f)} />}
+        : <Pick reading={reading} error={error} last={last} onFile={(f) => void open(f)} />}
     </Dialog>
   );
 }
 
-function Pick({ reading, error, onFile }: { reading: boolean; error: string | null; onFile: (f: File) => void }) {
+function Pick({ reading, error, last, onFile }: { reading: boolean; error: string | null; last: LastImport | null; onFile: (f: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const drop = (e: DragEvent) => {
@@ -149,6 +170,12 @@ function Pick({ reading, error, onFile }: { reading: boolean; error: string | nu
       </button>
       <input ref={input} type="file" accept={ACCEPT} hidden aria-label="Choose a file to import" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
       {error && <p role="alert" className="flex items-start gap-1.5 rounded-lg bg-danger-soft px-3 py-2 text-[12.5px] text-danger"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" />{error}</p>}
+      {last && (
+        <p className="flex items-start gap-1.5 rounded-lg bg-sunken px-3 py-2 text-[12.5px] text-ink-2">
+          <History className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+          <span>Last import {formatTimestamp(last.at)}{last.file ? <> from <span className="text-ink">{last.file}</span></> : null}: {lastSummary(last)}. Importing the newer list shows what changed since.</span>
+        </p>
+      )}
       <ul className="list-disc pl-5 text-[12.5px] text-ink-3">
         <li>Columns such as Gjøremål, Kunde, Frist, Periode, Status and Beskrivelse are recognised by their names (Norwegian or English).</li>
         <li>Each row becomes a task for the right client. You see everything before anything is saved, and can undo the import afterwards.</li>
@@ -158,8 +185,14 @@ function Pick({ reading, error, onFile }: { reading: boolean; error: string | nu
   );
 }
 
+function lastSummary(l: LastImport): string {
+  const n = (k: number, one: string, many = one) => `${k} ${k === 1 ? one : many}`;
+  return [n(l.created, 'new task', 'new tasks'), l.moved ? n(l.moved, 'moved') : '', l.closed ? n(l.closed, 'closed') : '', l.gone ? `${l.gone} no longer listed, marked done` : '']
+    .filter(Boolean).join(', ');
+}
+
 function Review({ sheet, busy, onBack, onCancel, onImport }: {
-  sheet: Sheet; busy: boolean; onBack: () => void; onCancel: () => void; onImport: (plan: Plan, actions: Record<string, ClientAction>) => void;
+  sheet: Sheet; busy: boolean; onBack: () => void; onCancel: () => void; onImport: (plan: Plan, actions: Record<string, ClientAction>, closeGone: boolean) => void;
 }) {
   const { snap, today } = useStore();
   const headerRow = useMemo(() => findHeaderRow(sheet.rows), [sheet]);
@@ -184,6 +217,7 @@ function Review({ sheet, busy, onBack, onCancel, onImport }: {
     for (let i = headerRow + 1; i < sheet.rows.length; i++) { const t = cellText(sheet.rows[i]?.[col]); if (t) return t.length > 28 ? `${t.slice(0, 27)}…` : t; }
     return '';
   };
+  const [closeGone, setCloseGone] = useState(false);
   const used = new Set(Object.values(mapping).filter((v): v is number => v !== null));
   const unused = header.map((h, i) => ({ h: cellText(h), i })).filter((x) => x.h && !used.has(x.i));
   const count = plan.creates.length;
@@ -201,6 +235,7 @@ function Review({ sheet, busy, onBack, onCancel, onImport }: {
           {newClients.length > 0 && <Chip tone="accent">{newClients.length} new client{newClients.length === 1 ? '' : 's'}</Chip>}
           {plan.updates.length > 0 && <Chip tone="accent">{plan.updates.length} already in Ledger get{plan.updates.length === 1 ? 's' : ''} the file’s new date or status</Chip>}
           {plan.unchanged > 0 && <Chip>{plan.unchanged} already in Ledger, unchanged</Chip>}
+          {plan.gone.length > 0 && <Chip tone="warn">{plan.gone.length} in Ledger but no longer in the file</Chip>}
           {plan.before > 0 && <Chip>{plan.before} due before today left out</Chip>}
           {plan.skipped.length > 0 && <Chip tone="warn">{plan.skipped.length} row{plan.skipped.length === 1 ? '' : 's'} not imported</Chip>}
           {!newClients.length && !plan.updates.length && !plan.unchanged && !plan.before && !plan.skipped.length && <Chip tone="ok">Every row can be imported</Chip>}
@@ -294,6 +329,8 @@ function Review({ sheet, busy, onBack, onCancel, onImport }: {
           </section>
         )}
 
+        <Changes plan={plan} closeGone={closeGone} setCloseGone={setCloseGone} />
+
         {/* Preview */}
         {count > 0 && (
           <section className="border-t border-line pt-4">
@@ -326,10 +363,78 @@ function Review({ sheet, busy, onBack, onCancel, onImport }: {
       <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">
         <Button variant="ghost" className="mr-auto" onClick={onBack} disabled={busy}>Choose another file</Button>
         <Button onClick={onCancel} disabled={busy}>Cancel</Button>
-        <Button variant="primary" loading={busy} disabled={missing.length > 0 || (count === 0 && plan.updates.length === 0)} onClick={() => onImport(plan, allActions)}>
-          {count ? `Import ${count} task${count === 1 ? '' : 's'}` : plan.updates.length ? `Update ${plan.updates.length} task${plan.updates.length === 1 ? '' : 's'}` : 'Import'}
+        <Button variant="primary" loading={busy} disabled={missing.length > 0 || (count === 0 && plan.updates.length === 0 && !(closeGone && plan.gone.length))}
+          onClick={() => onImport(plan, allActions, closeGone)}>
+          {count ? `Import ${count} task${count === 1 ? '' : 's'}` : plan.updates.length || (closeGone && plan.gone.length)
+            ? `Update ${plan.updates.length + (closeGone ? plan.gone.length : 0)} task${plan.updates.length + (closeGone ? plan.gone.length : 0) === 1 ? '' : 's'}` : 'Import'}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** What the file changes for tasks already in Ledger: moved dates, closed tasks, and tasks it no longer lists. */
+function Changes({ plan, closeGone, setCloseGone }: { plan: Plan; closeGone: boolean; setCloseGone: (v: boolean) => void }) {
+  const { clientById } = useStore();
+  const moved = plan.updates.filter((u) => u.patch.dueDate);
+  const closed = plan.updates.filter((u) => u.patch.status);
+  if (!moved.length && !closed.length && !plan.gone.length) return null;
+  const name = (id: string) => clientById.get(id)?.name ?? '';
+  return (
+    <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="What changed">
+      <div>
+        <h3 className="text-[13px] font-semibold">What changed</h3>
+        <p className="mt-0.5 text-[12px] text-ink-3">For tasks already in Ledger, compared with this file.</p>
+      </div>
+      {moved.length > 0 && (
+        <ChangeList title={`New due date (${moved.length})`}>
+          {moved.map((u) => (
+            <li key={u.task.id} className="flex flex-wrap items-center gap-x-2 px-3 py-1.5">
+              <span className="min-w-0 flex-1 truncate" title={u.task.title}>{u.task.title}<span className="text-ink-3"> · {name(u.task.clientId)}</span></span>
+              <span className="num flex items-center gap-1 whitespace-nowrap text-[12px]">
+                <span className="text-ink-3 line-through decoration-ink-3/50">{formatDate(u.task.dueDate)}</span>
+                <ArrowRight className="size-3 text-ink-3" aria-label="to" />
+                <span className={cn('font-medium', u.patch.dueDate! > u.task.dueDate ? 'text-ink' : 'text-warn')}>{formatDate(u.patch.dueDate!)}</span>
+              </span>
+            </li>
+          ))}
+        </ChangeList>
+      )}
+      {closed.length > 0 && (
+        <ChangeList title={`Closed in the file (${closed.length})`}>
+          {closed.map((u) => (
+            <li key={u.task.id} className="flex flex-wrap items-center gap-x-2 px-3 py-1.5">
+              <span className="min-w-0 flex-1 truncate">{u.task.title}<span className="text-ink-3"> · {name(u.task.clientId)}</span></span>
+              <span className="text-[12px] text-ok">{STATUS_LABEL[u.patch.status!]}</span>
+            </li>
+          ))}
+        </ChangeList>
+      )}
+      {plan.gone.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <ChangeList title={`In Ledger, no longer in the file (${plan.gone.length})`}
+            hint="Open one-off tasks for clients in the file, with a task name the file uses, due before its last date, that no row matches. Often finished in the other system.">
+            {plan.gone.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center gap-x-2 px-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate">{t.title}<span className="text-ink-3"> · {name(t.clientId)}</span></span>
+                <span className="num text-[12px] text-ink-2">{formatDate(t.dueDate)}</span>
+              </li>
+            ))}
+          </ChangeList>
+          <Checkbox checked={closeGone} onChange={setCloseGone} label={`Mark ${plan.gone.length === 1 ? 'it' : `these ${plan.gone.length}`} done`}
+            description="Leave this off to keep them open. Undo takes it back too." />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ChangeList({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="text-[12.5px] font-medium text-ink-2">{title}</p>
+      {hint && <p className="text-[12px] text-ink-3">{hint}</p>}
+      <ul className="mt-1.5 max-h-48 divide-y divide-line overflow-y-auto rounded-lg border border-line text-[12.5px]">{children}</ul>
     </div>
   );
 }
@@ -346,9 +451,22 @@ function Finished({ done, close, onUndo, openTasks }: { done: Done; close: () =>
       <p className="text-[15px] font-semibold">{done.created.length} task{done.created.length === 1 ? '' : 's'} imported</p>
       <p className="max-w-md text-[13px] text-ink-2">
         {[done.clients.length ? `${done.clients.length} new client${done.clients.length === 1 ? ' was' : 's were'} added` : '',
-          done.updated.length ? `${done.updated.length} task${done.updated.length === 1 ? '' : 's'} already in Ledger ${done.updated.length === 1 ? 'was' : 'were'} updated` : ''].filter(Boolean).join('. ')}
-        {done.clients.length || done.updated.length ? '. ' : ''}Importing the same file again later only adds what is new and moves changed due dates.
+          done.moved.length ? `${done.moved.length} due date${done.moved.length === 1 ? '' : 's'} moved` : '',
+          done.closed ? `${done.closed} closed as in the file` : '',
+          done.gone ? `${done.gone} no longer in the file marked done` : ''].filter(Boolean).join('. ')}
+        {done.clients.length || done.moved.length || done.closed || done.gone ? '. ' : ''}Importing the same file again later only adds what is new and moves changed due dates.
       </p>
+      {done.moved.length > 0 && (
+        <ul className="w-full max-w-md divide-y divide-line rounded-lg border border-line text-left text-[12.5px]" aria-label="Moved due dates">
+          {done.moved.slice(0, 6).map((m) => (
+            <li key={m.id} className="flex items-center gap-2 px-3 py-1.5">
+              <span className="min-w-0 flex-1 truncate">{m.title}<span className="text-ink-3"> · {m.client}</span></span>
+              <span className="num whitespace-nowrap text-[12px] text-ink-2">{formatDate(m.from)} → {formatDate(m.to)}</span>
+            </li>
+          ))}
+          {done.moved.length > 6 && <li className="px-3 py-1.5 text-[12px] text-ink-3">and {done.moved.length - 6} more</li>}
+        </ul>
+      )}
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         <Button loading={undoing} onClick={() => { setUndoing(true); void onUndo().finally(() => setUndoing(false)); }}><RotateCcw /> Undo import</Button>
         <Button onClick={close}>Close</Button>

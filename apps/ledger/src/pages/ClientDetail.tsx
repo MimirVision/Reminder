@@ -4,6 +4,7 @@ import { ClientDocuments, outstanding } from '../components/ClientDocuments';
 import { ActivityList } from '../components/ActivityList';
 import { Page } from '../components/Shell';
 import { ClientDialog } from '../components/TaskForms';
+import { ClientRegistryLine } from '../components/Registry';
 import { ClientYearEnd } from '../components/yearEnd/ClientSeason';
 import { TaskTable } from '../components/TaskTable';
 import { useUI } from '../components/ui-state';
@@ -88,6 +89,7 @@ export function ClientDetail({ id }: { id: string }) {
               {client.contactPhone && <a href={`tel:${client.contactPhone.replace(/\s/g, '')}`} className="inline-flex items-center gap-1.5 text-accent hover:underline"><Phone className="size-3.5" /><span className="num">{client.contactPhone}</span></a>}
             </p>
           )}
+          <ClientRegistryLine client={client} />
           {client.notes && <p className="mt-1.5 line-clamp-2 max-w-2xl text-[13px] text-ink-2">{client.notes}</p>}
         </div>
         <div className="flex items-center gap-2">

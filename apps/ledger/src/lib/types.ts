@@ -81,6 +81,10 @@ export interface WorkspaceSettings {
   notifications?: Partial<NotifySettings>;
   /** Årsoppgjør: weekly hours, earliest start and your own targets. Read through readSeasonSettings. */
   yearEnd?: unknown;
+  /** What the last task import did. Read through readLastImport. */
+  lastImport?: unknown;
+  /** The Monday of the last week marked reviewed. */
+  reviewedWeek?: string;
 }
 
 export interface ChecklistItem { id: string; text: string; done: boolean }
@@ -107,6 +111,10 @@ export interface Client {
   contactPhone: string;
   /** Documents to collect from the client, and whether they have arrived. */
   documents: ClientDocument[];
+  /** Organisasjonsnummer, nine digits. */
+  orgNumber?: string | null;
+  /** The facts last fetched from Enhetsregisteret. Read through readRegistry. */
+  registry?: unknown;
   createdAt: string;
   updatedAt: string;
 }

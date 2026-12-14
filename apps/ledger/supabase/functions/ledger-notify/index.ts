@@ -3,7 +3,7 @@
 // {"op":"status"} (the public key, and when the schedule last ran) and {"op":"test"}. Secrets: VAPID_PUBLIC_KEY,
 // VAPID_PRIVATE_KEY, LEDGER_CRON_SECRET (or CRON_SECRET), VAPID_SUBJECT (optional). Only Ledger's ledger_* tables are read.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { messagesForClaimed, planRun, TEST_MESSAGE, ttlFor, windowDates, type RunRows } from './plan.ts';
+import { messagesForClaimed, planRun, summaryWorkspaces, TEST_MESSAGE, ttlFor, windowDates, type RunRows } from './plan.ts';
 import { isGone, isPushEndpoint, sendPush } from './push.ts';
 
 const cors = {
@@ -73,8 +73,13 @@ async function runDue(req: Request, vapid: Vapid) {
     all(() => admin.from('ledger_schedules').select('id, workspace_id, notify_days').in('workspace_id', ids).not('notify_days', 'is', null).order('id')),
     all(() => admin.from('ledger_clients').select('id, workspace_id, name').in('workspace_id', ids).order('id')),
   ]);
-  const seen = new Set(dueSoon.map((o) => o.id));
-  const occurrences = [...dueSoon, ...planned.filter((o) => !seen.has(o.id))];
+  // A morning summary counts what is overdue too: read the older open tasks, but only for the workspaces whose summary is due.
+  const summaries = summaryWorkspaces(workspaces, now);
+  const overdue = summaries.length ? await all(() => admin.from('ledger_occurrences').select('id, workspace_id, client_id, schedule_id, title, due_date, status')
+    .in('workspace_id', summaries).in('status', open).lt('due_date', w.from).order('id')) : [];
+  // A task can be in more than one read (overdue or due soon, and planned this week): keep each once.
+  const seen = new Set([...overdue, ...dueSoon].map((o) => o.id));
+  const occurrences = [...overdue, ...dueSoon, ...planned.filter((o) => !seen.has(o.id))];
   const plans = planRun({ workspaces, occurrences, meetings, schedules, clients } as RunRows, now);
 
   let due = 0, sent = 0, removed = 0;

@@ -2,7 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   buildPlan, clientKey, defaultActions, findHeaderRow, guessMapping, guessType, ignoredReason, matchClient, parseDue, parsePeriod, parseStatus,
-  readRows, type Options,
+  readLastImport, readRows, type Options,
 } from './importTasks';
 import { periodText } from './recurrence';
 import { readCsv, readXlsx, type Cell } from './sheet';
@@ -168,6 +168,37 @@ describe('the plan', () => {
     expect(plan.unchanged).toBe(1);
     expect(plan.updates).toEqual([{ row: 3, task: existing[1], patch: { dueDate: '2026-12-10' } }]);
     expect(plan.creates).toHaveLength(4);
+  });
+
+  it('lists open one-off tasks the file no longer has: its clients, its task names, up to its last date', () => {
+    const r = read();
+    const task = (o: Partial<Occurrence>): Occurrence => ({
+      id: 'x', workspaceId: 'w', clientId: 'c1', scheduleId: null, title: 'Lønnskjøring', description: '', taskType: 'payroll', periodKey: null,
+      periodStart: '2026-11-01', periodEnd: '2026-11-30', dueDate: '2026-11-19', scheduledDueDate: null, status: 'todo', priority: 'normal', tags: [],
+      completedAt: null, checklist: [], waitingSince: null, createdAt: '', updatedAt: '', ...o,
+    });
+    // The file's last due date is 30 Jun 2027.
+    const existing = [
+      task({}), // in the file
+      task({ id: 'gone', periodStart: '2026-10-01', periodEnd: '2026-10-31', dueDate: '2026-10-19' }), // October's, no longer listed
+      task({ id: 'mine', title: 'Ring om kassasystemet', periodStart: null, periodEnd: null, dueDate: '2026-11-25' }), // added by hand
+      task({ id: 'done', periodStart: '2026-09-01', dueDate: '2026-09-19', status: 'done' }), // closed already
+      task({ id: 'sched', periodStart: '2026-08-01', dueDate: '2026-08-19', scheduleId: 's1' }), // from a schedule
+      task({ id: 'after', periodStart: '2027-07-01', dueDate: '2027-07-19' }), // later than the file reaches
+      task({ id: 'other', clientId: 'c3', periodStart: '2026-10-01', dueDate: '2026-10-19' }), // a client not in the file
+      task({ id: 'bygg', clientId: 'c2', title: 'Årsregnskap', taskType: 'annual', periodStart: '2025-01-01', periodEnd: '2025-12-31', dueDate: '2026-06-30' }),
+    ];
+    const plan = buildPlan(r, defaultActions(r.clients), existing, OPTS);
+    expect(plan.gone.map((t) => t.id)).toEqual(['bygg', 'gone']);
+    // A client left out of the import is left out here too.
+    expect(buildPlan(r, { ...defaultActions(r.clients), 'ref:1002': { kind: 'skip' }, 'name:nordlys bygg': { kind: 'skip' } }, existing, OPTS).gone.map((t) => t.id)).toEqual(['gone']);
+  });
+
+  it('reads what the last import did, and ignores anything malformed', () => {
+    expect(readLastImport({ at: '2026-12-01T10:00:00.000Z', file: 'frister.xlsx', created: 4, moved: 2, closed: -1, gone: 'x' }))
+      .toEqual({ at: '2026-12-01T10:00:00.000Z', file: 'frister.xlsx', created: 4, moved: 2, closed: 0, gone: 0 });
+    expect(readLastImport({ at: 'never' })).toBeNull();
+    expect(readLastImport(null)).toBeNull();
   });
 
   it('skips a row that appears twice', () => {

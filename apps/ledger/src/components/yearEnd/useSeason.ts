@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from 'react';
 import { useStore } from '../../data/store';
 import { diffDays } from '../../lib/dates';
+import { profileFromRegistry, readRegistry } from '../../lib/brreg';
 import type { Client, Occurrence } from '../../lib/types';
 import {
   checklistFor, checklistProgress, deadlineSummary, focusItems, guessProfile, milestoneViews, newYearEnd, nextStep, progressOf,
@@ -33,7 +34,12 @@ export function useSeason(year: number) {
     return m;
   }, [snap.occurrences]);
 
-  const guess = useCallback((c: Client): YearEndProfile => guessProfile(c, tasksByClient.get(c.id) ?? [], snap.schedules), [tasksByClient, snap.schedules]);
+  /** A first profile: Enhetsregisteret's facts when they have been fetched, a guess from names, tasks and notes for the rest. */
+  const guess = useCallback((c: Client): YearEndProfile => {
+    const g = guessProfile(c, tasksByClient.get(c.id) ?? [], snap.schedules);
+    const info = readRegistry(c.registry);
+    return info ? profileFromRegistry(g, info) : g;
+  }, [tasksByClient, snap.schedules]);
 
   const stored = useMemo(() => {
     const m = new Map<string, Record<string, unknown>>();
@@ -48,6 +54,7 @@ export function useSeason(year: number) {
 
   const viewsOf = useCallback((c: Client, y: number, data: YearEndData) => milestoneViews({
     year: y, today, data, tasks: seasonTasks(c.id, y, tasksByClient.get(c.id) ?? []), documents: c.documents ?? [], targets: settings.targets,
+    filedYear: readRegistry(c.registry)?.lastAccounts ?? null,
   }), [today, tasksByClient, settings.targets]);
 
   const started = useMemo(() => snap.yearEnds.some((y) => y.year === year), [snap.yearEnds, year]);
@@ -81,7 +88,7 @@ export function useSeason(year: number) {
   const current = useCallback((c: Client): YearEndData => {
     const raw = yearEndData(c.id, year);
     if (raw) return readYearEnd(raw, guess(c));
-    return newYearEnd(guess(c), read(c, year - 1));
+    return newYearEnd(guess(c), read(c, year - 1), readRegistry(c.registry)?.chair);
   }, [yearEndData, year, guess, read]);
 
   const update = useCallback((c: Client, fn: (d: YearEndData) => YearEndData) => saveYearEnds([{ clientId: c.id, year, data: fn(current(c)) }]), [saveYearEnds, year, current]);

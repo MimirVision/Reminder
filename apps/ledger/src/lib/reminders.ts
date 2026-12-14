@@ -16,9 +16,17 @@ export interface NotifySettings {
   meetingMinutes: number[];
   /** Task titles and client names in the notification. Off shows only "2 tasks due today", for a lock screen others can see. */
   details: boolean;
+  /** One notification each morning with the day ahead: due, overdue, meetings and time set aside. */
+  summary: boolean;
+  /** "HH:MM": when the morning summary arrives. */
+  summaryTime: string;
+  /** Also on Saturdays and Sundays. */
+  summaryWeekends: boolean;
 }
 
-export const DEFAULT_NOTIFY: NotifySettings = { enabled: true, taskDays: [0], taskTime: '08:00', meetingMinutes: [15], details: true };
+export const DEFAULT_NOTIFY: NotifySettings = {
+  enabled: true, taskDays: [0], taskTime: '08:00', meetingMinutes: [15], details: true, summary: false, summaryTime: '07:30', summaryWeekends: false,
+};
 
 /** The choices offered; anything in range is accepted, so a value set elsewhere is kept. */
 export const TASK_DAY_CHOICES = [0, 1, 2, 3, 5, 7, 14, 30];
@@ -48,6 +56,9 @@ export function notifySettings(raw: unknown): NotifySettings {
     taskTime: typeof r.taskTime === 'string' && TIME.test(r.taskTime) ? r.taskTime : DEFAULT_NOTIFY.taskTime,
     meetingMinutes: cleanMinutes(r.meetingMinutes) ?? DEFAULT_NOTIFY.meetingMinutes,
     details: typeof r.details === 'boolean' ? r.details : DEFAULT_NOTIFY.details,
+    summary: typeof r.summary === 'boolean' ? r.summary : DEFAULT_NOTIFY.summary,
+    summaryTime: typeof r.summaryTime === 'string' && TIME.test(r.summaryTime) ? r.summaryTime : DEFAULT_NOTIFY.summaryTime,
+    summaryWeekends: typeof r.summaryWeekends === 'boolean' ? r.summaryWeekends : DEFAULT_NOTIFY.summaryWeekends,
   };
 }
 
@@ -88,6 +99,21 @@ export function addDaysISO(date: string, n: number): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
+const isWeekend = (date: string) => { const d = new Date(`${date}T12:00:00Z`).getUTCDay(); return d === 0 || d === 6; };
+
+/** The dates whose morning summary falls in (from, to]: usually none or one. */
+export function summaryDates(s: NotifySettings, tz: string, from: number, to: number): { date: string; at: number }[] {
+  if (!s.enabled || !s.summary || to <= from) return [];
+  const out: { date: string; at: number }[] = [];
+  const last = zonedToday(to, tz);
+  // A day either side of the window covers every offset; a window longer than two months is not a real run.
+  for (let date = addDaysISO(zonedToday(from, tz), -1), n = 0; date <= addDaysISO(last, 1) && n < 62; date = addDaysISO(date, 1), n++) {
+    if (!s.summaryWeekends && isWeekend(date)) continue;
+    const at = zonedInstant(date, s.summaryTime, tz);
+    if (at > from && at <= to) out.push({ date, at });
+  }
+  return out;
+}
 
 // ---- what is due ----
 
@@ -99,11 +125,24 @@ export interface RemTask {
 export interface RemMeeting { id: string; clientId: string | null; title: string; date: string; start: string; end: string; location?: string; notifyMinutes?: number[] | null }
 export interface RemSchedule { id: string; notifyDays?: number[] | null }
 
+/** What the morning summary counts. */
+export interface DaySummary {
+  due: number;
+  overdue: number;
+  meetings: number;
+  /** "HH:MM" of the first meeting, if any. */
+  firstMeeting: string | null;
+  firstMeetingTitle: string | null;
+  blocks: number;
+  /** Up to three tasks to name: overdue first, then due today. */
+  titles: string[];
+}
+
 export interface Reminder {
   /** Unique per item, lead and due date/time: moving a task re-arms its reminders, and nothing is announced twice. */
   key: string;
   at: number;
-  kind: 'task' | 'meeting' | 'block';
+  kind: 'task' | 'meeting' | 'block' | 'summary';
   id: string;
   /** Days (tasks) or minutes (meetings) before. */
   lead: number;
@@ -113,6 +152,8 @@ export interface Reminder {
   start?: string;
   end?: string;
   location?: string;
+  /** The morning summary's counts. */
+  day?: DaySummary;
 }
 
 const OPEN = new Set(['todo', 'in_progress', 'waiting']);
@@ -158,6 +199,24 @@ export function remindersBetween(data: {
       }
     }
   }
+  // The morning summary: one per day, and only when there is something to say.
+  for (const { date, at } of summaryDates(s, tz, from, to)) {
+    const open = data.tasks.filter((t) => OPEN.has(t.status));
+    const due = open.filter((t) => t.dueDate === date);
+    const overdue = open.filter((t) => t.dueDate < date).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    const meetings = data.meetings.filter((m) => m.date === date).sort((a, b) => a.start.localeCompare(b.start));
+    const blocks = open.filter((t) => t.plannedOn === date && t.plannedStart && t.plannedEnd).length;
+    if (!due.length && !overdue.length && !meetings.length && !blocks) continue;
+    const named = (t: RemTask) => { const c = data.clientName(t.clientId); return c ? `${t.title} · ${c}` : t.title; };
+    out.push({
+      key: `s:${date}`, at, kind: 'summary', id: date, lead: 0, title: 'Your day', client: null, date,
+      day: {
+        due: due.length, overdue: overdue.length, meetings: meetings.length, blocks,
+        firstMeeting: meetings[0]?.start ?? null, firstMeetingTitle: meetings[0]?.title ?? null,
+        titles: [...overdue, ...due].slice(0, 3).map(named),
+      },
+    });
+  }
   return out.sort((a, b) => a.at - b.at || a.title.localeCompare(b.title));
 }
 
@@ -192,6 +251,13 @@ export function meetingWhen(lead: number, start: string, date: string): string {
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** "Today: 3 due, 1 overdue, 2 meetings". */
+export function summaryTitle(d: DaySummary): string {
+  const parts = [d.due ? `${d.due} due` : '', d.overdue ? `${d.overdue} overdue` : '', d.meetings ? plural(d.meetings, 'meeting') : '',
+    !d.due && !d.overdue && !d.meetings && d.blocks ? plural(d.blocks, 'block') + ' planned' : ''].filter(Boolean);
+  return `Today: ${parts.join(', ')}`;
+}
+
 /**
  * The notifications for reminders that fall due together: tasks at the same moment become one ("3 tasks due today"),
  * each meeting gets its own.
@@ -201,7 +267,20 @@ export function messagesFor(reminders: Reminder[], details: boolean): PushMessag
   const taskGroups = new Map<number, Reminder[]>();
   for (const r of reminders) {
     if (r.kind === 'task') taskGroups.set(r.at, [...(taskGroups.get(r.at) ?? []), r]);
-    else if (r.kind === 'block') {
+    else if (r.kind === 'summary') {
+      const d = r.day!;
+      const lines = details ? [
+        d.firstMeeting ? clip(`First meeting ${d.firstMeeting}${d.firstMeetingTitle ? ` · ${d.firstMeetingTitle}` : ''}`, 90) : '',
+        d.blocks ? `${plural(d.blocks, 'block')} of time set aside` : '',
+        ...d.titles.map((t) => clip(t, 90)),
+        d.due + d.overdue > d.titles.length ? `+${d.due + d.overdue - d.titles.length} more` : '',
+      ].filter(Boolean) : [];
+      out.push({
+        title: summaryTitle(d),
+        body: lines.length ? lines.join('\n') : 'Open Ledger to see your day.',
+        tag: 'ledger-summary', url: '/', keys: [r.key],
+      });
+    } else if (r.kind === 'block') {
       out.push({
         title: details ? `Time for: ${clip(r.title, 80)}` : 'Time set aside for a task',
         body: details ? [`${r.start}–${r.end}`, r.client && clip(r.client, 80)].filter(Boolean).join(' · ') : `${r.start}–${r.end}`,

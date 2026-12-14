@@ -13,7 +13,7 @@ const toWorkspace = (r: Row): Workspace => ({ id: r.id, name: r.name, timezone: 
 const toClient = (r: Row): Client => ({
   id: r.id, workspaceId: r.workspace_id, name: r.name, reference: r.reference, status: r.status, notes: r.notes,
   contactName: r.contact_name ?? '', contactEmail: r.contact_email ?? '', contactPhone: r.contact_phone ?? '', documents: r.documents ?? [],
-  createdAt: r.created_at, updatedAt: r.updated_at,
+  orgNumber: r.org_number ?? null, registry: r.registry ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 const toSchedule = (r: Row): Schedule => ({
   id: r.id, workspaceId: r.workspace_id, clientId: r.client_id, title: r.title, description: r.description, taskType: r.task_type,
@@ -58,6 +58,7 @@ const occurrenceRow = (o: Partial<Occurrence>): Row => strip({
 const clientRow = (c: Partial<Client>): Row => strip({
   name: c.name, reference: c.reference === '' ? null : c.reference, status: c.status, notes: c.notes,
   contact_name: c.contactName, contact_email: c.contactEmail, contact_phone: c.contactPhone, documents: c.documents,
+  org_number: c.orgNumber === '' ? null : c.orgNumber, registry: c.registry,
 });
 
 /** Columns added by 0003_ledger_v3.sql, left out of writes until that file has been run. */
@@ -66,6 +67,8 @@ const V3_COLUMNS = ['checklist', 'waiting_since', 'contact_name', 'contact_email
 const V5_COLUMNS = ['notify_days', 'notify_minutes'];
 /** Columns added by 0006_ledger_flow.sql. */
 const V6_COLUMNS = ['after_id', 'planned_on', 'planned_start', 'planned_end'];
+/** Columns added by 0008_ledger_registry.sql. */
+const V8_COLUMNS = ['org_number', 'registry'];
 
 function strip(r: Row): Row {
   return Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined));
@@ -83,6 +86,7 @@ export class SupabaseRepo implements Repo {
   notify = false;
   flow = false;
   yearEnd = false;
+  registry = false;
   readonly push: PushApi;
   private ws: Workspace | null = null;
   constructor(private sb: SupabaseClient) {
@@ -91,7 +95,7 @@ export class SupabaseRepo implements Repo {
 
   /** A row to write, without the newer columns while the database doesn't have them yet. */
   private w(r: Row): Row {
-    const drop = [...(this.current ? [] : V3_COLUMNS), ...(this.notify ? [] : V5_COLUMNS), ...(this.flow ? [] : V6_COLUMNS)];
+    const drop = [...(this.current ? [] : V3_COLUMNS), ...(this.notify ? [] : V5_COLUMNS), ...(this.flow ? [] : V6_COLUMNS), ...(this.registry ? [] : V8_COLUMNS)];
     return Object.fromEntries(Object.entries(r).filter(([k]) => !drop.includes(k)));
   }
 
@@ -120,6 +124,7 @@ export class SupabaseRepo implements Repo {
     this.notify = !v.error && Number(v.data) >= 5;
     this.flow = !v.error && Number(v.data) >= 6;
     this.yearEnd = !v.error && Number(v.data) >= 7;
+    this.registry = !v.error && Number(v.data) >= 8;
     const [clients, schedules, pauses, occurrences, reviews, meetings, yearEnds, activity, runs] = await Promise.all([
       this.all('ledger_clients'), this.all('ledger_schedules'), this.all('ledger_schedule_pauses'), this.all('ledger_occurrences', 'due_date'),
       this.all('ledger_reviews'),
@@ -250,6 +255,7 @@ export class SupabaseRepo implements Repo {
     // Check before writing anything, so a backup this database can't fully hold doesn't half-restore.
     if ((b.meetings ?? []).length && !this.meetings) throw new RepoError('This backup has meetings. Run the database update (Settings) first, then restore.');
     if ((b.yearEnds ?? []).length && !this.yearEnd) throw new RepoError('This backup has årsoppgjør. Run the database update (Settings) first, then restore.');
+    if (b.clients.some((c) => c.orgNumber || c.registry) && !this.registry) throw new RepoError('This backup has organisasjonsnummer. Run the database update (Settings) first, then restore.');
     await this.updateWorkspace({ name: b.workspace.name, timezone: b.workspace.timezone, settings: b.workspace.settings });
     const put = async (table: string, rows: Row[]) => {
       for (let i = 0; i < rows.length; i += 500) check(await this.sb.from(table).insert(rows.slice(i, i + 500).map((r) => this.w(r))));

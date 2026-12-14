@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Dialog as D } from 'radix-ui';
-import { Building2, CalendarCheck, CalendarDays, CornerDownLeft, Home, ListChecks, Plus, Repeat, Search, Settings, Upload, Users } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarDays, ClipboardCheck, CornerDownLeft, Home, ListChecks, Plus, Repeat, Search, Settings, Upload, Users } from 'lucide-react';
 import { useStore } from '../data/store';
 import { formatDue } from '../lib/format';
 import { parseQuickAdd } from '../lib/quickadd';
@@ -51,9 +51,13 @@ export function CommandPalette() {
       { id: 'waiting', label: 'Waiting for client', icon: ListChecks, group: 'Go to', run: go('/tasks?view=waiting') },
       { id: 'calendar', label: 'Calendar', icon: CalendarDays, group: 'Go to', run: go('/calendar') },
       { id: 'clients', label: 'Clients', icon: Building2, group: 'Go to', run: go('/clients') },
+      { id: 'review', label: 'Weekly review', hint: 'Done, slipped, next week', icon: ClipboardCheck, group: 'Go to', run: go('/review') },
       { id: 'recurring', label: 'Recurring Work', icon: Repeat, group: 'Go to', run: go('/recurring') },
       { id: 'year-end', label: 'Årsoppgjør', hint: 'Year-end season', icon: CalendarCheck, group: 'Go to', run: go('/year-end') },
-      { id: 'year-end-plan', label: 'Year-end season plan', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=plan') },
+      { id: 'year-end-board', label: 'Year-end step board', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=board') },
+      { id: 'year-end-plan', label: 'Year-end timeline', hint: 'Season plan', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=plan') },
+      { id: 'year-end-charts', label: 'Year-end risk and capacity', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=charts') },
+      { id: 'year-end-wall', label: 'Year-end wall screen', hint: 'Full screen, for a second monitor', icon: CalendarCheck, group: 'Go to', run: go('/year-end/wall') },
       { id: 'year-end-docs', label: 'Year-end documents', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=documents') },
       { id: 'settings', label: 'Settings', icon: Settings, group: 'Go to', run: go('/settings') },
     ];
