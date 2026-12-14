@@ -71,6 +71,10 @@ this device* (or *Also with Ledger closed*), then **Send a test**.
   30 minutes (the server was down, the schedule was off) is skipped rather than sent late. A phone that is off gets a
   task reminder when it comes back within 12 hours, and a meeting reminder only until the meeting starts.
 - **Grouping.** Tasks that fall due at the same moment come as one notification ("3 tasks due today").
+- **Morning summary** (Settings → Notifications, off by default): one notification at the time you choose, e.g. "Today:
+  3 due, 1 overdue, 2 meetings", with the first meeting and a few task names unless *Hide names* is on. Skipped on a day
+  with nothing, and on weekends unless you include them; a phone that is off gets it for six hours. If the function was
+  deployed before the summary existed, deploy `dashboard/ledger-notify.ts` again (step 4) for it to arrive with Ledger closed.
 - **Moving a task** to another date re-arms its reminders for the new date. Done and cancelled tasks never remind.
 - **Time zone**: the one in Settings → Date and locale decides when 08:00 is.
 - **Pause** everything with *Send notifications* in Settings. **Remove a device** from the list there; a device whose

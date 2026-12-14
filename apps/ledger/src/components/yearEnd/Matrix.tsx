@@ -166,6 +166,7 @@ export function StepEditor({ season, client, view, prevOn, compact }: { season: 
   const source = view.source === 'tasks' ? `Follows ${view.tasks.length === 1 ? 'its task' : `its ${view.tasks.length} tasks`}`
     : view.source === 'documents' ? 'Follows the season’s documents'
       : view.source === 'checklist' ? 'Follows the reconciliation and entries checklist'
+        : view.source === 'registry' ? 'Enhetsregisteret shows the accounts as filed'
         : view.source === 'manual' ? 'Set by hand' : 'No task follows this step yet';
   return (
     <div className="flex flex-col gap-2.5">

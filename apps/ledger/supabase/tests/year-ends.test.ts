@@ -13,9 +13,9 @@ describe('Year-ends', () => {
     });
   });
 
-  it('reports schema version 7', async () => {
+  it('reports schema version 7 or later', async () => {
     await t.as(A, async () => {
-      expect(Number((await t.one<{ v: number }>(`select public.ledger_schema_version() v`)).v)).toBe(7);
+      expect(Number((await t.one<{ v: number }>(`select public.ledger_schema_version() v`)).v)).toBeGreaterThanOrEqual(7);
     });
   });
 

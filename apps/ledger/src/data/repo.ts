@@ -1,7 +1,7 @@
 import type { ISODate } from '../lib/dates';
 import type { ChecklistItem, Client, Meeting, Occurrence, Review, Schedule, Snapshot, Workspace, YearEnd } from '../lib/types';
 
-type ClientExtras = 'contactName' | 'contactEmail' | 'contactPhone' | 'documents';
+type ClientExtras = 'contactName' | 'contactEmail' | 'contactPhone' | 'documents' | 'orgNumber' | 'registry';
 export type NewClient = Pick<Client, 'name' | 'reference' | 'notes'> & Partial<Pick<Client, 'status' | ClientExtras>>;
 export type ClientPatch = Partial<Pick<Client, 'name' | 'reference' | 'notes' | 'status' | ClientExtras>>;
 
@@ -62,6 +62,8 @@ export interface Repo {
   readonly flow: boolean;
   /** False while the database is older than 0007_ledger_year_ends.sql: årsoppgjør can't be saved until it is run. */
   readonly yearEnd: boolean;
+  /** False while the database is older than 0008_ledger_registry.sql: org numbers and Enhetsregisteret facts aren't kept. */
+  readonly registry: boolean;
   /** Notifications with Ledger closed (Web Push through the ledger-notify function). Null in demo mode. */
   readonly push: PushApi | null;
   load(): Promise<Snapshot>;
@@ -135,6 +137,7 @@ export function friendlyError(e: unknown): string {
   if (err?.code === '42501' || /row-level security|permission denied/.test(msg)) return 'You don’t have access to that. Try signing in again.';
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'Couldn’t reach the server. Check your connection; nothing was saved.';
   if (/JWT|token/i.test(msg)) return 'Your session has expired. Sign in again.';
+  if (/ledger_clients_org_number/.test(msg)) return 'An organisasjonsnummer is nine digits.';
   if (/check constraint/.test(msg)) return 'Some values aren’t allowed. Check the form and try again.';
   return msg.replace(/^ledger:\s*/, '').replace(/^./, (c) => c.toUpperCase());
 }

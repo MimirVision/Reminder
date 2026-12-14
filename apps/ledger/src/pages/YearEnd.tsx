@@ -2,8 +2,11 @@
 // then follow it: how far it has come, the deadlines counting down, what needs you now, every client against every
 // step, a plan of the weeks, and the documents to collect.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarRange, ClipboardList, Download, FileText, LayoutGrid, ListPlus, Mail, MoreHorizontal, Printer, Settings2, UserPlus, Wand2 } from 'lucide-react';
+import { Building2, CalendarRange, ChartScatter, ClipboardList, Columns3, MonitorPlay, Download, FileText, LayoutGrid, ListPlus, Mail, MoreHorizontal, Printer, Settings2, UserPlus, Wand2 } from 'lucide-react';
 import { Page } from '../components/Shell';
+import { Board } from '../components/yearEnd/Board';
+import { BrregCheckDialog } from '../components/yearEnd/BrregCheck';
+import { CapacityChart, RiskChart } from '../components/yearEnd/Charts';
 import { ClientSeasonSheet } from '../components/yearEnd/ClientSeason';
 import { AddClientsDialog, CreateTasksDialog, SeasonSettingsDialog } from '../components/yearEnd/dialogs';
 import { DocumentsView, RequestWizard } from '../components/yearEnd/Documents';
@@ -23,7 +26,8 @@ import { Button, IconButton } from '../ui/button';
 import { cn } from '../ui/cn';
 import { Menu, MenuItem, MenuSeparator } from '../ui/overlay';
 
-type Tab = 'overview' | 'plan' | 'documents';
+type Tab = 'overview' | 'board' | 'plan' | 'charts' | 'documents';
+const TAB_IDS: Tab[] = ['overview', 'board', 'plan', 'charts', 'documents'];
 
 export function YearEnd() {
   const { repo, today, clientById } = useStore();
@@ -33,11 +37,11 @@ export function YearEnd() {
   const year = years.includes(asked) ? asked : seasonFor(today);
   const season = useSeason(year);
   const plan = usePlanner(season);
-  const tab: Tab = query.get('tab') === 'plan' ? 'plan' : query.get('tab') === 'documents' ? 'documents' : 'overview';
+  const tab: Tab = TAB_IDS.find((t) => t === query.get('tab')) ?? 'overview';
   const [highlight, setHighlight] = useState<MilestoneKey | null>(null);
   const [openId, setOpenId] = useState<string | null>(() => query.get('client'));
   const [request, setRequest] = useState<string[] | null>(null);
-  const [dialog, setDialog] = useState<'tasks' | 'settings' | 'add' | null>(null);
+  const [dialog, setDialog] = useState<'tasks' | 'settings' | 'add' | 'brreg' | null>(null);
   const matrixRef = useRef<HTMLDivElement>(null);
   const row = season.rows.find((r) => r.client.id === openId) ?? null;
   const clientName = (id: string) => clientById.get(id)?.name ?? 'A client';
@@ -71,7 +75,9 @@ export function YearEnd() {
 
   const TABS: { id: Tab; label: string; icon: typeof LayoutGrid; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutGrid, badge: counts.late || undefined },
-    { id: 'plan', label: 'Season plan', icon: CalendarRange, badge: counts.unplanned || undefined },
+    { id: 'board', label: 'Board', icon: Columns3 },
+    { id: 'plan', label: 'Timeline', icon: CalendarRange, badge: counts.unplanned || undefined },
+    { id: 'charts', label: 'Risk & capacity', icon: ChartScatter },
     { id: 'documents', label: 'Documents', icon: FileText },
   ];
 
@@ -90,9 +96,11 @@ export function YearEnd() {
             <MenuItem onSelect={() => setRequest(notAsked)} disabled={!notAsked.length}><Mail /> Ask for documents…</MenuItem>
             <MenuItem onSelect={() => setDialog('tasks')}><ListPlus /> Create tasks for the steps…</MenuItem>
             <MenuItem onSelect={() => setDialog('add')}><UserPlus /> Add clients…</MenuItem>
+            {repo.registry && <MenuItem onSelect={() => setDialog('brreg')}><Building2 /> Check Brønnøysund…</MenuItem>}
             <MenuSeparator />
             {!IS_ARTIFACT && <MenuItem onSelect={exportCsv}><Download /> Export to Excel (CSV)</MenuItem>}
             <MenuItem onSelect={() => window.print()}><Printer /> Print</MenuItem>
+            <MenuItem onSelect={() => navigate(`/year-end/wall${year !== seasonFor(today) ? `?year=${year}` : ''}`)}><MonitorPlay /> Wall screen</MenuItem>
             <MenuSeparator />
             <MenuItem onSelect={() => setDialog('settings')}><Settings2 /> Season settings…</MenuItem>
           </Menu>
@@ -107,10 +115,10 @@ export function YearEnd() {
         <div className="flex flex-col gap-4">
           <Hero season={season} onPick={pick} />
           <Road season={season} onPick={pick} clientName={clientName} />
-          <div role="tablist" className="flex gap-1 border-b border-line print:hidden">
+          <div role="tablist" className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0 print:hidden">
             {TABS.map((t) => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                className={cn('-mb-px flex h-10 items-center gap-2 border-b-2 px-3 text-[13px] font-medium transition-colors', tab === t.id ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink')}>
+                className={cn('-mb-px flex h-10 shrink-0 items-center gap-2 border-b-2 px-3 text-[13px] font-medium transition-colors', tab === t.id ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink')}>
                 <t.icon className="size-4" /> {t.label}
                 {t.badge !== undefined && <span className={cn('num rounded-full px-1.5 text-[11px]', t.id === 'overview' ? 'bg-danger-soft text-danger' : 'bg-sunken text-ink-3')}>{t.badge}</span>}
               </button>
@@ -130,7 +138,14 @@ export function YearEnd() {
               </div>
             </div>
           )}
+          {tab === 'board' && <Board season={season} onOpen={(r) => setOpenId(r.client.id)} />}
           {tab === 'plan' && <PlanView season={season} onOpen={(r) => setOpenId(r.client.id)} />}
+          {tab === 'charts' && (
+            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 2xl:grid-cols-2">
+              <RiskChart season={season} onOpen={(r) => setOpenId(r.client.id)} />
+              <CapacityChart season={season} onPlan={() => void plan('rest')} />
+            </div>
+          )}
           {tab === 'documents' && <DocumentsView season={season} onRequest={setRequest} onOpen={(r) => setOpenId(r.client.id)} />}
           {season.excluded.length > 0 && (
             <p className="text-[12px] text-ink-3">
@@ -150,6 +165,7 @@ export function YearEnd() {
       <CreateTasksDialog season={season} open={dialog === 'tasks'} onOpenChange={(o) => setDialog(o ? 'tasks' : null)} />
       <SeasonSettingsDialog season={season} open={dialog === 'settings'} onOpenChange={(o) => setDialog(o ? 'settings' : null)} />
       <AddClientsDialog season={season} open={dialog === 'add'} onOpenChange={(o) => setDialog(o ? 'add' : null)} />
+      <BrregCheckDialog season={season} open={dialog === 'brreg'} onOpenChange={(o) => setDialog(o ? 'brreg' : null)} />
     </Page>
   );
 }

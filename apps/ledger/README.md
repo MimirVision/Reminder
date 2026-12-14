@@ -28,6 +28,8 @@ Home has an Agenda widget, and a client's page a Meetings tab. Needs `0004_ledge
 they start; add earlier ones (a few days, a week, …) in Settings → Notifications, or per task, schedule and meeting under
 *Notify me*. Turn them on once on each device. They work while Ledger is open straight away; with Ledger closed too after
 a one-time setup in Supabase (an edge function and a 5-minute schedule): see [NOTIFICATIONS.md](NOTIFICATIONS.md).
+A **morning summary** (off by default) sends one notification at a time you choose with the day ahead: due, overdue,
+meetings and time set aside, weekdays only unless you include weekends. With *Hide names* it shows only the counts.
 
 **Import tasks from Excel.** *Import* in My Tasks (or Settings, or drop the file anywhere) reads a deadline list
 exported from your practice system (.xlsx or CSV). Columns such as Gjøremål, Kunde, Kunde-ID, Frist, Periode, Status,
@@ -35,7 +37,10 @@ Beskrivelse and Oppdrag are recognised by name; each row becomes a task for the 
 then name, ignoring case and "AS"; new ones can be created), with its due date, period, status, notes and a task type
 read from the Norwegian terms (MVA → VAT, lønn/A-melding → Payroll, årsregnskap → Annual accounts, …). You check
 everything first, can undo the import, and importing the same file again only adds what is new and moves changed due
-dates. The file is read in the browser; people and change-history columns are not imported.
+dates. The file is read in the browser; people and change-history columns are not imported. Importing a newer list
+shows **what changed** for tasks already in Ledger: new due dates (old → new), tasks the file has closed, and open
+tasks it no longer lists (same client, a task name the file uses, due before its last date). Those you can mark done in
+the same step; Undo takes everything back. The dialog remembers what the last import did.
 
 **Steps that follow each other.** A task can come after another one (Task panel → Steps → *Comes after*). Until that
 step is done the task shows "after …" in lists and the panel says what it waits for; finishing a step says which ones are
@@ -49,6 +54,29 @@ your own email program, marks those documents as requested and adds a follow-up 
 **Time set aside.** Drag a task from the top of the calendar's week or day view into the hours to block time for it;
 drag the block to move it, or set it in the Task panel (Time). Home's Agenda shows today's blocks with your meetings,
 and a notification arrives as a block starts. Needs `0006_ledger_flow.sql` (run `ledger.sql`).
+
+**Weekly review** (`G` then `W`, or Home on Friday afternoon). The week in numbers (done and on time, still open,
+older, meetings), done per day, what didn't get done with *Move to Monday* per task or all at once (with Undo), who you
+are waiting for and for how long, and next week day by day with the busiest day and public holidays. *Mark week
+reviewed* hides the Friday prompt until next week.
+
+**Årsoppgjør** (year-end). A season per year: each client's steps (documents, shareholder register, closing, annual
+accounts, auditor, tax return, approval, filing to Regnskapsregisteret, tax assessment) with their legal deadlines,
+a plan that spreads the work over your weekly hours, and focus lists for what needs you now. Views: an overview matrix,
+a **step board** (drag a client to a later step, or press its tick, to mark the steps in between done; Undo), a
+**timeline** of planned weeks and deadlines (month, quarter or season zoom), **risk and capacity** charts (days left
+against hours left per client; planned hours per week against your capacity, with deadline flags), documents, and a
+**wall screen** (`/year-end/wall`) for a second monitor or TV: full screen, kept awake, refreshed every five minutes.
+Needs `0007_ledger_year_ends.sql` (run `ledger.sql`).
+
+**Brønnøysundregistrene.** A client can have its organisasjonsnummer. *Look up* (new client, or Refresh on the client's
+page) fetches the company's public facts from Enhetsregisteret's open API: name, organisasjonsform, VAT registration,
+employees, industry, roles (daglig leder, styreleder, auditor, accountant), the last filed annual accounts, and any
+bankruptcy or winding-up. Årsoppgjør → *Check Brønnøysund…* does this for the whole season, ticks "Til
+Regnskapsregisteret" for accounts the register shows as filed, and offers the register's facts where a client's profile
+differs. Privacy: only the number is sent, only when you press the button, with no name search; birth dates are never
+read or stored, and only what Ledger shows is kept with the client. Needs `0008_ledger_registry.sql` (run `ledger.sql`).
+Ledger is a planning aid: the register and Altinn remain the record of what is filed.
 
 **Copy a schedule to other clients.** In a schedule, *Copy to clients…* (or the copy button on its row in Recurring
 Work) makes the same schedule for every client you tick, or a whole group such as VAT clients. Each copy is separate
@@ -73,8 +101,8 @@ before you press Enter. Dates: `today`, `tomorrow`/`i morgen`, weekdays (`fri`, 
 `15.11`, `15 nov`, `eom`. Priority: `!` high, `!!` urgent. The New task dialog understands the same shorthand and has
 *Create & add another* (Shift+Enter) for a run of similar tasks.
 
-Keyboard: `Ctrl/⌘ K` search, jump or create; `N` new task; `/` task search; `G` then `H T C L R M S` to jump to a
-screen; `?` lists every shortcut. In task lists: `↑↓` move, `Enter` open,
+Keyboard: `Ctrl/⌘ K` search, jump or create; `N` new task; `M` new meeting; `/` task search; `G` then
+`H T C W L R Y S` to jump to a screen; `?` lists every shortcut. In task lists: `↑↓` move, `Enter` open,
 `D` done, `W` waiting for client, `T` move to tomorrow, `X` select (Shift for a range) for bulk done/waiting/move.
 Customizing Home: from a widget's handle, arrows move it, Shift + arrows resize it, Delete removes it.
 
@@ -225,7 +253,8 @@ Like Post at `/post/`, Ledger is served from the same Cloudflare Worker as Home 
   copies it to `dist/ledger/`. If that step fails, it prints a warning and Home Memory and Post still deploy.
 - Under `/ledger/` the route lives after the `#` (`/ledger/#/tasks`), so the Worker and Home Memory's service worker
   need no Ledger routes. Home Memory's service worker ignores `/ledger/` (as it does `/post/`).
-- `apps/web/public/_headers` gives `/ledger/*` its own Content Security Policy (only this site and `*.supabase.co`).
+- `apps/web/public/_headers` gives `/ledger/*` its own Content Security Policy (only this site, `*.supabase.co`, and
+  `data.brreg.no` for the organisasjonsnummer lookup).
 - The Supabase URL and publishable key come from `apps/ledger/.env.production` (public by design; RLS protects the data).
 - Ledger keeps its own sign-in (browser key `ledger-auth`); sign in once with the same account as Home Memory.
 

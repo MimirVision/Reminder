@@ -25,6 +25,8 @@ import { Recurring } from './pages/Recurring';
 import { Settings } from './pages/Settings';
 import { Tasks } from './pages/Tasks';
 import { YearEnd } from './pages/YearEnd';
+import { Review } from './pages/Review';
+import { YearEndWall } from './pages/YearEndWall';
 import { match, RouterProvider, useRoute } from './router';
 import { Button } from './ui/button';
 import { PageSkeleton } from './ui/states';
@@ -58,6 +60,8 @@ function Screens({ email }: { email?: string | null }) {
 
   if (state.kind === 'not_installed') return <NotInstalled />;
   if (state.kind === 'error') return <LoadError message={state.message} retry={() => void reload()} />;
+  // The wall screen fills the whole window, without the sidebar.
+  if (path === '/year-end/wall' && state.kind === 'ready') return <ErrorBoundary resetKey={path} onHome={() => navigate('/')}><YearEndWall /><NotificationRunner /></ErrorBoundary>;
   let page;
   if (state.kind === 'loading') page = <PageSkeleton />;
   else if (path === '/') page = <Home />;
@@ -68,6 +72,7 @@ function Screens({ email }: { email?: string | null }) {
   else if (path === '/recurring') page = <Recurring />;
   else if (path === '/missing') page = <Recurring />; // old links to the removed Missing Tasks page
   else if (path === '/year-end') page = <YearEnd />;
+  else if (path === '/review') page = <Review />;
   else if (path === '/settings') page = <Settings email={email} />;
   else page = (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">

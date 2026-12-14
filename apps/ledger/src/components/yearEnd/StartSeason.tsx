@@ -1,7 +1,8 @@
 // Starting a season: Ledger lists the active clients with a guess at each one's profile (last season's when there was
 // one), you tick who is in and correct what it got wrong, and the season starts with a plan for every client.
+import { readRegistry } from '../../lib/brreg';
 import { useMemo, useState } from 'react';
-import { ArrowRight, CalendarClock, History, Sparkles } from 'lucide-react';
+import { ArrowRight, Building2, CalendarClock, History, Sparkles } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { diffDays } from '../../lib/dates';
 import type { Client } from '../../lib/types';
@@ -33,13 +34,14 @@ export function StartSeason({ season }: { season: Season }) {
   const chosen = candidates.filter((c) => drafts[c.id]?.in);
   const hours = chosen.reduce((s, c) => s + drafts[c.id].hours, 0);
   const carried = candidates.filter((c) => drafts[c.id]?.fromLastYear).length;
+  const registered = candidates.filter((c) => !drafts[c.id]?.fromLastYear && readRegistry(c.registry)).length;
 
   const start = async () => {
     setBusy(true);
     try {
       await season.updateMany(candidates, (_d, c: Client) => {
         const d = drafts[c.id];
-        return { ...newYearEnd(d.profile, season.read(c, year - 1)), profile: d.profile, estHours: d.hours, inScope: d.in };
+        return { ...newYearEnd(d.profile, season.read(c, year - 1), readRegistry(c.registry)?.chair), profile: d.profile, estHours: d.hours, inScope: d.in };
       });
     } finally { setBusy(false); }
   };
@@ -59,6 +61,7 @@ export function StartSeason({ season }: { season: Season }) {
               <h2 className="text-[19px] font-semibold tracking-[-0.015em]">Set up årsoppgjøret for {year}</h2>
               <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-2">
                 Ledger has guessed each client’s company form and what applies from its name, tasks and notes
+                {registered ? <>, used Enhetsregisteret’s facts for <span className="font-medium text-ink">{registered}</span></> : ''}
                 {carried ? <>, and brought over last season’s profile for <span className="font-medium text-ink">{carried}</span> of them</> : ''}.
                 Check the list, untick anyone you don’t do the year-end for, and start. Everything can be changed later.
               </p>
@@ -85,7 +88,8 @@ export function StartSeason({ season }: { season: Season }) {
                     <td className="py-2 pr-3">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className={cn('truncate font-medium', d.in ? 'text-ink' : 'text-ink-3')}>{c.name}</span>
-                        {d.fromLastYear && <span title="Profile from last season"><History className="size-3.5 shrink-0 text-ink-3" /></span>}
+                        {d.fromLastYear ? <span title="Profile from last season"><History className="size-3.5 shrink-0 text-ink-3" /></span>
+                          : readRegistry(c.registry) && <span title="Form, auditor, employees and VAT from Enhetsregisteret"><Building2 className="size-3.5 shrink-0 text-ink-3" /></span>}
                       </div>
                       {d.note && d.in && <p className="mt-0.5 line-clamp-1 text-[11.5px] text-warn" title={d.note}>Husk: {d.note}</p>}
                     </td>

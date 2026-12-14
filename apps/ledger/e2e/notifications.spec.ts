@@ -115,3 +115,28 @@ test('while Ledger is open, reminders that fall due are shown', async ({ page })
   expect((await shown(page)).length).toBe(0);
   expect(first).toBeGreaterThan(0);
 });
+
+test('a morning summary is chosen in Settings, and arrives with the day ahead', async ({ page }) => {
+  await fakeNotifications(page, true);
+  await page.goto('/settings');
+  await page.getByLabel('Send a morning summary').check();
+  await expect(page.getByText('Morning summary at 07:30')).toBeVisible();
+  await page.getByLabel('Weekends too').check();
+  await page.reload();
+  await expect(page.getByLabel('Send a morning summary')).toBeChecked();
+  await expect(page.getByLabel('Weekends too')).toBeChecked();
+  await expect(page.getByLabel('Time the morning summary arrives')).toHaveValue('07:30');
+
+  // Make it fall a minute ago: today's summary is shown once, as one notification.
+  await page.evaluate(() => {
+    const snap = JSON.parse(localStorage.getItem('ledger-demo-v1')!);
+    const d = new Date(Date.now() - 60_000);
+    snap.workspace.settings.notifications = { ...snap.workspace.settings.notifications, taskDays: [], meetingMinutes: [],
+      summaryTime: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
+    snap.workspace.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    localStorage.setItem('ledger-demo-v1', JSON.stringify(snap));
+  });
+  await page.goto('/');
+  await expect.poll(() => shown(page)).toContainEqual(expect.objectContaining({ title: expect.stringMatching(/^Today: \d+ due/), tag: 'ledger-summary' }));
+  expect((await shown(page)).filter((n) => n.title.startsWith('Today:'))).toHaveLength(1);
+});

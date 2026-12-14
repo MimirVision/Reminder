@@ -280,6 +280,25 @@ export function NotificationSettings() {
       <Field label="Meetings" hint="Minutes before it starts. The default for every meeting; a meeting can choose its own.">
         {() => <div className={cn(!s.enabled && 'opacity-50')}><ReminderChips kind="minutes" label="Meeting notifications" value={s.meetingMinutes} onChange={(meetingMinutes) => void save({ meetingMinutes }, meetingMinutes.length ? `Meetings: ${describeMinutes(meetingMinutes).toLowerCase()}` : 'No meeting notifications')} /></div>}
       </Field>
+      <Field label="Morning summary" hint="One notification with the day ahead: what is due, what is overdue, your meetings and time set aside. Skipped on a day with nothing.">
+        {() => (
+          <div className={cn('flex flex-col gap-2.5', !s.enabled && 'opacity-50')}>
+            <Checkbox checked={s.summary} onChange={(summary) => void save({ summary }, summary ? `Morning summary at ${s.summaryTime}` : 'Morning summary off')}
+              label="Send a morning summary" />
+            {s.summary && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-6">
+                <label className="flex items-center gap-2 text-[13px] text-ink-2">
+                  at
+                  <span className="w-32"><Input type="time" step={300} aria-label="Time the morning summary arrives" defaultValue={s.summaryTime} key={s.summaryTime}
+                    onBlur={(e) => { const v = e.target.value; if (/^\d\d:\d\d$/.test(v) && v !== s.summaryTime) void save({ summaryTime: v }, `Morning summary at ${v}`); }} /></span>
+                </label>
+                <Checkbox checked={s.summaryWeekends} onChange={(summaryWeekends) => void save({ summaryWeekends }, summaryWeekends ? 'Also on weekends' : 'Weekdays only')}
+                  label="Weekends too" />
+              </div>
+            )}
+          </div>
+        )}
+      </Field>
       <Field label="On the lock screen" hint={s.details ? 'Shows the task or meeting and the client.' : 'Shows only “A task is due today”. Open Ledger to see which.'}>
         {() => <div><Segmented label="On the lock screen" value={s.details ? 'show' : 'hide'} onChange={(v) => void save({ details: v === 'show' })}
           options={[{ value: 'show', label: 'Show names' }, { value: 'hide', label: 'Hide names' }]} /></div>}

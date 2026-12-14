@@ -1,4 +1,5 @@
 // The season's dialogs: creating tasks for the steps that have none, the season's settings, and adding clients.
+import { readRegistry } from '../../lib/brreg';
 import { useMemo, useState } from 'react';
 import { useStore } from '../../data/store';
 import type { NewOccurrence } from '../../data/repo';
@@ -123,7 +124,7 @@ export function AddClientsDialog({ season, open, onOpenChange }: { season: Seaso
     const cs = candidates.filter((c) => picked.has(c.id));
     const ok = await season.updateMany(cs, (_d, c: Client) => {
       const existing = season.read(c, season.year);
-      return existing ? { ...existing, inScope: true } : { ...newYearEnd(season.guess(c), season.read(c, season.year - 1)), inScope: true };
+      return existing ? { ...existing, inScope: true } : { ...newYearEnd(season.guess(c), season.read(c, season.year - 1), readRegistry(c.registry)?.chair), inScope: true };
     });
     if (ok) { setPicked(new Set()); onOpenChange(false); }
   };

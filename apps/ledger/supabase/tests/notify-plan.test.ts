@@ -1,6 +1,6 @@
 // One scheduled run of ledger-notify: which reminders it announces from the rows it read.
 import { describe, expect, it } from 'vitest';
-import { messagesForClaimed, planRun, ttlFor, windowDates, type RunRows } from '../functions/ledger-notify/plan';
+import { messagesForClaimed, planRun, summaryWorkspaces, ttlFor, windowDates, type RunRows } from '../functions/ledger-notify/plan';
 
 const now = Date.parse('2026-10-22T06:05:00Z'); // 08:05 in Oslo
 const rows = (over: Partial<RunRows> = {}): RunRows => ({
@@ -51,5 +51,30 @@ describe('planRun', () => {
 
   it('reads a window wide enough for every lead', () => {
     expect(windowDates(now)).toEqual({ from: '2026-10-21', tasksTo: '2026-12-23', meetingsTo: '2026-10-30' });
+  });
+});
+
+describe('morning summary', () => {
+  const summaryOn = { notifications: { summary: true, summaryTime: '08:00' } };
+  it('knows which workspaces need their overdue tasks read this run', () => {
+    const ws = [{ id: 'w1', timezone: 'Europe/Oslo', settings: summaryOn }, { id: 'w2', timezone: 'Europe/Oslo', settings: {} },
+      { id: 'w3', timezone: 'America/New_York', settings: summaryOn }];
+    expect(summaryWorkspaces(ws, now)).toEqual(['w1']);
+    expect(summaryWorkspaces(ws, Date.parse('2026-10-22T12:05:00Z'))).toEqual(['w3']);
+    expect(summaryWorkspaces(ws, Date.parse('2026-10-22T09:05:00Z'))).toEqual([]);
+  });
+
+  it('counts overdue rows and sends one summary that expires by the afternoon', () => {
+    const r = rows({
+      workspaces: [{ id: 'w1', timezone: 'Europe/Oslo', settings: summaryOn }],
+      occurrences: [...rows().occurrences, { id: 'o1', workspace_id: 'w1', client_id: 'c1', schedule_id: null, title: 'Old filing', due_date: '2026-09-30', status: 'todo' }],
+    });
+    const [plan] = planRun(r, now);
+    const summary = plan.reminders.find((x) => x.kind === 'summary')!;
+    expect(summary.day).toMatchObject({ due: 1, overdue: 1, meetings: 1, firstMeeting: '08:15' });
+    const msgs = messagesForClaimed(plan, new Set(plan.reminders.map((x) => x.key)));
+    const m = msgs.find((x) => x.tag === 'ledger-summary')!;
+    expect(m.title).toBe('Today: 1 due, 1 overdue, 1 meeting');
+    expect(ttlFor(m, now, plan.reminders)).toBe(6 * 3600);
   });
 });

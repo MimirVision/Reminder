@@ -232,6 +232,12 @@ export interface Plan {
   links: number;
   unknownStatuses: string[];
   clients: FileClient[];
+  /**
+   * Open one-off tasks in Ledger the file no longer lists: for a client in the file, with a task name the file uses, due
+   * up to its last date, and matched by no row. Usually finished (or dropped) in the other system. The name rule keeps
+   * out tasks you added yourself; the date rule, work the file doesn't reach yet.
+   */
+  gone: Occurrence[];
 }
 
 export interface Options {
@@ -296,9 +302,16 @@ export function buildPlan(read: ReturnType<typeof readRows>, actions: Record<str
   const skipped = [...read.skipped];
   let unchanged = 0, before = 0;
   const seen = new Set<string>();
+  const matched = new Set<string>();
+  const inFile = new Set<string>();
+  const titles = new Set<string>();
+  let to: ISODate | null = null;
   for (const r of read.rows) {
     const action = actions[r.clientKey] ?? { kind: 'create' };
     if (action.kind === 'skip') { skipped.push({ row: r.row, reason: 'Client left out' }); continue; }
+    if (action.kind === 'existing') inFile.add(action.clientId);
+    titles.add(norm(r.title));
+    if (!to || r.dueDate > to) to = r.dueDate;
     // The assignment tag is kept only when asked for, and then as just the assignment's name.
     const tags = r.tags.flatMap((t) => (t.startsWith('oppdrag:') ? (o.assignmentTag ? [t.slice(8).slice(0, 40)] : []) : [t])).slice(0, 20);
     const item: ImportRow = { ...r, tags };
@@ -310,6 +323,7 @@ export function buildPlan(read: ReturnType<typeof readRows>, actions: Record<str
     const already = clientId ? existing.find((t) => t.clientId === clientId && sameTitle(t.title, r.title)
       && (r.period && t.periodStart ? t.periodStart === r.period.start : t.dueDate === r.dueDate)) : undefined;
     if (already) {
+      matched.add(already.id);
       const patch: Update['patch'] = {};
       if (isOpen(already.status)) {
         if (already.dueDate !== r.dueDate && !closed) patch.dueDate = r.dueDate;
@@ -329,5 +343,17 @@ export function buildPlan(read: ReturnType<typeof readRows>, actions: Record<str
   }
   if (o.linkSteps) linkByDeadline(creates).forEach((a, i) => { creates[i].after = a; });
   const links = creates.filter((c) => c.after >= 0).length;
-  return { rows: read.rows.length + read.skipped.length, creates, updates, unchanged, skipped: skipped.sort((a, b) => a.row - b.row), before, links, unknownStatuses: read.unknownStatuses, clients: read.clients };
+  const gone = existing.filter((t) => inFile.has(t.clientId) && !t.scheduleId && isOpen(t.status) && !matched.has(t.id)
+    && titles.has(norm(t.title)) && t.dueDate <= to!).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title));
+  return { rows: read.rows.length + read.skipped.length, creates, updates, unchanged, skipped: skipped.sort((a, b) => a.row - b.row), before, links, unknownStatuses: read.unknownStatuses, clients: read.clients, gone };
+}
+
+/** What the last import did, kept in the workspace's settings so the next one can say so. */
+export interface LastImport { at: string; file: string; created: number; moved: number; closed: number; gone: number }
+export function readLastImport(raw: unknown): LastImport | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0);
+  if (typeof r.at !== 'string' || Number.isNaN(Date.parse(r.at))) return null;
+  return { at: r.at, file: typeof r.file === 'string' ? r.file.slice(0, 80) : '', created: n(r.created), moved: n(r.moved), closed: n(r.closed), gone: n(r.gone) };
 }

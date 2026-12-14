@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { parseQuickAdd } from '../lib/quickadd';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, Search } from 'lucide-react';
+import { cleanOrgNumber, formatOrgNumber, orgNumberError, prettyCompanyName, readRegistry, type RegistryInfo } from '../lib/brreg';
+import { RegistryPreview, useRegistryLookup } from './Registry';
 import { useStore } from '../data/store';
 import { formatDayLong } from '../lib/format';
 import { PRIORITY_LABEL, TYPE_LABEL } from '../lib/labels';
@@ -151,27 +153,48 @@ export function ClientDialog({ open, onOpenChange, client, onSaved }: { open: bo
   const [contact, setContact] = useState({ contactName: '', contactEmail: '', contactPhone: '' });
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
+  const [org, setOrg] = useState('');
+  const [registry, setRegistry] = useState<RegistryInfo | null>(null);
+  const [fetchedFor, setFetchedFor] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  const brreg = useRegistryLookup();
   useEffect(() => {
     if (!open) return;
     setName(client?.name ?? ''); setReference(client?.reference ?? ''); setNotes(client?.notes ?? ''); setTried(false);
     setContact({ contactName: client?.contactName ?? '', contactEmail: client?.contactEmail ?? '', contactPhone: client?.contactPhone ?? '' });
+    setOrg(client?.orgNumber ? formatOrgNumber(client.orgNumber) : ''); setRegistry(readRegistry(client?.registry)); setFetchedFor(client?.orgNumber ?? ''); setNameTouched(!!client); brreg.setError(null);
   }, [open, client?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- a refresh mustn't wipe what is being typed
+
+  const orgClean = cleanOrgNumber(org);
+  const orgTaken = orgClean.length === 9 && snap.clients.find((c) => c.id !== client?.id && c.orgNumber === orgClean);
+  // The facts belong to the number they were fetched for.
+  const facts = registry && fetchedFor === orgClean ? registry : null;
+  const fetchRegistry = async () => {
+    const err = orgNumberError(org);
+    if (err || !orgClean) { brreg.setError(err ?? 'Type the nine-digit organisasjonsnummer first.'); return; }
+    const info = await brreg.lookup(orgClean);
+    if (!info) return;
+    setRegistry(info); setFetchedFor(orgClean); setOrg(formatOrgNumber(orgClean));
+    if (!nameTouched || !name.trim()) setName(prettyCompanyName(info.name));
+  };
 
   const refTaken = reference.trim() && snap.clients.some((c) => c.id !== client?.id && c.reference?.toLowerCase() === reference.trim().toLowerCase());
   const emailBad = contact.contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.contactEmail.trim());
   const errors = {
     name: !name.trim() ? 'A client needs a name.' : null, reference: refTaken ? 'Another client already uses this reference.' : null,
     email: emailBad ? 'That doesn’t look like an email address.' : null,
+    org: orgNumberError(org),
   };
   const submit = async () => {
     setTried(true);
-    if (errors.name || errors.reference || errors.email) return;
+    if (errors.name || errors.reference || errors.email || errors.org) return;
     setBusy(true);
     const values = {
       name: name.trim(), reference: reference.trim() || null, notes,
       ...(repo.current ? { contactName: contact.contactName.trim(), contactEmail: contact.contactEmail.trim(), contactPhone: contact.contactPhone.trim() } : {}),
+      ...(repo.registry ? { orgNumber: orgClean || null, registry: orgClean ? facts : null } : {}),
     };
     const saved = await run(async (r) => {
       if (client) { await r.updateClient(client.id, values); return { ...client, ...values }; }
@@ -187,7 +210,23 @@ export function ClientDialog({ open, onOpenChange, client, onSaved }: { open: bo
       <Button variant="primary" loading={busy} onClick={submit}>{client ? 'Save' : 'Add client'}</Button>
     </>}>
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Field label="Name" error={tried ? errors.name : null}>{(p) => <Input {...p} value={name} maxLength={200} placeholder="Company or person" onChange={(e) => setName(e.target.value)} />}</Field>
+        {repo.registry && (
+          <div className="flex flex-col gap-2">
+            <Field label="Organisasjonsnummer" error={brreg.error ?? (tried ? errors.org : null)}
+              hint={orgTaken ? `${orgTaken.name} already has this number.` : 'Optional. Look up fills in the name and the company’s public facts from Brønnøysundregistrene. Only the number is sent.'}>
+              {(p) => (
+                <div className="flex gap-2">
+                  <Input {...p} value={org} inputMode="numeric" autoComplete="off" maxLength={11} placeholder="9 digits" className="num"
+                    onChange={(e) => { setOrg(e.target.value); brreg.setError(null); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void fetchRegistry(); } }} />
+                  <Button onClick={fetchRegistry} loading={brreg.busy} className="shrink-0"><Search /> Look up</Button>
+                </div>
+              )}
+            </Field>
+            {facts && <RegistryPreview info={facts} />}
+          </div>
+        )}
+        <Field label="Name" error={tried ? errors.name : null}>{(p) => <Input {...p} value={name} maxLength={200} placeholder="Company or person" onChange={(e) => { setName(e.target.value); setNameTouched(true); }} />}</Field>
         <Field label="Reference" hint="Optional. Your own code for the client." error={errors.reference}>
           {(p) => <Input {...p} value={reference} maxLength={50} placeholder="e.g. C-1021" onChange={(e) => setReference(e.target.value)} />}
         </Field>

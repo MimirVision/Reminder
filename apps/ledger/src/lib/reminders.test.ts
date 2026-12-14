@@ -36,6 +36,8 @@ describe('settings', () => {
     expect(notifySettings(undefined)).toEqual(DEFAULT_NOTIFY);
     expect(notifySettings({ taskTime: '25:00', taskDays: [3, 0, 3, -1, 1.5, 'x'], meetingMinutes: 'no', details: false }))
       .toEqual({ ...DEFAULT_NOTIFY, taskDays: [3, 0], details: false });
+    expect(DEFAULT_NOTIFY).toMatchObject({ summary: false, summaryTime: '07:30', summaryWeekends: false });
+    expect(notifySettings({ summary: true, summaryTime: '6:00', summaryWeekends: 'yes' })).toMatchObject({ summary: true, summaryTime: '07:30', summaryWeekends: false });
     expect(cleanDays([1, 2, 3, 5, 7, 14])).toEqual([14, 7, 5, 3]);
     expect(cleanDays(null)).toBeNull();
     expect(cleanDays([])).toEqual([]);
@@ -128,5 +130,64 @@ describe('time set aside', () => {
     const [m] = messagesFor(r, true);
     expect(m).toMatchObject({ title: 'Time for: Deliver VAT', body: '13:00–14:30 · Fjordlys AS', url: '/calendar?view=day&date=2026-10-21&task=t1' });
     expect(messagesFor(r, false)[0]).toMatchObject({ title: 'Time set aside for a task', body: '13:00–14:30' });
+  });
+});
+
+describe('morning summary', () => {
+  const on = { ...DEFAULT_NOTIFY, summary: true };
+  // Thursday 22 October 2026.
+  const tasks = [
+    task(), task({ id: 't2', title: 'Run payroll', clientId: 'c2' }),
+    task({ id: 't3', title: 'Reconcile bank', dueDate: '2026-10-19' }), task({ id: 't4', title: 'Old and done', dueDate: '2026-10-01', status: 'done' }),
+    task({ id: 't5', title: 'Next week', dueDate: '2026-10-29' }),
+    task({ id: 't6', title: 'Write notes', dueDate: '2026-10-30', plannedOn: '2026-10-22', plannedStart: '13:00', plannedEnd: '14:00' }),
+  ];
+  const meetings = [meeting({ start: '14:00', end: '15:00' }), meeting({ id: 'm2', title: 'Kick-off', start: '09:00', end: '09:30' }), meeting({ id: 'm3', date: '2026-10-23' })];
+
+  it('counts the day at the chosen time, once', () => {
+    const r = remindersBetween(data({ tasks, meetings, settings: on }), ...day('2026-10-22')).filter((x) => x.kind === 'summary');
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ key: 's:2026-10-22', date: '2026-10-22' });
+    expect(new Date(r[0].at).toISOString()).toBe('2026-10-22T05:30:00.000Z');
+    expect(r[0].day).toEqual({
+      due: 2, overdue: 1, meetings: 2, firstMeeting: '09:00', firstMeetingTitle: 'Kick-off', blocks: 1,
+      titles: ['Reconcile bank · Fjordlys AS', 'Deliver VAT · Fjordlys AS', 'Run payroll · Nordlys Bygg AS'],
+    });
+  });
+
+  it('is off by default, skips weekends unless asked, and skips a day with nothing', () => {
+    expect(remindersBetween(data({ tasks, meetings }), ...day('2026-10-22')).some((x) => x.kind === 'summary')).toBe(false);
+    // Saturday 24 October: the overdue tasks are still there.
+    const sat = day('2026-10-24');
+    expect(remindersBetween(data({ tasks, settings: on }), ...sat).some((x) => x.kind === 'summary')).toBe(false);
+    expect(remindersBetween(data({ tasks, settings: { ...on, summaryWeekends: true } }), ...sat).filter((x) => x.kind === 'summary')).toHaveLength(1);
+    expect(remindersBetween(data({ tasks: [task({ dueDate: '2026-11-30' })], settings: on }), ...day('2026-10-22'))).toEqual([]);
+    expect(remindersBetween(data({ tasks, settings: { ...on, enabled: false } }), ...day('2026-10-22'))).toEqual([]);
+  });
+
+  it('follows the time zone and the half-open window', () => {
+    const at = zonedInstant('2026-10-22', '06:45', 'America/New_York');
+    const d = data({ tasks, settings: { ...on, summaryTime: '06:45' }, timeZone: 'America/New_York' });
+    expect(remindersBetween(d, at - 1, at).filter((x) => x.kind === 'summary').map((x) => x.key)).toEqual(['s:2026-10-22']);
+    expect(remindersBetween(d, at, at + 60_000).filter((x) => x.kind === 'summary')).toEqual([]);
+  });
+
+  it('says it in one notification, with names only when details are on', () => {
+    const r = remindersBetween(data({ tasks, meetings, settings: on }), ...day('2026-10-22')).filter((x) => x.kind === 'summary');
+    const [m] = messagesFor(r, true);
+    expect(m).toMatchObject({ title: 'Today: 2 due, 1 overdue, 2 meetings', tag: 'ledger-summary', url: '/', keys: ['s:2026-10-22'] });
+    expect(m.body.split('\n')).toEqual([
+      'First meeting 09:00 · Kick-off', '1 block of time set aside', 'Reconcile bank · Fjordlys AS', 'Deliver VAT · Fjordlys AS', 'Run payroll · Nordlys Bygg AS',
+    ]);
+    const [hidden] = messagesFor(r, false);
+    expect(hidden).toMatchObject({ title: 'Today: 2 due, 1 overdue, 2 meetings', body: 'Open Ledger to see your day.' });
+    expect(JSON.stringify(hidden)).not.toMatch(/Fjordlys|Deliver|Kick-off/);
+  });
+
+  it('says how many more there are', () => {
+    const many = Array.from({ length: 6 }, (_, i) => task({ id: `x${i}`, title: `Task ${i}` }));
+    const [m] = messagesFor(remindersBetween(data({ tasks: many, settings: on }), ...day('2026-10-22')).filter((x) => x.kind === 'summary'), true);
+    expect(m.title).toBe('Today: 6 due');
+    expect(m.body.split('\n').at(-1)).toBe('+3 more');
   });
 });

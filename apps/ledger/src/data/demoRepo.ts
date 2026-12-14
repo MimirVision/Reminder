@@ -24,6 +24,7 @@ export class DemoRepo implements Repo {
   readonly notify = true;
   readonly flow = true;
   readonly yearEnd = true;
+  readonly registry = true;
   readonly push = null;
   private s: Snapshot;
   private storage: Storage | null;
@@ -75,13 +76,16 @@ export class DemoRepo implements Repo {
     if (c.reference && this.s.clients.some((x) => x.id !== id && x.reference?.toLowerCase() === c.reference!.toLowerCase())) {
       throw new RepoError('Another client already uses that reference.');
     }
+    // Same rules as the database (0008_ledger_registry.sql).
+    if (c.orgNumber && !/^[0-9]{9}$/.test(c.orgNumber)) throw new RepoError('An organisasjonsnummer is nine digits.');
+    if (c.registry != null && (typeof c.registry !== 'object' || Array.isArray(c.registry) || JSON.stringify(c.registry).length > 10_000)) throw new RepoError('The register facts are too large to keep.');
   }
 
   async createClient(c: NewClient): Promise<Client> {
     this.checkClient(c);
     const row: Client = {
       id: uid(), workspaceId: this.s.workspace.id, status: 'active', contactName: '', contactEmail: '', contactPhone: '', documents: [],
-      ...c, reference: c.reference || null, createdAt: now(), updatedAt: now(),
+      ...c, reference: c.reference || null, orgNumber: c.orgNumber || null, createdAt: now(), updatedAt: now(),
     };
     this.s.clients.push(row);
     this.log('client', row.id, row.id, 'created', { name: row.name });
@@ -95,7 +99,8 @@ export class DemoRepo implements Repo {
     const before = { ...c };
     Object.assign(c, patch, { updatedAt: now() });
     if (patch.reference === '') c.reference = null;
-    const edited = (['name', 'reference', 'notes', 'contactName', 'contactEmail', 'contactPhone'] as const).some((k) => before[k] !== c[k]);
+    if (patch.orgNumber === '') c.orgNumber = null;
+    const edited = (['name', 'reference', 'notes', 'contactName', 'contactEmail', 'contactPhone', 'orgNumber'] as const).some((k) => before[k] !== c[k]);
     if (before.status !== c.status) this.log('client', id, id, c.status === 'archived' ? 'archived' : 'reactivated', { name: c.name });
     else if (edited) this.log('client', id, id, 'edited', { name: c.name });
     this.save();

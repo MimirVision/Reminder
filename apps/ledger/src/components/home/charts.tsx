@@ -21,7 +21,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const monthShort = (d: ISODate) => new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`));
 
 /** The size of an element, kept up to date. */
-function useSize<T extends HTMLElement>() {
+export function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -34,11 +34,11 @@ function useSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
-function Swatch({ color, round }: { color: string; round?: boolean }) {
+export function Swatch({ color, round }: { color: string; round?: boolean }) {
   return <span aria-hidden className={cn('inline-block size-2.5 shrink-0', round ? 'rounded-full' : 'rounded-[3px]')} style={{ background: color }} />;
 }
 
-function Legend({ items }: { items: { label: string; color: string }[] }) {
+export function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
     <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11.5px] text-ink-2" aria-label="Legend">
       {items.map((i) => <li key={i.label} className="inline-flex items-center gap-1.5"><Swatch color={i.color} />{i.label}</li>)}
@@ -47,7 +47,7 @@ function Legend({ items }: { items: { label: string; color: string }[] }) {
 }
 
 /** A tooltip inside a chart, kept within it horizontally. */
-function Tip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
+export function Tip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
   const left = Math.max(4, Math.min(x - 100, width - 204));
   return (
     <div role="tooltip" className="pointer-events-none absolute z-10 w-[200px] rounded-lg bg-surface px-3 py-2 text-[12px] shadow-pop" style={{ left, top: Math.max(0, y) }}>
@@ -55,12 +55,12 @@ function Tip({ x, y, width, children }: { x: number; y: number; width: number; c
     </div>
   );
 }
-const TipRow = ({ color, label, value }: { color?: string; label: string; value: ReactNode }) => (
+export const TipRow = ({ color, label, value }: { color?: string; label: string; value: ReactNode }) => (
   <div className="flex items-center gap-1.5 text-ink-2">{color && <Swatch color={color} />}<span className="flex-1 truncate">{label}</span><span className="num text-ink">{value}</span></div>
 );
 
 /** Horizontal gridlines with clean tick values, behind a chart. */
-function Grid({ max, step, height }: { max: number; step: number; height: number }) {
+export function Grid({ max, step, height }: { max: number; step: number; height: number }) {
   const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step);
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">

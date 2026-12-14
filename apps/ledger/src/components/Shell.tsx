@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Building2, CalendarCheck, CalendarDays, Home, ListChecks, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Plus, Repeat, Search, Settings, X } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarDays, ClipboardCheck, Home, ListChecks, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Plus, Repeat, Search, Settings, X } from 'lucide-react';
 import { isOpen } from '../lib/types';
 import { useStore } from '../data/store';
 import { Link, useRoute } from '../router';
@@ -11,6 +11,7 @@ const NAV = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/tasks', label: 'My Tasks', icon: ListChecks },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { to: '/review', label: 'Weekly review', icon: ClipboardCheck },
   { to: '/clients', label: 'Clients', icon: Building2 },
   { to: '/recurring', label: 'Recurring Work', icon: Repeat },
   { to: '/year-end', label: 'Årsoppgjør', icon: CalendarCheck },
