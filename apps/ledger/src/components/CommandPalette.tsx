@@ -54,11 +54,16 @@ export function CommandPalette() {
       { id: 'review', label: 'Weekly review', hint: 'Done, slipped, next week', icon: ClipboardCheck, group: 'Go to', run: go('/review') },
       { id: 'recurring', label: 'Recurring Work', icon: Repeat, group: 'Go to', run: go('/recurring') },
       { id: 'year-end', label: 'Årsoppgjør', hint: 'Year-end season', icon: CalendarCheck, group: 'Go to', run: go('/year-end') },
+      { id: 'year-end-clients', label: 'Year-end clients', hint: 'Every client against every step', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=clients') },
+      { id: 'year-end-deadlines', label: 'Year-end deadlines', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=deadlines') },
       { id: 'year-end-board', label: 'Year-end step board', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=board') },
       { id: 'year-end-plan', label: 'Year-end timeline', hint: 'Season plan', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=plan') },
       { id: 'year-end-charts', label: 'Year-end risk and capacity', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=charts') },
       { id: 'year-end-wall', label: 'Year-end wall screen', hint: 'Full screen, for a second monitor', icon: CalendarCheck, group: 'Go to', run: go('/year-end/wall') },
       { id: 'year-end-docs', label: 'Year-end documents', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=documents') },
+      { id: 'year-end-checklist', label: 'Year-end checklist', hint: 'Every client by phase', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=checklist') },
+      { id: 'year-end-notes', label: 'Year-end notes', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=notes') },
+      { id: 'year-end-insights', label: 'Year-end insights', hint: 'Against last season', icon: CalendarCheck, group: 'Go to', run: go('/year-end?tab=insights') },
       { id: 'settings', label: 'Settings', icon: Settings, group: 'Go to', run: go('/settings') },
     ];
     const s = q.trim().toLowerCase();

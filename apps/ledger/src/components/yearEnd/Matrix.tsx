@@ -1,29 +1,34 @@
 // Every client against every step: one look shows who is where. A cell opens the step: its date, the tasks it
 // follows, and its state when you want to set it yourself.
 import { useMemo, useState } from 'react';
-import { ArrowDownUp, CalendarCheck2, CheckCircle2, FileWarning, Hourglass, ListTodo, Search, Users } from 'lucide-react';
+import { ArrowDownUp, CalendarCheck2, CheckCircle2, FileText, FileWarning, Hourglass, LayoutGrid, ListTodo, Rows3, Search, Timer, Users } from 'lucide-react';
 import { useUI } from '../ui-state';
-import { isISODate, type ISODate } from '../../lib/dates';
+import { isISODate, isoWeek, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import { STATUS_LABEL } from '../../lib/labels';
 import type { Client } from '../../lib/types';
-import { MILESTONE, type FocusItem, type MilestoneKey, type MilestoneState, type MilestoneView } from '../../lib/yearEnd';
+import { defaultHours, MILESTONE, type FocusItem, type MilestoneKey, type MilestoneState, type MilestoneView } from '../../lib/yearEnd';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
 import { Input } from '../../ui/field';
 import { Popover } from '../../ui/overlay';
 import { EmptyState } from '../../ui/states';
-import { Bar, dayMonth, daysText, DueLine, FormPill, RiskDot, STATE_LABEL, StateMark, urgency } from './bits';
+import { ANY_PROFILE, Bar, dayMonth, daysText, DueLine, FormPill, pct, ProgressRing, RISK_LABEL, RiskDot, STATE_LABEL, StateMark, StepDot, urgency } from './bits';
 import type { Season, SeasonRow } from './useSeason';
 
 type Filter = 'all' | 'late' | 'watch' | 'todo' | 'done';
 type Sort = 'risk' | 'name' | 'progress';
+type View = 'table' | 'cards';
+const VIEW_KEY = 'ledger-year-end-clients';
+const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'; } catch { return 'table'; } };
 
 export function Matrix({ season, highlight, onOpen }: { season: Season; highlight: MilestoneKey | null; onOpen: (c: Client) => void }) {
   const { rows, summary } = season;
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('risk');
   const [q, setQ] = useState('');
+  const [view, setViewState] = useState<View>(readView);
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* the choice just isn't remembered */ } };
   const keys = summary.map((s) => s.key);
   const counts: Record<Filter, number> = {
     all: rows.length, late: rows.filter((r) => r.risk.level === 'late').length, watch: rows.filter((r) => r.risk.level === 'watch').length,
@@ -69,9 +74,21 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
           <Button size="sm" variant="ghost" title="Change the order" onClick={() => setSort(sort === 'risk' ? 'name' : sort === 'name' ? 'progress' : 'risk')}>
             <ArrowDownUp /> {sort === 'risk' ? 'Most at risk' : sort === 'name' ? 'Name' : 'Most done'}
           </Button>
+          <div role="radiogroup" aria-label="Layout" className="flex rounded-lg bg-sunken p-0.5">
+            {([['table', Rows3, 'Table'], ['cards', LayoutGrid, 'Cards']] as const).map(([v, Icon, label]) => (
+              <button key={v} role="radio" aria-checked={view === v} aria-label={label} title={label} onClick={() => setView(v)}
+                className={cn('flex h-6 w-7 items-center justify-center rounded-md transition-colors', view === v ? 'bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink')}>
+                <Icon className="size-3.5" />
+              </button>
+            ))}
+          </div>
         </div>
       </div>
-      {shown.length ? (
+      {shown.length && view === 'cards' ? (
+        <ul className="grid gap-3 p-4 [grid-template-columns:repeat(auto-fill,minmax(270px,1fr))]">
+          {shown.map((r, i) => <li key={r.client.id} className="animate-rise-in" style={{ animationDelay: `${Math.min(i, 12) * 18}ms` }}><ClientCard row={r} highlight={highlight} onOpen={() => onOpen(r.client)} /></li>)}
+        </ul>
+      ) : shown.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] border-collapse">
             <thead>
@@ -81,7 +98,7 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
                   const s = summary.find((x) => x.key === k)!;
                   return (
                     <th key={k} className={cn('px-1 py-2 text-center align-bottom', highlight === k && 'bg-accent-soft')}>
-                      <span className="block text-[11px] leading-tight font-medium whitespace-nowrap text-ink-2" title={MILESTONE[k].hint({ form: 'AS', audited: true, employees: true, vat: true, inventory: false, projects: false, car: false })}>{MILESTONE[k].short}</span>
+                      <span className="block text-[11px] leading-tight font-medium whitespace-nowrap text-ink-2" title={MILESTONE[k].hint({ ...ANY_PROFILE, audited: true })}>{MILESTONE[k].short}</span>
                       <span className="num block text-[10.5px] whitespace-nowrap text-ink-3">{dayMonth(s.date)}</span>
                       <span className={cn('num block text-[10.5px] whitespace-nowrap', s.done === s.total ? 'text-ok' : s.overdue ? 'text-danger' : 'text-ink-3')}>{s.done}/{s.total}</span>
                     </th>
@@ -131,6 +148,44 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
         </div>
       ) : <EmptyState compact icon={Users} title="No clients here" body={q ? 'Nothing matches that name.' : 'No clients match this filter.'} />}
     </section>
+  );
+}
+
+const RISK_EDGE = { ok: 'bg-ok', watch: 'bg-warn', late: 'bg-danger' };
+
+/** A client as a card: risk, how far, each step as a dot, the next step, the planned week, documents and hours. */
+function ClientCard({ row: r, highlight, onOpen }: { row: SeasonRow; highlight: MilestoneKey | null; onOpen: () => void }) {
+  const finished = !r.next;
+  const hv = highlight ? r.views.find((v) => v.key === highlight) : undefined;
+  const hours = r.data.estHours ?? defaultHours(r.data.profile);
+  return (
+    <button onClick={onOpen} aria-label={`${r.client.name}: ${r.progress.done} of ${r.progress.total} steps, ${RISK_LABEL[r.risk.level]}`}
+      className={cn('group relative flex h-full w-full flex-col gap-3 overflow-hidden rounded-xl border bg-surface p-4 pl-5 text-left transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-line-strong hover:shadow-pop',
+        hv && hv.state !== 'done' && hv.state !== 'na' ? 'border-accent/50 ring-2 ring-accent-soft' : 'border-line')}>
+      <span aria-hidden className={cn('absolute inset-y-0 left-0 w-1', RISK_EDGE[r.risk.level])} />
+      <span className="flex items-start gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] font-semibold group-hover:text-accent">{r.client.name}</span>
+          <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-ink-3">
+            <FormPill form={r.data.profile.form} audited={r.data.profile.audited} />
+            <RiskDot level={r.risk.level} /> {RISK_LABEL[r.risk.level]}
+          </span>
+        </span>
+        <ProgressRing ratio={r.progress.ratio} size={44} stroke={5}><span className="num text-[10.5px] font-semibold">{pct(r.progress.ratio)}</span></ProgressRing>
+      </span>
+      <span className="flex flex-wrap items-center gap-1" aria-hidden>{r.views.filter((v) => v.state !== 'na').map((v) => <StepDot key={v.key} view={v} />)}</span>
+      <span className="min-h-[34px] text-[12px]">
+        {finished ? <span className="inline-flex items-center gap-1 font-medium text-ok"><CheckCircle2 className="size-3.5" /> Finished</span> : <>
+          <span className="block truncate text-ink-2">Next: <span className="font-medium text-ink" lang="nb">{r.next!.def.short}</span></span>
+          <span className={cn('num block', urgency(r.next!) === 'overdue' ? 'text-danger' : urgency(r.next!) === 'soon' ? 'text-warn' : 'text-ink-3')}>{dayMonth(r.next!.due.date)} · {daysText(r.next!.daysLeft)}</span>
+        </>}
+      </span>
+      <span className="mt-auto grid grid-cols-3 gap-1.5 border-t border-line pt-2.5 text-[11px] text-ink-3">
+        <span className="flex items-center gap-1" title="Planned week for closing the books"><CalendarCheck2 className="size-3.5" /><span className="num">{r.data.plannedWeek ? `W${isoWeek(r.data.plannedWeek).week}` : '—'}</span></span>
+        <span className="flex items-center gap-1" title="Documents received"><FileText className="size-3.5" /><span className="num">{r.docs.total ? `${r.docs.received}/${r.docs.total}` : '—'}</span></span>
+        <span className="flex items-center justify-end gap-1" title="Estimated hours"><Timer className="size-3.5" /><span className="num">{hours} h</span></span>
+      </span>
+    </button>
   );
 }
 

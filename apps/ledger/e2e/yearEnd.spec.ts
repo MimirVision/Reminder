@@ -8,6 +8,8 @@ test('the year-end season: set up, planned, a step set by hand, kept after a rel
 
   await page.getByLabel('Include Vestheim Arkitekter AS').uncheck();
   await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
+  await expect(page.getByRole('region', { name: 'How far the season has come' })).toBeVisible();
+  await page.getByRole('tab', { name: /^Clients/ }).click();
   const matrix = page.getByRole('region', { name: 'Clients and steps' });
   await expect(matrix).toBeVisible();
   await expect(matrix.getByRole('button', { name: /^Vestheim/ })).toHaveCount(0);
@@ -41,11 +43,59 @@ test('a client left out of the season can be added back from its page', async ({
   await page.goto('/year-end');
   await page.getByLabel('Include Vestheim Arkitekter AS').uncheck();
   await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
-  await expect(page.getByRole('region', { name: 'Clients and steps' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Needs you now' })).toBeVisible();
   const id = await page.evaluate(() => (JSON.parse(localStorage.getItem('ledger-demo-v1')!) as { clients: { id: string; name: string }[] }).clients.find((c) => c.name === 'Vestheim Arkitekter AS')!.id);
   await page.goto(`/clients/${id}`);
   await page.getByRole('tab', { name: 'Årsoppgjør' }).click();
   await expect(page.getByText(/^Left out of the \d{4} season$/)).toBeVisible();
   await page.getByRole('button', { name: /^Add to the \d{4} season$/ }).click();
   await expect(page.getByRole('link', { name: 'See the whole season' })).toBeVisible();
+});
+
+test('the season’s tabs: deadlines in date order, clients as cards, the checklist by phase, notes and insights', async ({ page }) => {
+  await page.goto('/year-end');
+  await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
+  await expect(page.getByRole('region', { name: 'Step by step' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Coming up' })).toBeVisible();
+
+  // Deadlines: each step with who is left; a client opens its panel, and a step leads to the client list.
+  await page.getByRole('tab', { name: /^Deadlines/ }).click();
+  await expect(page.getByRole('group', { name: 'The season so far' })).toBeVisible();
+  const deadlines = page.getByRole('region', { name: 'Deadlines' });
+  const shareholders = deadlines.getByRole('article', { name: 'Aksjonærregisteroppgave levert' });
+  await shareholders.getByRole('button', { name: 'Bergsli Elektro AS' }).click();
+  await expect(page.getByRole('dialog', { name: /Årsoppgjør \d{4}: Bergsli Elektro AS/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await shareholders.getByRole('button', { name: 'Show in the client list' }).click();
+  await expect(page.getByRole('tab', { name: /^Clients/, selected: true })).toBeVisible();
+  await expect(page.getByText(/Sorted by who still has\s+Aksjonær\s+left/)).toBeVisible();
+
+  // Clients as cards, remembered.
+  await page.getByRole('radio', { name: 'Cards' }).click();
+  await expect(page.getByRole('region', { name: 'Clients and steps' }).getByRole('button', { name: /^Nordvik Snekkeri AS: \d+ of \d+ steps/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Cards' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: 'Table' }).click();
+
+  // The checklist across clients: a phase cell opens the client, where ticking an item shows in the cell.
+  await page.getByRole('tab', { name: /^Checklist/ }).click();
+  const grid = page.getByRole('region', { name: 'Checklist by phase' });
+  await grid.getByRole('button', { name: /^Nordvik Snekkeri AS, Planlegging: 0 of \d+ ticked$/ }).click();
+  const sheet = page.getByRole('dialog', { name: /Årsoppgjør \d{4}: Nordvik Snekkeri AS/ });
+  await sheet.getByRole('checkbox', { name: 'Oppdragsavtalen er gjennomgått' }).click();
+  await page.keyboard.press('Escape');
+  await expect(grid.getByRole('button', { name: /^Nordvik Snekkeri AS, Planlegging: 1 of \d+ ticked$/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Most often open' })).toBeVisible();
+
+  // Notes: what last season said to remember.
+  await page.getByRole('tab', { name: /^Notes/ }).click();
+  await expect(page.getByRole('region', { name: 'From last year' })).toContainText('Ny CNC-maskin kjøpt i november');
+  await page.getByLabel('Search the notes').fill('nothing like this');
+  await expect(page.getByRole('region', { name: 'From last year' })).toContainText('Nothing matches.');
+
+  // Insights: the pace against last season, with a table for screen readers.
+  await page.getByRole('tab', { name: /^Insights/ }).click();
+  await expect(page.getByRole('region', { name: 'Pace' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Against this day last year' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'By company form' })).toContainText('AS');
 });

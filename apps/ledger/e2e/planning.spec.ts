@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 async function startSeason(page: Page) {
   await page.goto('/year-end');
   await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
-  await expect(page.getByRole('region', { name: 'Clients and steps' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Needs you now' })).toBeVisible();
 }
 
 test('the step board moves a client on with a tick, or several steps by dragging, and can undo', async ({ page }) => {

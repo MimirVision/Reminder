@@ -7,11 +7,13 @@ import { formatMonth } from '../../lib/format';
 import { MILESTONE, onDay, type DeadlineSummary, type MilestoneKey } from '../../lib/yearEnd';
 import { cn } from '../../ui/cn';
 import { Popover } from '../../ui/overlay';
-import { Bar, dayMonth, daysText, ProgressRing, RiskDot } from './bits';
+import { ANY_PROFILE, Bar, dayMonth, daysText, ProgressRing, RiskDot } from './bits';
+import { paceLine } from './Insights';
 import type { Season } from './useSeason';
 
-export function Hero({ season, onPick }: { season: Season; onPick: (key: MilestoneKey) => void }) {
-  const { rows, summary, today } = season;
+/** The season in numbers: steps, clients finished, under way and not started, the risk and the hours. */
+export function seasonTotals(season: Season) {
+  const { rows, summary } = season;
   const steps = rows.reduce((a, r) => ({ done: a.done + r.progress.done, total: a.total + r.progress.total }), { done: 0, total: 0 });
   const finished = rows.filter((r) => r.progress.total > 0 && r.progress.done === r.progress.total).length;
   const notStarted = rows.filter((r) => r.progress.done === 0 && !r.views.some((v) => v.state === 'doing')).length;
@@ -19,22 +21,32 @@ export function Hero({ season, onPick }: { season: Season; onPick: (key: Milesto
   const hours = rows.reduce((s, r) => s + (r.data.estHours ?? 0), 0);
   const doneHours = rows.reduce((s, r) => s + (r.views.find((v) => v.key === 'closing')?.state === 'done' ? r.data.estHours ?? 0 : 0), 0);
   // The next statutory deadlines that still have clients left, overdue first.
-  const upcoming = summary.filter((s) => s.def.kind === 'deadline' && s.open.length).sort((a, b) => a.open[0].due.localeCompare(b.open[0].due)).slice(0, 3);
+  const upcoming = summary.filter((s) => s.def.kind === 'deadline' && s.open.length).sort((a, b) => a.open[0].due.localeCompare(b.open[0].due));
+  return { steps, ratio: steps.total ? steps.done / steps.total : 0, finished, notStarted, underWay: rows.length - finished - notStarted, risk, hours, doneHours, upcoming };
+}
+
+export function Hero({ season, onPick }: { season: Season; onPick: (key: MilestoneKey) => void }) {
+  const { today } = season;
+  const { steps, ratio, finished, notStarted, underWay, risk, hours, doneHours, upcoming: all } = seasonTotals(season);
+  const upcoming = all.slice(0, 3);
+  const line = useMemo(() => paceLine(season), [season]);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,2fr)]">
-      <section className="flex items-center gap-5 rounded-2xl border border-line bg-surface p-5">
-        <ProgressRing ratio={steps.total ? steps.done / steps.total : 0}>
-          <span className="num text-[24px] leading-none font-semibold tracking-[-0.02em]">{steps.total ? Math.round((steps.done / steps.total) * 100) : 0}%</span>
+      <section aria-label="How far the season has come"
+        className="flex items-center gap-5 rounded-2xl border border-line bg-[radial-gradient(130%_140%_at_0%_0%,var(--c-accent-soft),var(--c-surface)_62%)] p-5">
+        <ProgressRing ratio={ratio}>
+          <span className="num text-[24px] leading-none font-semibold tracking-[-0.02em]">{Math.round(ratio * 100)}%</span>
           <span className="mt-1 text-[11px] text-ink-3">of all steps</span>
         </ProgressRing>
         <div className="min-w-0 flex-1">
           <p className="num text-[12.5px] text-ink-3"><span className="font-semibold text-ink">{steps.done}</span> of {steps.total} steps done</p>
+          {line && <p className={cn('mt-0.5 text-[12px] font-medium', line.tone === 'ok' ? 'text-ok' : line.tone === 'warn' ? 'text-warn' : 'text-ink-2')}>{line.text}</p>}
           <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-            {[['Finished', finished], ['Under way', rows.length - finished - notStarted], ['Not started', notStarted]].map(([l, n]) => (
-              <div key={l as string} className="rounded-lg bg-sunken/70 px-1 py-2">
+            {[['Finished', finished], ['Under way', underWay], ['Not started', notStarted]].map(([l, n]) => (
+              <div key={l as string} className="flex flex-col-reverse rounded-lg bg-surface/80 px-1 py-2 ring-1 ring-line/70">
+                <dt className="text-[11px] leading-tight text-ink-3">{l}</dt>
                 <dd className="num text-[17px] font-semibold">{n}</dd>
-                <dt className="text-[11px] text-ink-3">{l}</dt>
               </div>
             ))}
           </dl>
@@ -149,7 +161,7 @@ export function Road({ season, onPick, clientName }: { season: Season; onPick: (
                     {g.items.map((s) => (
                       <div key={s.key} className="mb-3 last:mb-0">
                         <button onClick={() => onPick(s.key)} className="flex w-full items-baseline justify-between gap-2 text-left hover:text-accent">
-                          <span className="text-[12.5px] font-semibold">{MILESTONE[s.key].label({ form: 'AS', audited: false, employees: true, vat: true, inventory: false, projects: false, car: false })}</span>
+                          <span className="text-[12.5px] font-semibold">{MILESTONE[s.key].label(ANY_PROFILE)}</span>
                           <span className="num shrink-0 text-[11.5px] text-ink-3">{dayMonth(s.date)}</span>
                         </button>
                         <p className="text-[11.5px] text-ink-3">{s.def.kind === 'deadline' ? 'Deadline' : 'Your target'} · {s.done} of {s.total} done{s.date >= today ? ` · ${daysText(diffDays(s.date, today))}` : ''}</p>

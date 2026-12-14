@@ -1,25 +1,28 @@
 // Årsoppgjør: the whole Norwegian year-end season on one page. Set it up once (who is in, and what each client is),
-// then follow it: how far it has come, the deadlines counting down, what needs you now, every client against every
-// step, a plan of the weeks, and the documents to collect.
+// then follow it in tabs: an overview of how far it has come and what needs you now, every client against every step,
+// the deadlines in date order, a board, a plan of the weeks, the checklist across clients, the documents to collect,
+// the notes, risk and capacity, and how the season compares with last year.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, CalendarRange, ChartScatter, ClipboardList, Columns3, MonitorPlay, Download, FileText, LayoutGrid, ListPlus, Mail, MoreHorizontal, Printer, Settings2, UserPlus, Wand2 } from 'lucide-react';
+import { AlarmClock, Building2, CalendarRange, ChartScatter, ClipboardList, Columns3, MonitorPlay, Download, FileText, LayoutGrid, ListChecks, ListPlus, Mail, MoreHorizontal, NotebookPen, Printer, Settings2, TrendingUp, UserPlus, Users, Wand2 } from 'lucide-react';
 import { Page } from '../components/Shell';
 import { Board } from '../components/yearEnd/Board';
 import { BrregCheckDialog } from '../components/yearEnd/BrregCheck';
 import { CapacityChart, RiskChart } from '../components/yearEnd/Charts';
+import { ChecklistView } from '../components/yearEnd/ChecklistView';
 import { ClientSeasonSheet } from '../components/yearEnd/ClientSeason';
 import { AddClientsDialog, CreateTasksDialog, SeasonSettingsDialog } from '../components/yearEnd/dialogs';
+import { DeadlinesView } from '../components/yearEnd/Deadlines';
 import { DocumentsView, RequestWizard } from '../components/yearEnd/Documents';
-import { Hero, Road } from '../components/yearEnd/Hero';
-import { FocusList, Matrix } from '../components/yearEnd/Matrix';
+import { InsightsView } from '../components/yearEnd/Insights';
+import { Matrix } from '../components/yearEnd/Matrix';
+import { NotesView } from '../components/yearEnd/NotesView';
+import { Overview, Pulse } from '../components/yearEnd/Overview';
 import { PlanView, usePlanner } from '../components/yearEnd/PlanView';
 import { StartSeason } from '../components/yearEnd/StartSeason';
-import { StrayNotice } from '../components/yearEnd/Stray';
 import { useSeason, useSeasonYears } from '../components/yearEnd/useSeason';
 import { IS_ARTIFACT } from '../data/config';
 import { useStore } from '../data/store';
-import type { MilestoneKey } from '../lib/yearEnd';
-import { seasonFor } from '../lib/yearEnd';
+import { MILESTONE, seasonFor, type MilestoneKey } from '../lib/yearEnd';
 import { downloadText } from '../lib/download';
 import { seasonCsv } from '../lib/yearEndTexts';
 import { useRoute } from '../router';
@@ -27,8 +30,8 @@ import { Button, IconButton } from '../ui/button';
 import { cn } from '../ui/cn';
 import { Menu, MenuItem, MenuSeparator } from '../ui/overlay';
 
-type Tab = 'overview' | 'board' | 'plan' | 'charts' | 'documents';
-const TAB_IDS: Tab[] = ['overview', 'board', 'plan', 'charts', 'documents'];
+type Tab = 'overview' | 'clients' | 'deadlines' | 'board' | 'plan' | 'checklist' | 'documents' | 'notes' | 'charts' | 'insights';
+const TAB_IDS: Tab[] = ['overview', 'clients', 'deadlines', 'board', 'plan', 'checklist', 'documents', 'notes', 'charts', 'insights'];
 
 export function YearEnd() {
   const { repo, today, clientById } = useStore();
@@ -58,11 +61,13 @@ export function YearEnd() {
   // A link to a client (from Home or a client's page) opens its panel once the season has loaded.
   useEffect(() => { const c = query.get('client'); if (c) setOpenId(c); }, [query]);
 
+  // A step picked from the overview or the deadlines: the client list, sorted by who still has it left.
   const pick = (key: MilestoneKey) => {
-    setHighlight((h) => (h === key ? null : key));
-    if (tab !== 'overview') setTab('overview');
+    setHighlight((h) => (h === key && tab === 'clients' ? null : key));
+    if (tab !== 'clients') setTab('clients');
     requestAnimationFrame(() => matrixRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
+  const open = (id: string) => setOpenId(id);
   const notAsked = season.rows.filter((r) => r.docs.requested === 0).map((r) => r.client.id);
   const exportCsv = () => {
     const csv = seasonCsv(season.rows.map((r) => ({ name: r.client.name, data: r.data, views: r.views, risk: r.risk.level, docs: { received: r.docs.received, total: r.docs.total } })));
@@ -72,14 +77,21 @@ export function YearEnd() {
     late: season.rows.filter((r) => r.risk.level === 'late').length,
     unplanned: season.rows.filter((r) => !r.data.plannedWeek && r.views.some((v) => v.key === 'closing' && (v.state === 'todo' || v.state === 'doing'))).length,
     docs: season.rows.filter((r) => r.docs.received < r.docs.total || !r.docs.total).length,
-  }), [season.rows]);
+    overdue: season.summary.reduce((n, s) => n + s.overdue, 0),
+    notes: season.rows.filter((r) => r.data.notes.trim() || r.data.nextYear.trim() || r.prev?.data.nextYear.trim()).length,
+  }), [season.rows, season.summary]);
 
-  const TABS: { id: Tab; label: string; icon: typeof LayoutGrid; badge?: number }[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutGrid, badge: counts.late || undefined },
+  const TABS: { id: Tab; label: string; icon: typeof LayoutGrid; badge?: number; alert?: boolean }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutGrid },
+    { id: 'clients', label: 'Clients', icon: Users, badge: counts.late || undefined, alert: true },
+    { id: 'deadlines', label: 'Deadlines', icon: AlarmClock, badge: counts.overdue || undefined, alert: true },
     { id: 'board', label: 'Board', icon: Columns3 },
     { id: 'plan', label: 'Timeline', icon: CalendarRange, badge: counts.unplanned || undefined },
-    { id: 'charts', label: 'Risk & capacity', icon: ChartScatter },
+    { id: 'checklist', label: 'Checklist', icon: ListChecks },
     { id: 'documents', label: 'Documents', icon: FileText },
+    { id: 'notes', label: 'Notes', icon: NotebookPen, badge: counts.notes || undefined },
+    { id: 'charts', label: 'Risk & capacity', icon: ChartScatter },
+    { id: 'insights', label: 'Insights', icon: TrendingUp },
   ];
 
   return (
@@ -114,41 +126,41 @@ export function YearEnd() {
       )}
       {!season.started ? <StartSeason season={season} /> : (
         <div className="flex flex-col gap-4">
-          <Hero season={season} onPick={pick} />
-          <Road season={season} onPick={pick} clientName={clientName} />
-          <StrayNotice season={season} />
-          <div role="tablist" className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0 print:hidden">
+          <div role="tablist" aria-label="Season views" className="-mx-4 flex gap-0.5 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0 print:hidden">
             {TABS.map((t) => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                className={cn('-mb-px flex h-10 shrink-0 items-center gap-2 border-b-2 px-3 text-[13px] font-medium transition-colors', tab === t.id ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink')}>
-                <t.icon className="size-4" /> {t.label}
-                {t.badge !== undefined && <span className={cn('num rounded-full px-1.5 text-[11px]', t.id === 'overview' ? 'bg-danger-soft text-danger' : 'bg-sunken text-ink-3')}>{t.badge}</span>}
+                className={cn('group -mb-px flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-medium transition-colors', tab === t.id ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink')}>
+                <t.icon className={cn('size-4 transition-colors', tab === t.id ? 'text-accent' : 'text-ink-3 group-hover:text-ink-2')} /> {t.label}
+                {t.badge !== undefined && <span className={cn('num rounded-full px-1.5 text-[11px]', t.alert ? 'bg-danger-soft text-danger' : 'bg-sunken text-ink-3')}>{t.badge}</span>}
               </button>
             ))}
           </div>
-          {tab === 'overview' && (
-            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1900px]:grid-cols-[minmax(0,1fr)_380px]">
-              <div className="min-[1900px]:order-2"><FocusList season={season} clientName={clientName} onOpen={setOpenId} onRequest={setRequest} onPlan={() => void plan('rest')} /></div>
-              <div ref={matrixRef} className="min-w-0 scroll-mt-20 min-[1900px]:order-1">
-                {highlight && (
-                  <div className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-2">
-                    <ClipboardList className="size-4 text-accent" /> Sorted by who still has this step left.
-                    <button className="font-medium text-accent hover:underline" onClick={() => setHighlight(null)}>Clear</button>
-                  </div>
-                )}
-                <Matrix season={season} highlight={highlight} onOpen={(c) => setOpenId(c.id)} />
-              </div>
+          {tab !== 'overview' && <Pulse season={season} />}
+          {tab === 'overview' && <Overview season={season} clientName={clientName} onPick={pick} onOpen={open} onRequest={setRequest} onPlan={() => void plan('rest')} />}
+          {tab === 'clients' && (
+            <div ref={matrixRef} className="min-w-0 scroll-mt-20 animate-rise-in">
+              {highlight && (
+                <div className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-2">
+                  <ClipboardList className="size-4 text-accent" /> Sorted by who still has <span className="font-medium text-ink" lang="nb">{MILESTONE[highlight].short}</span> left.
+                  <button className="font-medium text-accent hover:underline" onClick={() => setHighlight(null)}>Clear</button>
+                </div>
+              )}
+              <Matrix season={season} highlight={highlight} onOpen={(c) => setOpenId(c.id)} />
             </div>
           )}
-          {tab === 'board' && <Board season={season} onOpen={(r) => setOpenId(r.client.id)} />}
-          {tab === 'plan' && <PlanView season={season} onOpen={(r) => setOpenId(r.client.id)} />}
+          {tab === 'deadlines' && <DeadlinesView season={season} clientName={clientName} onOpen={open} onPick={pick} />}
+          {tab === 'board' && <div className="animate-rise-in"><Board season={season} onOpen={(r) => setOpenId(r.client.id)} /></div>}
+          {tab === 'plan' && <div className="animate-rise-in"><PlanView season={season} onOpen={(r) => setOpenId(r.client.id)} /></div>}
+          {tab === 'checklist' && <ChecklistView season={season} clientName={clientName} onOpen={open} />}
+          {tab === 'documents' && <div className="animate-rise-in"><DocumentsView season={season} onRequest={setRequest} onOpen={(r) => setOpenId(r.client.id)} /></div>}
+          {tab === 'notes' && <NotesView season={season} onOpen={open} />}
           {tab === 'charts' && (
-            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 2xl:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 animate-rise-in 2xl:grid-cols-2">
               <RiskChart season={season} onOpen={(r) => setOpenId(r.client.id)} />
               <CapacityChart season={season} onPlan={() => void plan('rest')} />
             </div>
           )}
-          {tab === 'documents' && <DocumentsView season={season} onRequest={setRequest} onOpen={(r) => setOpenId(r.client.id)} />}
+          {tab === 'insights' && <div className="animate-rise-in"><InsightsView season={season} /></div>}
           {season.excluded.length > 0 && (
             <p className="text-[12px] text-ink-3">
               Left out of this season: {season.excluded.map((x) => x.client.name).join(', ')}.{' '}
