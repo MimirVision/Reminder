@@ -14,6 +14,7 @@ import { Hero, Road } from '../components/yearEnd/Hero';
 import { FocusList, Matrix } from '../components/yearEnd/Matrix';
 import { PlanView, usePlanner } from '../components/yearEnd/PlanView';
 import { StartSeason } from '../components/yearEnd/StartSeason';
+import { StrayNotice } from '../components/yearEnd/Stray';
 import { useSeason, useSeasonYears } from '../components/yearEnd/useSeason';
 import { IS_ARTIFACT } from '../data/config';
 import { useStore } from '../data/store';
@@ -115,6 +116,7 @@ export function YearEnd() {
         <div className="flex flex-col gap-4">
           <Hero season={season} onPick={pick} />
           <Road season={season} onPick={pick} clientName={clientName} />
+          <StrayNotice season={season} />
           <div role="tablist" className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0 print:hidden">
             {TABS.map((t) => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}

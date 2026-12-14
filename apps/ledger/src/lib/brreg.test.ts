@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  accountsFiled, BrregError, formatOrgNumber, isOrgNumber, lookupRegistry, orgNumberError, parseRegistry, profileDifferences, profileFromRegistry,
+  accountsFiled, BrregError, carryDismissed, formatOrgNumber, isOrgNumber, lookupRegistry, orgNumberError, parseRegistry, profileDifferences, profileFromRegistry,
   readRegistry,
 } from './brreg';
 import type { YearEndProfile } from './yearEnd';
@@ -135,5 +135,16 @@ describe('prettyCompanyName', () => {
     expect(prettyCompanyName('FJELL-HANSEN HOLDING ASA')).toBe('Fjell-Hansen Holding ASA');
     expect(prettyCompanyName('Already Nice AS')).toBe('Already Nice AS');
     expect(prettyCompanyName('3D PRINT ØST DA')).toBe('3D Print Øst DA');
+  });
+});
+
+describe('dismissed suggestions on the facts', () => {
+  it('are read defensively and carried over to fresh facts', () => {
+    const old = { ...parseRegistry(ENHET, null, '2026-11-01'), dismissed: ['add-vat', 'add-vat', 'Bad Key!', 3] };
+    expect(readRegistry(old)!.dismissed).toEqual(['add-vat']);
+    expect(readRegistry(parseRegistry(ENHET, null, '2026-11-01'))).not.toHaveProperty('dismissed');
+    const fresh = parseRegistry(ENHET, null, '2026-12-14');
+    expect(carryDismissed(fresh, old)).toEqual({ ...fresh, dismissed: ['add-vat'] });
+    expect(carryDismissed({ ...fresh, dismissed: ['end-vat'] }, null)).toEqual(fresh);
   });
 });

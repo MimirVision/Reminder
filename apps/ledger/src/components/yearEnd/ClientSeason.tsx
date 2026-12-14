@@ -23,6 +23,7 @@ import { newItemId } from '../Checklist';
 import { Bar, daysText, DueLine, FormPill, ProgressRing, RISK_LABEL, RiskDot, StateMark, STATE_LABEL, urgency } from './bits';
 import { RequestWizard, seasonDocs, useAddYearEndList } from './Documents';
 import { StepEditor } from './Matrix';
+import { StrayList } from './Stray';
 import { useSeason, type Season, type SeasonRow } from './useSeason';
 
 export function ClientSeasonSheet({ season, row, onOpenChange }: { season: Season; row: SeasonRow | null; onOpenChange: (o: boolean) => void }) {
@@ -153,6 +154,7 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
               <button className="font-medium text-accent hover:underline" onClick={() => void set((d) => ({ ...d, profile: profileFromRegistry(d.profile, registry!) }))}>Use these</button>
             </div>
           )}
+          <StrayList season={season} rows={[row]} />
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Hours
               <Input type="number" min={0} max={500} step={0.5} value={data.estHours ?? ''} placeholder={String(defaultHours(data.profile))} className="num"

@@ -2,12 +2,16 @@
 // facts shown on a client.
 
 import { useState } from 'react';
-import { AlertTriangle, Building2, ExternalLink, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Building2, ExternalLink, Repeat, RefreshCw } from 'lucide-react';
 import { useStore } from '../data/store';
-import { BrregError, formatOrgNumber, lookupRegistry, prettyCompanyName, readRegistry, registryPage, type RegistryInfo } from '../lib/brreg';
+import { BrregError, carryDismissed, formatOrgNumber, lookupRegistry, prettyCompanyName, readRegistry, registryPage, type RegistryInfo } from '../lib/brreg';
 import { formatDate } from '../lib/format';
+import { dismiss as dismissed, suggestedSchedule, workSuggestions, type WorkSuggestion } from '../lib/registryWork';
 import type { Client } from '../lib/types';
+import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
+import { useToast } from '../ui/toast';
+import { fromLines } from './Checklist';
 
 /** A lookup with its own busy and error state. */
 export function useRegistryLookup() {
@@ -74,7 +78,7 @@ export function ClientRegistryLine({ client }: { client: Client }) {
   if (!repo.registry || !client.orgNumber) return null;
   const refresh = async () => {
     const next = await lookup(client.orgNumber!);
-    if (next) await run((r) => r.updateClient(client.id, { registry: next }), { success: 'Updated from Enhetsregisteret' });
+    if (next) await run((r) => r.updateClient(client.id, { registry: carryDismissed(next, client.registry) }), { success: 'Updated from Enhetsregisteret' });
   };
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-2">
@@ -98,5 +102,67 @@ export function ClientRegistryLine({ client }: { client: Client }) {
       </a>
       {error && <span role="alert" className="w-full text-danger">{error}</span>}
     </div>
+  );
+}
+
+/** The fixes for register suggestions: add the schedule, end the VAT schedules, or hide the suggestion. */
+export function useWorkFix() {
+  const { run, today, snap } = useStore();
+  const toast = useToast();
+  const apply = async (client: Client, s: WorkSuggestion) => {
+    if (s.kind === 'end-vat') {
+      await run(async (r) => { for (const x of s.schedules) await r.endSchedule(x.id, today, false); },
+        { success: `Ended ${s.schedules.length === 1 ? `“${s.schedules[0].title}”` : `${s.schedules.length} VAT schedules`} for ${client.name}. Tasks already created stay.` });
+      return;
+    }
+    const templates = snap.workspace.settings.checklistTemplates;
+    const schedule = suggestedSchedule(s.kind, client.id, today, fromLines(s.kind === 'add-vat' ? templates?.vat : templates?.payroll));
+    await run((r) => r.createSchedule(schedule), { generate: true, success: `Added ${schedule.title} for ${client.name}` });
+  };
+  // Kept with the client's register facts, so it lasts across refreshes and is gone with the facts.
+  const dismiss = async (client: Client, s: WorkSuggestion) => {
+    const info = readRegistry(client.registry);
+    if (!info) return;
+    const before = client.registry;
+    if (await run((r) => r.updateClient(client.id, { registry: dismissed(info, s.kind) }).then(() => true))) {
+      toast.show('Suggestion hidden for this client', { undo: () => void run((r) => r.updateClient(client.id, { registry: before })) });
+    }
+  };
+  return { apply, dismiss };
+}
+
+/** One suggestion: what doesn't match and its fix. */
+export function WorkSuggestionRow({ client, suggestion: s, showClient }: { client: Client; suggestion: WorkSuggestion; showClient?: boolean }) {
+  const { apply, dismiss } = useWorkFix();
+  const [busy, setBusy] = useState(false);
+  const go = async () => { setBusy(true); try { await apply(client, s); } finally { setBusy(false); } };
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span className="min-w-0 flex-[1_1_16rem] text-[12.5px] text-ink-2">
+        {showClient && <span className="font-medium text-ink">{client.name}: </span>}{s.text}
+      </span>
+      <span className="flex items-center gap-1.5">
+        <Button size="sm" loading={busy} onClick={() => void go()}>{s.action}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void dismiss(client, s)}>Not needed</Button>
+      </span>
+    </li>
+  );
+}
+
+/** On a client's page: where Enhetsregisteret and the client's recurring work disagree. Suggestions only. */
+export function RegistryWork({ client }: { client: Client }) {
+  const { snap, repo } = useStore();
+  const info = readRegistry(client.registry);
+  if (!repo.registry || client.status === 'archived' || !info) return null;
+  const items = workSuggestions(info, snap.schedules.filter((s) => s.clientId === client.id));
+  if (!items.length) return null;
+  return (
+    <section aria-label="Register and recurring work" className="mb-5 rounded-xl border border-info/30 bg-info-soft/60 px-4 py-3">
+      <h2 className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-semibold">
+        <Repeat className="size-4 shrink-0 text-info" />Enhetsregisteret and the recurring work don’t match
+        <span className="text-[12px] font-normal whitespace-nowrap text-ink-3">Fetched {formatDate(info.fetchedOn)}</span>
+      </h2>
+      <ul className="flex flex-col gap-2">{items.map((s) => <WorkSuggestionRow key={s.kind} client={client} suggestion={s} />)}</ul>
+    </section>
   );
 }
