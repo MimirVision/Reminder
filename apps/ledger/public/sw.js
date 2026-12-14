@@ -1,7 +1,8 @@
 // Ledger's service worker: lets Ledger install as an app and open instantly. It caches the app itself (the page,
 // scripts, styles, fonts, icons), never data: every request to Supabase goes straight to the network, so what you
 // see is always the database's current state. Scoped to Ledger's own folder, so it never touches Home Memory or Post.
-const CACHE = 'ledger-shell-v1';
+// v2: drops any copy that v1 may have kept of a page standing in for a missing file.
+const CACHE = 'ledger-shell-v2';
 const SHELL = ['./', './manifest.webmanifest', './icon.svg', './icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -29,11 +30,12 @@ self.addEventListener('fetch', (e) => {
     }).catch(() => caches.match('./')));
     return;
   }
-  // Built files have their content hash in the name, so a cached copy is always right.
+  // Built files have their content hash in the name, so a cached copy is always right. Only real files are kept: a
+  // missing file can come back as a web page (the host's fallback), and a kept copy of that would stop Ledger starting.
   if (url.pathname.includes('/assets/')) {
     e.respondWith(caches.match(req).then((hit) => hit ?? fetch(req).then((res) => {
       const copy = res.clone();
-      if (res.ok) caches.open(CACHE).then((c) => c.put(req, copy));
+      if (res.ok && !(res.headers.get('content-type') || '').includes('text/html')) caches.open(CACHE).then((c) => c.put(req, copy));
       return res;
     })));
     return;

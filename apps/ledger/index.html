@@ -20,6 +20,42 @@
         if (d === 'compact') r.dataset.density = d;
       } catch (e) {}
     </script>
+    <script>
+      // If Ledger can't start at all (a file that didn't load, an old copy kept by the app cache), this says so and
+      // offers a clean start instead of an empty page. Ledger draws over it as soon as it starts.
+      (function () {
+        var shown = false;
+        function show() {
+          var root = document.getElementById('root');
+          if (!root) return document.addEventListener('DOMContentLoaded', show);
+          if (shown || root.childNodes.length) return;
+          shown = true;
+          var btn = 'font:inherit;font-size:13px;padding:7px 12px;border-radius:6px;cursor:pointer;';
+          root.innerHTML =
+            '<div role="alert" style="max-width:380px;margin:18vh auto 0;padding:0 16px;font:14px/1.5 system-ui,-apple-system,sans-serif;color:CanvasText">' +
+            '<p style="font-size:17px;font-weight:600;margin:0 0 6px">Ledger didn\u2019t start</p>' +
+            '<p style="margin:0 0 4px;opacity:.8">Part of the app didn\u2019t load. This can happen just after an update or on a weak connection.</p>' +
+            '<p style="margin:0 0 16px;opacity:.6;font-size:13px">Your data is safe in the database.</p>' +
+            '<button id="ledger-reload" style="' + btn + 'border:0;background:#2c5ae0;color:#fff">Reload</button> ' +
+            '<button id="ledger-reset" style="' + btn + 'border:1px solid #8888;background:transparent;color:inherit">Clear the app cache and reload</button></div>';
+          document.getElementById('ledger-reload').onclick = function () { location.reload(); };
+          document.getElementById('ledger-reset').onclick = function () {
+            // Only Ledger's own service worker and caches: never Home Memory's, and never the sign-in or saved data.
+            var here = new URL('./', location.href).href, jobs = [];
+            if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+              return Promise.all(rs.filter(function (r) { return r.scope === here; }).map(function (r) { return r.unregister(); }));
+            }));
+            if (window.caches) jobs.push(caches.keys().then(function (ks) {
+              return Promise.all(ks.filter(function (k) { return k.indexOf('ledger-') === 0; }).map(function (k) { return caches.delete(k); }));
+            }));
+            Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+          };
+        }
+        // A script that fails to load says so at once; anything else that stops the start, after a while.
+        addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') show(); }, true);
+        setTimeout(show, 12000);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

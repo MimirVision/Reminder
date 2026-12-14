@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { AlertCircle, Copy, Database } from 'lucide-react';
-import { setDemoChoice, supabase } from '../data/config';
+import { useEffect, useState } from 'react';
+import { AlertCircle, Copy, Database, Loader2, RotateCcw } from 'lucide-react';
+import { forgetSignIn, setDemoChoice, supabase } from '../data/config';
 import { friendlyError } from '../data/repo';
 import { Button } from '../ui/button';
 import { Field, Input } from '../ui/field';
@@ -16,6 +16,45 @@ function Frame({ children }: { children: React.ReactNode }) {
         {children}
       </div>
     </div>
+  );
+}
+
+/** True once `ms` have passed since the screen opened. */
+export function useAfter(ms: number) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDone(true), ms);
+    return () => window.clearTimeout(t);
+  }, [ms]);
+  return done;
+}
+
+const signOutHere = () => { forgetSignIn(); location.reload(); };
+
+/** While Ledger checks the saved sign-in: usually a blink. If the server doesn't answer, it says so and offers ways on. */
+export function Starting() {
+  const shown = useAfter(400);
+  const slow = useAfter(8000);
+  return (
+    <Frame>
+      <p role="status" className={`flex items-center gap-2 text-[13px] text-ink-2 transition-opacity ${shown ? 'opacity-100' : 'opacity-0'}`}>
+        <Loader2 className="size-4 animate-spin text-ink-3" aria-hidden /> Opening your workspace…
+      </p>
+      {slow && (
+        <div className="mt-5 rounded-lg border border-line bg-surface p-4">
+          <h1 className="text-[14px] font-semibold">This is taking longer than usual</h1>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">Ledger is waiting for the server to confirm your sign-in. Check your connection and try again.</p>
+          <p className="mt-1.5 text-[12.5px] text-ink-3">If it keeps happening, sign in again. Your data stays in the database.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => location.reload()}><RotateCcw /> Try again</Button>
+            <Button onClick={signOutHere}>Sign in again</Button>
+          </div>
+          <button className="mt-3 text-left text-[12.5px] text-ink-3 hover:text-ink" onClick={() => { setDemoChoice(true); location.reload(); }}>
+            Explore with fictional demo data instead
+          </button>
+        </div>
+      )}
+    </Frame>
   );
 }
 
@@ -88,7 +127,10 @@ export function LoadError({ message, retry }: { message: string; retry: () => vo
       <h1 className="flex items-center gap-2 text-[18px] font-semibold"><AlertCircle className="size-5 text-danger" /> Couldn’t load your workspace</h1>
       <p className="mt-2 text-[13px] text-ink-2">{message}</p>
       <p className="mt-1 text-[12.5px] text-ink-3">Nothing has been changed. Your data is safe in the database.</p>
-      <Button className="mt-5" variant="primary" onClick={retry}>Try again</Button>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button variant="primary" onClick={retry}><RotateCcw /> Try again</Button>
+        <Button onClick={signOutHere}>Sign out</Button>
+      </div>
     </Frame>
   );
 }
