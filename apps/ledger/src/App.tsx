@@ -20,7 +20,7 @@ import { Calendar } from './pages/Calendar';
 import { ClientDetail } from './pages/ClientDetail';
 import { Clients } from './pages/Clients';
 import { Home } from './pages/Home';
-import { LoadError, NotInstalled, SignIn } from './pages/Auth';
+import { LoadError, NotInstalled, SignIn, Starting, useAfter } from './pages/Auth';
 import { Recurring } from './pages/Recurring';
 import { Settings } from './pages/Settings';
 import { Tasks } from './pages/Tasks';
@@ -63,7 +63,7 @@ function Screens({ email }: { email?: string | null }) {
   // The wall screen fills the whole window, without the sidebar.
   if (path === '/year-end/wall' && state.kind === 'ready') return <ErrorBoundary resetKey={path} onHome={() => navigate('/')}><YearEndWall /><NotificationRunner /></ErrorBoundary>;
   let page;
-  if (state.kind === 'loading') page = <PageSkeleton />;
+  if (state.kind === 'loading') page = <Loading />;
   else if (path === '/') page = <Home />;
   else if (path === '/tasks') page = <Tasks />;
   else if (path === '/calendar') page = <Calendar />;
@@ -88,6 +88,26 @@ function Screens({ email }: { email?: string | null }) {
   );
 }
 
+/** The first load. If the database is slow to answer, it says so instead of showing placeholders with no end. */
+function Loading() {
+  const slow = useAfter(10_000);
+  return (
+    <>
+      {slow && (
+        <div role="status" className="mx-auto w-full max-w-6xl px-8 pt-8">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-warn-soft px-4 py-3">
+            <p className="min-w-0 flex-1 text-[13px] text-ink-2">
+              <strong className="font-semibold text-ink">Still loading.</strong> The database is slow to answer. Check your connection; if it stays like this, check that the Supabase project is running.
+            </p>
+            <Button onClick={() => location.reload()}>Reload</Button>
+          </div>
+        </div>
+      )}
+      <PageSkeleton />
+    </>
+  );
+}
+
 function Workspace({ repo, email }: { repo: Repo; email?: string | null }) {
   return (
     <StoreProvider repo={repo}>
@@ -100,13 +120,15 @@ function SupabaseApp() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
     const auth = supabase().auth;
-    void auth.getSession().then(({ data }) => setSession(data.session));
+    let live = true;
+    // A saved sign-in that can't be read or renewed counts as signed out: the sign-in page, never an empty one.
+    auth.getSession().then(({ data }) => { if (live) setSession(data.session); }, () => { if (live) setSession(null); });
     const { data } = auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    return () => { live = false; data.subscription.unsubscribe(); };
   }, []);
   const userId = session?.user.id;
   const repo = useMemo(() => (userId ? new SupabaseRepo(supabase()) : null), [userId]);
-  if (session === undefined) return null;
+  if (session === undefined) return <Starting />;
   if (!session || !repo) return <SignIn />;
   return <Workspace key={userId} repo={repo} email={session.user.email} />;
 }

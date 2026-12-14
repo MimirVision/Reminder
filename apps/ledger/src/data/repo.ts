@@ -135,6 +135,7 @@ export function friendlyError(e: unknown): string {
   }
   if (err?.code === '23503' || /foreign key/.test(msg)) return 'It still has tasks or schedules attached. Archive it instead, so its history is kept.';
   if (err?.code === '42501' || /row-level security|permission denied/.test(msg)) return 'You don’t have access to that. Try signing in again.';
+  if (/AbortError|TimeoutError|timed out/i.test(msg)) return 'The server took too long to answer. Check your connection and try again.';
   if (/Failed to fetch|NetworkError|network/i.test(msg)) return 'Couldn’t reach the server. Check your connection; nothing was saved.';
   if (/JWT|token/i.test(msg)) return 'Your session has expired. Sign in again.';
   if (/ledger_clients_org_number/.test(msg)) return 'An organisasjonsnummer is nine digits.';
