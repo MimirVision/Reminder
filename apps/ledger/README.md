@@ -62,11 +62,24 @@ reviewed* hides the Friday prompt until next week.
 
 **Årsoppgjør** (year-end). A season per year: each client's steps (documents, shareholder register, closing, annual
 accounts, auditor, tax return, approval, filing to Regnskapsregisteret, tax assessment) with their legal deadlines,
-a plan that spreads the work over your weekly hours, and focus lists for what needs you now. Views: an overview matrix,
-a **step board** (drag a client to a later step, or press its tick, to mark the steps in between done; Undo), a
-**timeline** of planned weeks and deadlines (month, quarter or season zoom), **risk and capacity** charts (days left
-against hours left per client; planned hours per week against your capacity, with deadline flags), documents, and a
-**wall screen** (`/year-end/wall`) for a second monitor or TV: full screen, kept awake, refreshed every five minutes.
+a plan that spreads the work over your weekly hours, and focus lists for what needs you now. Tabs (the tab is in the
+address, `?tab=`), each but the overview under a one-line summary of the season:
+- **Overview**: progress ring and the next deadlines counting down, the season as a road from December to November,
+  what needs you now, the coming two weeks (this week's planned closings against your hours, and what falls due), each
+  step across the clients as a stacked bar (pick one to see who has it left), and the pace against last season.
+- **Clients**: every client against every step, as a table or as cards (the choice is remembered).
+- **Deadlines**: every deadline and target in date order with who is left, what is overdue now, and clients with dates
+  of their own.
+- **Board**: drag a client to a later step, or press its tick, to mark the steps in between done (Undo).
+- **Timeline**: planned weeks and deadlines (month, quarter or season zoom).
+- **Checklist**: each client's checklist by phase as a heat map, and the items most often left open.
+- **Documents**, **Notes** (last year's "husk", this season's notes and what to carry to next year, searchable).
+- **Risk & capacity**: days left against hours left per client; planned hours per week against your capacity.
+- **Insights**: the share of steps done week by week against the same clients last season, each step now against this
+  day last year, how early each step was done last season, and the season by company form.
+
+A **wall screen** (`/year-end/wall`) shows the season on a second monitor or TV: full screen, kept awake, refreshed
+every five minutes.
 Needs `0007_ledger_year_ends.sql` (run `ledger.sql`).
 
 **Brønnøysundregistrene.** A client can have its organisasjonsnummer. *Look up* (new client, or Refresh on the client's

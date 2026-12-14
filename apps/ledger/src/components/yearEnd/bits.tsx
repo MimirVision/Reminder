@@ -100,3 +100,55 @@ export function dayMonth(d: ISODate): string {
   const [y, m, day] = parts(d);
   return new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, day)));
 }
+
+/** A profile that shows the usual wording of a step, for places that speak of the step across clients. */
+export const ANY_PROFILE = { form: 'AS', audited: false, employees: true, vat: true, inventory: false, projects: false, car: false } as const;
+
+/** A card on the year-end screens: a title with an optional icon and line under it, actions on the right, then the body. */
+export function Panel({ title, sub, icon: Icon, actions, label, className, bodyClass, children }: {
+  title: ReactNode; sub?: ReactNode; icon?: typeof Check; actions?: ReactNode; label?: string; className?: string; bodyClass?: string; children: ReactNode;
+}) {
+  return (
+    <section aria-label={label ?? (typeof title === 'string' ? title : undefined)} className={cn('flex min-w-0 flex-col rounded-2xl border border-line bg-surface', className)}>
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-3">
+        <div className="flex min-w-0 items-start gap-3">
+          {Icon && <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-accent-soft text-accent-ink"><Icon className="size-4" /></span>}
+          <div className="min-w-0">
+            <h3 className="text-[14px] leading-tight font-semibold">{title}</h3>
+            {sub && <p className="mt-1 text-[12px] leading-snug text-ink-3">{sub}</p>}
+          </div>
+        </div>
+        {actions}
+      </header>
+      <div className={cn('min-w-0 flex-1 px-5 pb-5', bodyClass)}>{children}</div>
+    </section>
+  );
+}
+
+/** A step's state as a small dot, for rows of steps that aren't buttons themselves. */
+export function StepDot({ view }: { view: MilestoneView }) {
+  const u = urgency(view);
+  const tone = view.state === 'done' ? 'bg-ok border-ok' : view.state === 'na' ? 'bg-sunken border-sunken'
+    : u === 'overdue' ? 'bg-danger border-danger' : view.state === 'doing' ? 'bg-info border-info' : u === 'soon' ? 'border-warn bg-warn-soft' : 'border-line-strong bg-surface';
+  return <span title={`${view.def.short}: ${STATE_LABEL[view.state]}${view.overdue ? ', overdue' : ''}`} className={cn('inline-block size-2.5 shrink-0 rounded-full border-[1.5px]', tone)} />;
+}
+
+/** "12 %", rounded. */
+export const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+const LEAF_TONE = { danger: 'bg-danger-soft text-danger', warn: 'bg-warn-soft text-warn', accent: 'bg-accent-soft text-accent-ink', ok: 'bg-ok-soft text-ok', neutral: 'bg-sunken text-ink-3' };
+
+/** A date as a calendar leaf: the month on a band coloured by how near it is, the day under it. */
+export function DateLeaf({ date, tone = 'accent', big }: { date: ISODate; tone?: keyof typeof LEAF_TONE; big?: boolean }) {
+  const [y, m, d] = parts(date);
+  const at = new Date(Date.UTC(y, m - 1, d));
+  const month = new Intl.DateTimeFormat(getLocale(), { month: 'short', timeZone: 'UTC' }).format(at).replace('.', '');
+  const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', timeZone: 'UTC' }).format(at).replace('.', '');
+  return (
+    <span aria-hidden className={cn('flex shrink-0 flex-col items-center overflow-hidden rounded-[10px] border border-line bg-surface text-center shadow-soft', big ? 'w-14' : 'w-11')}>
+      <span className={cn('w-full py-[2px] text-[9.5px] font-semibold tracking-wide uppercase', LEAF_TONE[tone])}>{month}</span>
+      <span className={cn('num leading-none font-semibold tracking-[-0.02em]', big ? 'pt-1.5 text-[22px]' : 'pt-1 text-[16px]')}>{d}</span>
+      <span className={cn('pb-1 text-ink-3', big ? 'text-[10.5px]' : 'text-[9.5px]')}>{weekday}</span>
+    </span>
+  );
+}
