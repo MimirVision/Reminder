@@ -46,5 +46,5 @@ export function WhereField({ places, value, onChange }: { places: Place[]; value
       ))}
     </div>
   );
-  return <div className="field"><PlaceSearchBox places={places} showSaved idle={idle || undefined} onPick={pick} /></div>;
+  return <div className="field"><PlaceSearchBox allowChain places={places} showSaved idle={idle || undefined} onPick={pick} /></div>;
 }

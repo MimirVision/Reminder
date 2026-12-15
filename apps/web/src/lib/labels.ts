@@ -1,13 +1,14 @@
 // Language-aware labels for places, schedules and the house template.
 import houseNb from '../i18n/houseTasks.nb.json' with { type: 'json' };
 import type { Lang, T } from '../i18n/core';
+import { chainName } from './chain.ts';
 
 export const CATEGORIES = ['pharmacy', 'hardware', 'grocery', 'paint', 'garden'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export const isCategory = (v: unknown): v is Category => typeof v === 'string' && (CATEGORIES as readonly string[]).includes(v);
 
-export const categoryName = (cat: string, t: T): string => (isCategory(cat) ? t(`cat.${cat}` as const) : cat);
-export const shopName = (cat: string, t: T): string => (isCategory(cat) ? t(`shop.${cat}` as const) : cat);
+export const categoryName = (cat: string, t: T): string => (isCategory(cat) ? t(`cat.${cat}` as const) : chainName(cat));
+export const shopName = (cat: string, t: T): string => (isCategory(cat) ? t(`shop.${cat}` as const) : chainName(cat));
 
 /** "Any pharmacy" places are shown in the reader's language; specific places keep the name you gave them. */
 export function placeLabel(p: { name: string; kind: string; category: string | null }, t: T): string {

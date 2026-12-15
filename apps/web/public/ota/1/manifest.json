@@ -1,12 +1,12 @@
 {
-  "id": "10284dc3-3f75-e19e-bf5c-630850127354",
-  "createdAt": "2026-12-15T09:18:17.912Z",
+  "id": "e1ad8fe1-4c05-b4ad-8585-971d3156aa28",
+  "createdAt": "2026-12-15T09:37:42.870Z",
   "runtimeVersion": "1",
   "launchAsset": {
-    "hash": "_xszjRRuSKGDbM71GSVac_mcfwv6R91SyayTl77bceA",
-    "key": "bundle-ff1b338d146e48a1",
+    "hash": "Z1btrhDGbZzSwUZHsgrAv0srPAWFBRzUHlwuQV9JbsA",
+    "key": "bundle-6756edae10c66d9c",
     "contentType": "application/javascript",
-    "url": "https://reminder.casks-cause-85.workers.dev/ota/1/bundles/index-0e77a044ebfecd950a77e4ece2e614e1.hbc"
+    "url": "https://reminder.casks-cause-85.workers.dev/ota/1/bundles/index-dfa7e31d62aded6616b9cbc931695ac0.hbc"
   },
   "assets": [
     {
@@ -351,7 +351,7 @@
     "expoClient": {
       "name": "Home Memory",
       "slug": "home-memory",
-      "version": "0.18.1",
+      "version": "0.19.0",
       "orientation": "portrait",
       "icon": "./assets/images/icon.png",
       "scheme": "homememory",

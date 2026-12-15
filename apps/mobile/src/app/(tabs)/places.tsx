@@ -13,6 +13,7 @@ import { Select } from '@/lib/Select';
 import { readSnapshot } from '@/lib/reminders';
 import { useToast } from '@/lib/Toast';
 import { BAR_SPACE, Btn, Card, Field, Icon, Muted, SectionLabel, Title, styles } from '@/lib/ui';
+import { isChain } from '../../shared/lib/chain';
 import { PlaceSearch, type Pick } from '@/lib/WherePicker';
 import { categoryFromName, directionsUrl, findExistingPlace } from '../../shared/lib/placeSearch';
 import { CATEGORIES, categoryName, placeLabel, shopName } from '../../shared/lib/labels';
@@ -108,7 +109,7 @@ export default function Places() {
 
       <Card>
         <Text style={{ color: th.ink, fontSize: 17, fontFamily: font.semi }}>{t('places.addSpecific')}</Text>
-        <PlaceSearch key={key} places={places} showSaved={false} onPick={add} />
+        <PlaceSearch allowChain key={key} places={places} showSaved={false} onPick={add} />
         {kinds.length > 0 && (
           <>
             <Muted>{t('places.addKinds')}</Muted>
@@ -138,7 +139,7 @@ export default function Places() {
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={{ color: th.ink, fontSize: 17, fontFamily: font.semi }}>{placeLabel(p, t)}</Text>
               <Text numberOfLines={1} style={{ color: th.muted, fontSize: 13, fontFamily: font.body }}>
-                {[p.address ?? (p.kind === 'category' ? t('places.kindCategory') : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : '', p.silent ? t('places.quietTag') : ''].filter(Boolean).join(' · ')}
+                {[p.address ?? (p.kind === 'category' ? (isChain(p.category) ? t('chain.sub') : t('places.kindCategory')) : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : '', p.silent ? t('places.quietTag') : ''].filter(Boolean).join(' · ')}
               </Text>
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel={t('places.more')} hitSlop={10} onPress={() => more(p)} style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>

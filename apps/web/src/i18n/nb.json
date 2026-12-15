@@ -1340,5 +1340,9 @@
   "places.nameNeeded": "Gi stedet et navn.",
   "cmd.all": "Alle oppgaver",
   "dash.hideList": "Skjul oppgavelisten",
-  "dash.showList": "Vis oppgavelisten"
+  "dash.showList": "Vis oppgavelisten",
+  "chain.all": "Alle {name}-butikker",
+  "chain.hint": "Alle butikker med dette navnet i nærheten, ikke én adresse",
+  "chain.tag": "Kjede",
+  "chain.sub": "alle butikker i kjeden i nærheten"
 }

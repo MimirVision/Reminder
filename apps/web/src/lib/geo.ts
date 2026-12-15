@@ -1,3 +1,4 @@
+import { chainName, chainQuery, isChain } from './chain.ts';
 export type LatLon = { lat: number; lon: number };
 export type Poi = { id: string; name: string; lat: number; lon: number };
 
@@ -22,10 +23,12 @@ const OSM: Record<string, { key: string; values: string[]; fallbackName: string 
 };
 
 export async function fetchPois(category: string, center: LatLon, radiusM = 8000): Promise<Poi[]> {
-  const c = OSM[category];
+  const chain = isChain(category);
+  const c = chain ? { fallbackName: chainName(category) } : OSM[category];
   if (!c) return [];
-  const filter = c.values.length === 1 ? `["${c.key}"="${c.values[0]}"]` : `["${c.key}"~"^(${c.values.join('|')})$"]`;
-  const q = `[out:json][timeout:25];nwr${filter}(around:${radiusM},${center.lat},${center.lon});out center tags;`;
+  const std = OSM[category];
+  const filter = std ? (std.values.length === 1 ? `["${std.key}"="${std.values[0]}"]` : `["${std.key}"~"^(${std.values.join('|')})$"]`) : '';
+  const q = chain ? chainQuery(category, center.lat, center.lon, radiusM) : `[out:json][timeout:25];nwr${filter}(around:${radiusM},${center.lat},${center.lon});out center tags;`;
   const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: `data=${encodeURIComponent(q)}` });
   if (!res.ok) throw new Error(`overpass ${res.status}`);
   const json = (await res.json()) as { elements?: { type: string; id: number; lat?: number; lon?: number; center?: LatLon & { lat: number; lon: number }; tags?: Record<string, string> }[] };

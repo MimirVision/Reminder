@@ -1340,5 +1340,9 @@
   "places.nameNeeded": "Give the place a name.",
   "cmd.all": "All to-dos",
   "dash.hideList": "Hide to-do list",
-  "dash.showList": "Show to-do list"
+  "dash.showList": "Show to-do list",
+  "chain.all": "All {name} stores",
+  "chain.hint": "Any shop with this name near you, not one address",
+  "chain.tag": "Chain",
+  "chain.sub": "any shop of this chain nearby"
 }
