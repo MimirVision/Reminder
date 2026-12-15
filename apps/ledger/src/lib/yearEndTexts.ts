@@ -10,11 +10,19 @@ const nbDate = (d: ISODate) => new Intl.DateTimeFormat('nb-NO', { day: 'numeric'
 const enDate = (d: ISODate) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`));
 
 /** The year-end document request, in the client's language. */
+/** The documents as bullets; a longer list from several areas under a heading for each, so it is easier to work through. */
+export function docBullets(docs: (string | { text: string; group: string })[]): string {
+  const items = docs.map((d) => (typeof d === 'string' ? { text: d, group: '' } : d));
+  const groups = [...new Set(items.map((d) => d.group))];
+  if (items.length <= 6 || groups.length < 2) return items.map((d) => `• ${d.text}`).join('\n');
+  return groups.map((g) => [`${g || 'Annet'}:`, ...items.filter((d) => d.group === g).map((d) => `• ${d.text}`)].join('\n')).join('\n\n');
+}
+
 export function yearEndRequestEmail(o: {
-  lang: Lang; client: { name: string; contactName: string }; year: number; docs: string[]; by: ISODate; sender: string; again: boolean;
+  lang: Lang; client: { name: string; contactName: string }; year: number; docs: (string | { text: string; group: string })[]; by: ISODate; sender: string; again: boolean;
 }) {
   const first = o.client.contactName.trim().split(/\s+/)[0];
-  const list = o.docs.map((d) => `• ${d}`).join('\n');
+  const list = docBullets(o.docs);
   if (o.lang === 'nb') {
     return {
       subject: `${o.again ? 'Påminnelse: ' : ''}Årsoppgjøret for ${o.year} – ${o.client.name}`,

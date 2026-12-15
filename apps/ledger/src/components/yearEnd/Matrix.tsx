@@ -182,7 +182,7 @@ function ClientCard({ row: r, highlight, onOpen }: { row: SeasonRow; highlight: 
       </span>
       <span className="mt-auto grid grid-cols-3 gap-1.5 border-t border-line pt-2.5 text-[11px] text-ink-3">
         <span className="flex items-center gap-1" title="Planned week for closing the books"><CalendarCheck2 className="size-3.5" /><span className="num">{r.data.plannedWeek ? `W${isoWeek(r.data.plannedWeek).week}` : '—'}</span></span>
-        <span className="flex items-center gap-1" title="Documents received"><FileText className="size-3.5" /><span className="num">{r.docs.total ? `${r.docs.received}/${r.docs.total}` : '—'}</span></span>
+        <span className="flex items-center gap-1" title="Documents received"><FileText className="size-3.5" /><span className="num">{r.docs.total ? `${r.docs.done}/${r.docs.total}` : '—'}</span></span>
         <span className="flex items-center justify-end gap-1" title="Estimated hours"><Timer className="size-3.5" /><span className="num">{hours} h</span></span>
       </span>
     </button>

@@ -7,7 +7,8 @@
 
 import { addDays, daysInMonth, diffDays, fromParts, isISODate, localISODate, parts, startOfWeek, type ISODate } from './dates';
 import { isHoliday, toBusinessDay, type HolidayCalendar } from './holidays';
-import { isOpen, type Client, type ClientDocument, type Occurrence, type Schedule, type TaskType } from './types';
+import { isOpen, type Client, type Occurrence, type Schedule, type TaskType } from './types';
+import { carryOver, docsSummary, fromClient, lastAsked, readDocs, uid, type DocItem } from './yearEndDocs';
 
 // ── Company and profile ─────────────────────────────────────────────────────────
 
@@ -238,7 +239,9 @@ export interface YearEndData {
   milestones: Partial<Record<MilestoneKey, MilestoneEntry>>;
   checklist: Record<string, ChecklistEntry>;
   custom: CustomItem[];
-  /** The client's documents that belong to this year-end. */
+  /** The documentation for this year-end: what the client sends and what you have in place (see yearEndDocs.ts). */
+  docs: DocItem[];
+  /** Lists made before: ids of the client's documents that belonged to this year-end. They move into `docs` when changed. */
   docIds: string[];
   docsRequestedOn: ISODate | null;
   notes: string;
@@ -308,6 +311,7 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
     planWeeks: Number.isInteger(planWeeks) && planWeeks >= 1 && planWeeks <= 8 ? planWeeks : 1,
     gfDate: dateOrNull(r.gfDate),
     milestones, checklist, custom,
+    docs: readDocs(r.docs),
     docIds: Array.isArray(r.docIds) ? [...new Set(r.docIds.filter((x): x is string => typeof x === 'string'))].slice(0, 100) : [],
     docsRequestedOn: dateOrNull(r.docsRequestedOn),
     notes: str(r.notes),
@@ -317,10 +321,14 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
   };
 }
 
-/** A new season for a client: last season's profile, hours and chair carry over; statuses, plan and notes start fresh. */
-export function newYearEnd(profile: YearEndProfile, prev?: YearEndData | null, chair?: string | null): YearEndData {
+/**
+ * A new season for a client: last season's profile, hours and chair carry over, and its document list (for `year`,
+ * nothing ticked or asked for); statuses, plan and notes start fresh.
+ */
+export function newYearEnd(profile: YearEndProfile, prev?: YearEndData | null, chair?: string | null, year?: number): YearEndData {
   const p = prev?.profile ?? profile;
-  return readYearEnd({ profile: p, estHours: prev?.estHours ?? defaultHours(p), gf: { chair: prev?.gf.chair || chair || '', place: prev?.gf.place ?? '' } }, p);
+  const docs = prev && year ? carryOver(prev.docs, year - 1, year, uid) : [];
+  return { ...readYearEnd({ profile: p, estHours: prev?.estHours ?? defaultHours(p), gf: { chair: prev?.gf.chair || chair || '', place: prev?.gf.place ?? '' } }, p), docs };
 }
 
 // ── Linking the tasks you already have ──────────────────────────────────────────
@@ -448,25 +456,6 @@ export function checklistProgress(rows: ChecklistRow[]) {
   return { done: live.filter((r) => r.done).length, total: live.length };
 }
 
-/** The documents to ask a client for, from its profile. */
-export function yearEndDocuments(p: YearEndProfile, year: number): string[] {
-  const at = `per 31.12.${year}`;
-  return [
-    `Kontoutskrifter for alle bankkontoer ${at}`,
-    `Årsoppgaver for lån, kreditter og leasing ${at}`,
-    `Oversikt over kundefordringer (åpne poster) ${at}`,
-    `Oversikt over leverandørgjeld (åpne poster) ${at}`,
-    `Fakturaer for driftsmidler kjøpt i ${year}`,
-    ...(p.inventory ? [`Varetelling ${at} (signerte opptellingslister)`] : []),
-    ...(p.projects ? [`Oversikt over arbeid i gang og ikke fakturerte timer ${at}`] : []),
-    ...(p.employees ? [`Årsoppgave for pensjonsordningen (OTP) for ${year}`] : []),
-    ...(p.car ? [`Kjørebok, eller opplysninger om privat bruk av bil i ${year}`] : []),
-    ...(p.form === 'AS' ? [`Endringer i aksjonærer, aksjekapital og utbytte i ${year}`, `Protokoller fra styremøter og generalforsamling i ${year}`] : []),
-    ...(p.form === 'SA' ? [`Protokoller fra styremøter og årsmøtet i ${year}`] : []),
-    ...(p.form === 'ENK' ? [`Opplysninger om private uttak og innskudd i ${year}`, `Opplysninger om privat bruk av telefon, bil og hjemmekontor i ${year}`] : []),
-  ];
-}
-
 // ── Where each step stands ──────────────────────────────────────────────────────
 
 export interface MilestoneView {
@@ -491,7 +480,9 @@ const latest = (dates: (ISODate | null | undefined)[]) => dates.filter((d): d is
 export const isLive = (s: MilestoneState) => s === 'todo' || s === 'doing';
 
 export function milestoneViews(a: {
-  year: number; today: ISODate; data: YearEndData; tasks: Map<MilestoneKey, Occurrence[]>; documents: ClientDocument[];
+  year: number; today: ISODate; data: YearEndData; tasks: Map<MilestoneKey, Occurrence[]>;
+  /** The season's documentation list (seasonDocItems: with a list made before included). */
+  docs: DocItem[];
   targets?: SeasonSettings['targets'];
   /** The last regnskapsår Enhetsregisteret shows as filed, when the client's facts have been fetched. */
   filedYear?: number | null;
@@ -513,10 +504,13 @@ export function milestoneViews(a: {
       if (tasks.every((t) => t.status === 'done')) { state = 'done'; doneOn = latest(tasks.map(doneDate)); }
       else if (tasks.some((t) => t.status !== 'todo')) state = 'doing';
     } else if (def.key === 'docs') {
-      const docs = a.documents.filter((d) => data.docIds.includes(d.id));
+      // The step is the client's part: done when everything asked for has come in. A list of only your own part counts as a whole.
+      const own = fromClient(a.docs);
+      const docs = own.length ? own : a.docs.filter((d) => !d.na);
       if (docs.length) {
         source = 'documents';
-        if (docs.every((d) => d.received)) { state = 'done'; doneOn = latest(docs.map((d) => d.receivedOn)); } else state = 'doing';
+        if (docs.every((d) => d.done)) { state = 'done'; doneOn = latest(docs.map((d) => d.doneOn)); }
+        else if (docs.some((d) => d.done || d.requestedOn)) state = 'doing';
       }
     } else if (def.key === 'closing' && books.some((c) => c.done)) {
       source = 'checklist';
@@ -545,7 +539,7 @@ export interface Risk { level: RiskLevel; reasons: RiskReason[] }
  * How a client stands: late once a statutory deadline has passed; worth watching when one is three weeks off, your own
  * target has passed, the documents have been awaited three weeks, or the plan finishes after the target for closing.
  */
-export function riskOf(views: MilestoneView[], data: YearEndData, documents: ClientDocument[], today: ISODate): Risk {
+export function riskOf(views: MilestoneView[], data: YearEndData, docs: DocItem[], today: ISODate): Risk {
   const reasons: RiskReason[] = [];
   let level: RiskLevel = 'ok';
   const raise = (to: RiskLevel) => { if (to === 'late' || level === 'ok') level = to; };
@@ -555,8 +549,8 @@ export function riskOf(views: MilestoneView[], data: YearEndData, documents: Cli
     else if (v.def.kind === 'deadline' && v.daysLeft <= 21) { reasons.push({ kind: 'soon', key: v.key, days: v.daysLeft }); raise('watch'); }
   }
   const docsOpen = views.some((v) => v.key === 'docs' && isLive(v.state));
-  const waiting = documents.filter((d) => data.docIds.includes(d.id) && !d.received && d.requestedOn).map((d) => diffDays(today, d.requestedOn!));
-  if (docsOpen && waiting.length && Math.max(...waiting) >= 21) { reasons.push({ kind: 'docs', days: Math.max(...waiting) }); raise('watch'); }
+  const waited = docsSummary(docs, today).waitingDays;
+  if (docsOpen && waited !== null && waited >= 21) { reasons.push({ kind: 'docs', days: waited }); raise('watch'); }
   const closing = views.find((v) => v.key === 'closing');
   if (closing && isLive(closing.state) && data.plannedWeek) {
     const finish = addDays(data.plannedWeek, 7 * data.planWeeks - 3); // the Friday of the last week
@@ -571,7 +565,7 @@ export interface SeasonClient {
   clientId: string;
   data: YearEndData;
   views: MilestoneView[];
-  documents: ClientDocument[];
+  docs: DocItem[];
 }
 
 export interface DeadlineSummary {
@@ -624,10 +618,14 @@ export function focusItems(clients: SeasonClient[], year: number, today: ISODate
     }
     const docsView = c.views.find((v) => v.key === 'docs');
     if (docsView && isLive(docsView.state)) {
-      const docs = c.documents.filter((d) => c.data.docIds.includes(d.id));
-      const waiting = docs.filter((d) => !d.received && d.requestedOn).map((d) => diffDays(today, d.requestedOn!));
-      if (docs.every((d) => !d.received && !d.requestedOn)) { if (today >= `${year}-11-15`) toRequest.push(c.clientId); }
-      else if (waiting.length && Math.max(...waiting) >= 10) out.push({ kind: 'remind', clientIds: [c.clientId], days: Math.max(...waiting), score: 30 - Math.min(25, Math.max(...waiting)) });
+      const own = fromClient(c.docs);
+      const waiting = own.filter((d) => !d.done && d.requestedOn);
+      // Nothing asked for yet (or no list): ask. Something awaited and not asked about for ten days: remind.
+      if (!own.some((d) => d.done || d.requestedOn)) { if (today >= `${year}-11-15`) toRequest.push(c.clientId); }
+      else if (waiting.length) {
+        const since = Math.min(...waiting.map((d) => diffDays(today, lastAsked(d)!)));
+        if (since >= 10) out.push({ kind: 'remind', clientIds: [c.clientId], days: since, score: 30 - Math.min(25, since) });
+      }
     }
     const closing = c.views.find((v) => v.key === 'closing');
     const open = !!closing && isLive(closing.state);

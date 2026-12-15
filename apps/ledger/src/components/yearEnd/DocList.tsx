@@ -1,0 +1,437 @@
+// One client's year-end documentation as a checklist: grouped by area of the balance sheet, ticked as it comes in,
+// with who provides each item (the client, or you), its account and a note. A list starts from the standard list for
+// the client's profile, from last year's list, from another client's, or from a list you paste in, such as the answer
+// from Tripletex's assistant. Ledger only reads what you paste: nothing is sent anywhere.
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import { useStore } from '../../data/store';
+import { diffDays, type ISODate } from '../../lib/dates';
+import { formatDate } from '../../lib/format';
+import { cellText } from '../../lib/importTasks';
+import { readSheet } from '../../lib/sheet';
+import type { Client } from '../../lib/types';
+import {
+  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsSummary, groupDocs, guessGroup, lastAsked, MAX_DOCS, newDoc, OTHER_GROUP,
+  parseDocList, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type ParsedDoc,
+} from '../../lib/yearEndDocs';
+import { Button } from '../../ui/button';
+import { cn } from '../../ui/cn';
+import { Input, Segmented, Textarea } from '../../ui/field';
+import { Dialog, Menu, MenuItem, MenuSeparator } from '../../ui/overlay';
+import { useToast } from '../../ui/toast';
+import { Bar } from './bits';
+import type { Season } from './useSeason';
+
+export const WHO_LABEL: Record<DocFrom, string> = { client: 'Client', me: 'You' };
+
+/** Changes a client's list. A list made before (among the client's documents) moves into the season on the first change. */
+export function useDocWriter(season: Season) {
+  const { run } = useStore();
+  return useCallback(async (client: Client, fn: (items: DocItem[]) => DocItem[]) => {
+    const legacy = season.current(client).docIds;
+    const ok = await season.update(client, (d) => ({ ...d, docs: fn(seasonDocItems(d, client.documents)).slice(0, MAX_DOCS), docIds: [] }));
+    if (ok && legacy.length && (client.documents ?? []).some((x) => legacy.includes(x.id))) {
+      await run((r) => r.updateClient(client.id, { documents: (client.documents ?? []).filter((x) => !legacy.includes(x.id)) }), { quiet: true });
+    }
+    return ok;
+  }, [season, run]);
+}
+
+/** The ready-made lists for a client: the standard one for its profile, and last year's. */
+export function useListSources(season: Season, client: Client) {
+  const data = season.current(client);
+  const standard = useMemo(() => standardDocs(data.profile, season.year).map((t) => newDoc(uid(), t)), [data.profile, season.year]);
+  const prev = season.read(client, season.year - 1);
+  const lastYear = useMemo(() => (prev?.docs.length ? carryOver(prev.docs, season.year - 1, season.year, uid) : []), [prev, season.year]);
+  return { standard, lastYear };
+}
+
+/** The status line for an item: in, not needed, asked (and reminded), or not asked yet. */
+export function DocStatus({ d, today, className }: { d: DocItem; today: ISODate; className?: string }) {
+  let text: ReactNode = null, tone = 'text-ink-3', title: string | undefined;
+  if (d.na) text = 'not needed';
+  else if (d.done) { text = d.doneOn ? `${d.from === 'client' ? 'in' : 'done'} ${formatDate(d.doneOn)}` : d.from === 'client' ? 'in' : 'done'; tone = 'text-ok'; }
+  else if (d.from === 'client' && d.requestedOn) {
+    const since = diffDays(today, lastAsked(d)!);
+    text = `${d.remindedOn ? 'reminded' : 'asked'} ${formatDate(lastAsked(d)!)}`;
+    title = `Asked ${formatDate(d.requestedOn)}${d.remindedOn ? `, reminded ${formatDate(d.remindedOn)}` : ''} · ${diffDays(today, d.requestedOn)} days waiting`;
+    if (since >= 10) tone = 'text-warn';
+  } else if (d.from === 'client') text = 'not asked';
+  return text ? <span className={cn('num shrink-0 text-[11.5px]', tone, className)} title={title}>{text}</span> : null;
+}
+
+export function TickBox({ checked, disabled, label, onClick }: { checked: boolean; disabled?: boolean; label: string; onClick: () => void }) {
+  return (
+    <button role="checkbox" aria-checked={checked} aria-label={label} disabled={disabled} onClick={onClick}
+      className={cn('mt-px flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors disabled:opacity-40',
+        checked ? 'border-ok bg-ok text-white' : 'border-line-strong hover:border-ok')}>
+      {checked && <Check className="size-3" strokeWidth={3} />}
+    </button>
+  );
+}
+
+export function AccountChip({ account, className }: { account: string | null; className?: string }) {
+  return account
+    ? <span className={cn('num inline-flex h-[18px] shrink-0 items-center rounded-[4px] bg-sunken px-1.5 text-[10.5px] font-medium text-ink-2', className)} title={`Konto ${account}`}>{account}</span>
+    : null;
+}
+
+function WhoToggle({ from, onChange, disabled }: { from: DocFrom; onChange?: (f: DocFrom) => void; disabled?: boolean }) {
+  const next: DocFrom = from === 'client' ? 'me' : 'client';
+  return (
+    <button disabled={disabled || !onChange} onClick={() => onChange?.(next)} title={onChange ? `Provided by ${from === 'client' ? 'the client' : 'you'}. Click for ${from === 'client' ? 'you' : 'the client'}.` : undefined}
+      aria-label={`Provided by ${from === 'client' ? 'the client' : 'you'}`}
+      className={cn('inline-flex h-[18px] shrink-0 items-center rounded-full px-1.5 text-[10.5px] font-medium transition-colors',
+        from === 'client' ? 'bg-info-soft text-info' : 'bg-sunken text-ink-2', onChange && !disabled && 'hover:ring-1 hover:ring-line-strong')}>
+      {WHO_LABEL[from]}
+    </button>
+  );
+}
+
+/** One client's list: the progress, the items by area, and ways to add to it. */
+export function DocChecklist({ season, client, items, onAsk, onImport }: {
+  season: Season; client: Client; items: DocItem[]; onAsk?: () => void; onImport: (tab?: ImportTab) => void;
+}) {
+  const { today } = useStore();
+  const toast = useToast();
+  const write = useDocWriter(season);
+  const { standard, lastYear } = useListSources(season, client);
+  const [show, setShow] = useState<'all' | 'open'>('all');
+  const [editing, setEditing] = useState<string | null>(null);
+  const sum = docsSummary(items, today);
+
+  const patch = (id: string, p: Partial<DocItem>) => write(client, (list) => list.map((d) => (d.id === id ? { ...d, ...p } : d)));
+  const toggle = (d: DocItem) => void patch(d.id, d.done ? { done: false, doneOn: null } : { done: true, doneOn: today, na: false });
+  const remove = (d: DocItem) => {
+    const before = items;
+    void write(client, (list) => list.filter((x) => x.id !== d.id)).then((ok) => ok && toast.show(`Removed: ${d.text}`, { undo: () => { void write(client, () => before); } }));
+  };
+  const addFrom = (incoming: DocItem[], what: string) => {
+    const { added } = addDocs(items, incoming);
+    if (!added) { toast.show(`Everything on ${what} is already on the list`); return; }
+    void write(client, (list) => addDocs(list, incoming).list).then((ok) => ok && toast.show(`Added ${added} document${added === 1 ? '' : 's'} from ${what}`));
+  };
+  const newFrom = (list: DocItem[]) => addDocs(items, list).added;
+
+  if (!items.length) {
+    return (
+      <div className="rounded-xl border border-dashed border-line-strong px-4 py-4">
+        <p className="text-[13px] font-medium">No document list yet</p>
+        <p className="mt-0.5 text-[12.5px] text-ink-3">Start from a list, then tick each document off as it comes in. Nothing is asked for until you send the email.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {lastYear.length > 0 && <Button size="sm" variant="primary" onClick={() => addFrom(lastYear, 'last year’s list')}><History /> Last year’s list ({lastYear.length})</Button>}
+          <Button size="sm" variant={lastYear.length ? 'secondary' : 'primary'} onClick={() => addFrom(standard, 'the standard list')}><ListPlus /> Standard list ({standard.length})</Button>
+          <Button size="sm" onClick={() => onImport('paste')}><ClipboardPaste /> Paste a list…</Button>
+          <Button size="sm" variant="ghost" onClick={() => onImport('client')}><Users /> Copy from a client…</Button>
+        </div>
+        <AssistantTip year={season.year} className="mt-3" />
+      </div>
+    );
+  }
+
+  const shown = show === 'open' ? items.filter((d) => !d.done && !d.na) : items;
+  const groups = groupDocs(shown);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-[180px] flex-1">
+          <p className="text-[12.5px] text-ink-2"><span className="num font-semibold text-ink">{sum.done}</span> of <span className="num">{sum.total}</span> in place
+            {sum.client.total > 0 && <span className="text-ink-3"> · from the client <span className="num">{sum.client.done}/{sum.client.total}</span></span>}
+            {sum.mine.total > 0 && <span className="text-ink-3"> · yours <span className="num">{sum.mine.done}/{sum.mine.total}</span></span>}
+          </p>
+          <Bar done={sum.done} total={sum.total} className="mt-1.5 max-w-xs" />
+        </div>
+        <Segmented label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'open', label: `Open (${sum.open})` }]} />
+        <Menu align="end" label="Add documents" trigger={<Button size="sm"><Plus /> Add</Button>}>
+          <MenuItem onSelect={() => addFrom(standard, 'the standard list')} disabled={!newFrom(standard)}><ListPlus /> From the standard list{newFrom(standard) ? ` (${newFrom(standard)} new)` : ''}</MenuItem>
+          {lastYear.length > 0 && <MenuItem onSelect={() => addFrom(lastYear, 'last year’s list')} disabled={!newFrom(lastYear)}><History /> From last year’s list{newFrom(lastYear) ? ` (${newFrom(lastYear)} new)` : ''}</MenuItem>}
+          <MenuSeparator />
+          <MenuItem onSelect={() => onImport('paste')}><ClipboardPaste /> Paste or import a list…</MenuItem>
+          <MenuItem onSelect={() => onImport('client')}><Users /> Copy from another client…</MenuItem>
+        </Menu>
+        {onAsk && sum.client.total > sum.client.done && (
+          <Button size="sm" variant={sum.client.notAsked ? 'primary' : 'secondary'} onClick={onAsk}><Mail /> {sum.client.notAsked ? 'Ask by email' : 'Remind by email'}</Button>
+        )}
+      </div>
+
+      {groups.length ? groups.map((g) => {
+        const live = g.items.filter((d) => !d.na);
+        return (
+          <section key={g.group} aria-label={g.group}>
+            <div className="mb-0.5 flex items-center gap-2 border-b border-line/70 pb-1">
+              <h4 className="text-[12px] font-semibold text-ink-2">{g.group}</h4>
+              <span className="num text-[11px] text-ink-3">{live.filter((d) => d.done).length}/{live.length}</span>
+              <Bar done={live.filter((d) => d.done).length} total={live.length} className="ml-auto w-14" />
+            </div>
+            <ul className="flex flex-col">
+              {g.items.map((d) => (
+                <li key={d.id} className="group">
+                  <div className="flex items-start gap-2.5 py-1.5">
+                    <TickBox checked={d.done} disabled={d.na} label={`${d.done ? 'Mark as not in' : 'Mark as in'}: ${d.text}`} onClick={() => toggle(d)} />
+                    <AccountChip account={d.account} className="mt-px" />
+                    <button onClick={() => setEditing(editing === d.id ? null : d.id)} aria-expanded={editing === d.id} className="min-w-0 flex-1 text-left">
+                      <span className={cn('text-[12.5px] [overflow-wrap:anywhere]', (d.done || d.na) && 'text-ink-3', d.na && 'line-through')}>{d.text}</span>
+                      {d.note && <span className="block text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{d.note}</span>}
+                    </button>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <DocStatus d={d} today={today} className="hidden sm:inline" />
+                      <WhoToggle from={d.from} onChange={(from) => void patch(d.id, { from })} />
+                    </span>
+                  </div>
+                  <DocStatus d={d} today={today} className="-mt-1 mb-1 block pl-7 sm:hidden" />
+                  {editing === d.id && (
+                    <DocEditor d={d} groups={groupNames(items)} onCancel={() => setEditing(null)} onRemove={() => { setEditing(null); remove(d); }}
+                      onSave={(p) => { setEditing(null); void patch(d.id, p); }} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      }) : <p className="py-2 text-[12.5px] text-ink-3">Everything on the list is in.</p>}
+
+      <AddLine onAdd={(d) => void write(client, (list) => addDocs(list, [d]).list)} disabled={items.length >= MAX_DOCS} />
+    </div>
+  );
+}
+
+const groupNames = (items: DocItem[]) => [...new Set([...DOC_GROUPS, ...items.map((d) => d.group)])];
+
+function DocEditor({ d, groups, onSave, onCancel, onRemove }: {
+  d: DocItem; groups: string[]; onSave: (p: Partial<DocItem>) => void; onCancel: () => void; onRemove: () => void;
+}) {
+  const [text, setText] = useState(d.text);
+  const [account, setAccount] = useState(d.account ?? '');
+  const [group, setGroup] = useState(d.group);
+  const [from, setFrom] = useState<DocFrom>(d.from);
+  const [note, setNote] = useState(d.note);
+  const listId = `doc-groups-${d.id}`;
+  const save = () => {
+    if (!text.trim()) return;
+    onSave({ text: text.trim().slice(0, 300), account: account.trim().slice(0, 20) || null, group: group.trim().slice(0, 60) || OTHER_GROUP, from, note: note.trim().slice(0, 1000) });
+  };
+  return (
+    <div className="mb-2 ml-7 flex flex-col gap-2.5 rounded-xl border border-line bg-sunken/40 p-3" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}>
+      <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Document
+        <Input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} />
+      </label>
+      <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2.5 sm:grid-cols-[7rem_minmax(0,1fr)_auto]">
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Account
+          <Input value={account} maxLength={20} placeholder="1920" className="num" onChange={(e) => setAccount(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Area
+          <Input value={group} maxLength={60} list={listId} onChange={(e) => setGroup(e.target.value)} />
+          <datalist id={listId}>{groups.map((g) => <option key={g} value={g} />)}</datalist>
+        </label>
+        <div className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ink-2 sm:col-span-1">Provided by
+          <Segmented label="Provided by" value={from} onChange={setFrom} options={[{ value: 'client', label: 'Client' }, { value: 'me', label: 'You' }]} />
+        </div>
+      </div>
+      <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Note
+        <Textarea rows={2} maxLength={1000} value={note} placeholder="What you agreed, where it is, what is still missing…" onChange={(e) => setNote(e.target.value)} className="min-h-14 font-normal" />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="primary" onClick={save} disabled={!text.trim()}>Save</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="ghost" onClick={() => onSave({ na: !d.na, done: false, doneOn: null })}>{d.na ? 'Needed after all' : 'Not needed this year'}</Button>
+        <Button size="sm" variant="ghost" className="ml-auto text-danger" onClick={onRemove}><Trash2 /> Remove</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Adds one document. An account at the start ("1920 Kontoutskrift …") goes into its own field. */
+function AddLine({ onAdd, disabled }: { onAdd: (d: DocItem) => void; disabled?: boolean }) {
+  const [text, setText] = useState('');
+  const [from, setFrom] = useState<DocFrom>('client');
+  const add = () => {
+    const p = parseDocList(text)[0];
+    if (!p) return;
+    onAdd(newDoc(uid(), { text: p.text, account: p.account, group: guessGroup(p.text, p.account), from: p.from ?? from }));
+    setText('');
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Input value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
+        placeholder="Add a document, e.g. 1920 Kontoutskrift per 31.12" aria-label="Add a document" className="min-w-[200px] flex-1" />
+      <Segmented label="Provided by" value={from} onChange={setFrom} options={[{ value: 'client', label: 'Client' }, { value: 'me', label: 'You' }]} />
+      <Button onClick={add} disabled={!text.trim() || disabled}>Add</Button>
+    </div>
+  );
+}
+
+function AssistantTip({ year, className }: { year: number; className?: string }) {
+  const toast = useToast();
+  const copy = () => navigator.clipboard.writeText(assistantPrompt(year)).then(
+    () => toast.show('Copied. Paste it into Tripletex’s assistant, then paste its answer here.'), () => toast.show('Your browser didn’t allow copying.', { tone: 'error' }));
+  return (
+    <p className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-ink-3', className)}>
+      <Sparkles className="size-3.5 text-accent" />
+      Tripletex’s assistant knows the accounts: ask it for the documentation per account, and paste its answer.
+      <button onClick={() => void copy()} className="inline-flex items-center gap-1 font-medium text-accent hover:underline"><ClipboardCopy className="size-3.5" /> Copy the question</button>
+    </p>
+  );
+}
+
+// ── Importing a list ───────────────────────────────────────────────────────────
+
+export type ImportTab = 'paste' | 'client';
+
+/** The area for a pasted item: a heading that names a standard area joins it; other headings stay as they are. */
+export function areaFor(p: Pick<ParsedDoc, 'text' | 'account' | 'group'>): string {
+  if (p.group) {
+    const g = guessGroup(p.group, p.account);
+    return g !== OTHER_GROUP ? g : p.group;
+  }
+  return guessGroup(p.text, p.account);
+}
+
+export function ImportDocsDialog({ season, client, items, tab, onOpenChange }: {
+  season: Season; client: Client | null; items: DocItem[]; tab: ImportTab | null; onOpenChange: (o: boolean) => void;
+}) {
+  return (
+    <Dialog open={!!tab && !!client} onOpenChange={onOpenChange} width="max-w-3xl" title={client ? `Add documents for ${client.name}` : 'Add documents'}
+      description="Paste a list from Tripletex’s assistant, an email or a spreadsheet, or copy another client’s. Ledger only reads what you paste; nothing is sent anywhere.">
+      {tab && client && <Importer key={`${client.id}-${tab}`} season={season} client={client} items={items} initial={tab} onDone={() => onOpenChange(false)} />}
+    </Dialog>
+  );
+}
+
+const EXAMPLE = `For example:
+
+## Bank
+- 1920 Bankinnskudd: kontoutskrift per 31.12 (kunde)
+- 1950 Skattetrekkskonto: saldobekreftelse
+
+| Konto | Dokumentasjon | Hvem |
+| 2400 | Leverandørreskontro avstemt | Regnskapsfører |`;
+
+function Importer({ season, client, items, initial, onDone }: { season: Season; client: Client; items: DocItem[]; initial: ImportTab; onDone: () => void }) {
+  const toast = useToast();
+  const write = useDocWriter(season);
+  const [tab, setTab] = useState<ImportTab>(initial);
+  const [text, setText] = useState('');
+  const [other, setOther] = useState('');
+  const [fallback, setFallback] = useState<DocFrom>('client');
+  const [skip, setSkip] = useState<Set<number>>(new Set());
+  const [who, setWho] = useState<Map<number, DocFrom>>(new Map());
+  const [busy, setBusy] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const others = season.rows.filter((r) => r.client.id !== client.id && r.docItems.length);
+
+  const parsed: ParsedDoc[] = useMemo(() => {
+    if (tab === 'paste') return parseDocList(text);
+    const src = others.find((r) => r.client.id === other)?.docItems ?? [];
+    return src.map((d) => ({ text: d.text, account: d.account, group: d.group, from: d.from, note: '' }));
+  }, [tab, text, other, others]);
+  const have = useMemo(() => new Set(items.map((d) => docKey(d.text))), [items]);
+  const rows = parsed.map((p, i) => ({ i, p, group: areaFor(p), from: who.get(i) ?? p.from ?? fallback, dup: have.has(docKey(p.text)) }));
+  const chosen = rows.filter((r) => !r.dup && !skip.has(r.i));
+  const room = MAX_DOCS - items.length;
+  const reset = () => { setSkip(new Set()); setWho(new Map()); };
+
+  const readFile = async (f: File) => {
+    try {
+      if (/\.(txt|md|markdown)$/i.test(f.name) || f.type.startsWith('text/plain')) setText(await f.text());
+      else setText((await readSheet(f)).rows.map((r) => r.map((c) => cellText(c ?? null)).join('\t')).join('\n'));
+      reset();
+    } catch (e) {
+      toast.show(e instanceof Error ? e.message : 'That file couldn’t be read.', { tone: 'error' });
+    }
+  };
+  const add = async () => {
+    if (!chosen.length) return;
+    setBusy(true);
+    const incoming = chosen.slice(0, room).map((r) => newDoc(uid(), { text: r.p.text, account: r.p.account, group: r.group, from: r.from, note: r.p.note }));
+    const ok = await write(client, (list) => addDocs(list, incoming).list);
+    setBusy(false);
+    if (!ok) return;
+    toast.show(`Added ${incoming.length} document${incoming.length === 1 ? '' : 's'} for ${client.name}`);
+    onDone();
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Segmented label="Source" value={tab} onChange={(t) => { setTab(t); reset(); }} options={[{ value: 'paste', label: 'Paste or file' }, { value: 'client', label: 'Another client' }]} />
+      {tab === 'paste' ? (
+        <div className="flex flex-col gap-2">
+          <Textarea aria-label="The list" rows={7} value={text} placeholder={EXAMPLE} onChange={(e) => { setText(e.target.value); reset(); }} className="text-[12.5px]" />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button size="sm" variant="ghost" onClick={() => file.current?.click()}><FileUp /> Choose a file…</Button>
+            <input ref={file} type="file" hidden accept=".txt,.md,.csv,.xlsx,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(f); }} />
+            <span className="text-[11.5px] text-ink-3">Text, CSV or Excel (.xlsx)</span>
+          </div>
+          <AssistantTip year={season.year} />
+        </div>
+      ) : (
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Copy the list from
+          <select value={other} onChange={(e) => { setOther(e.target.value); reset(); }} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-[13px]">
+            <option value="">Choose a client…</option>
+            {others.map((r) => <option key={r.client.id} value={r.client.id}>{r.client.name} ({r.docItems.length})</option>)}
+          </select>
+          {!others.length && <span className="text-[11.5px] font-normal text-ink-3">No other client in the season has a list yet.</span>}
+        </label>
+      )}
+
+      {rows.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="flex-1 text-[12.5px] text-ink-2"><span className="num font-semibold text-ink">{chosen.length}</span> of {rows.length} to add
+              {rows.some((r) => r.dup) && <span className="text-ink-3"> · {rows.filter((r) => r.dup).length} already on the list</span>}</p>
+            {tab === 'paste' && (
+              <span className="flex items-center gap-2 text-[12px] text-ink-3">Unmarked ones come from
+                <Segmented label="Unmarked ones come from" value={fallback} onChange={setFallback} options={[{ value: 'client', label: 'Client' }, { value: 'me', label: 'You' }]} />
+              </span>
+            )}
+          </div>
+          <div className="max-h-[40vh] overflow-y-auto rounded-lg border border-line">
+            {groupDocs(rows.map((r) => ({ ...r, account: r.p.account }))).map((g) => (
+              <div key={g.group}>
+                <p className="sticky top-0 border-b border-line/70 bg-surface/95 px-3 py-1 text-[11.5px] font-semibold text-ink-2 backdrop-blur">{g.group}</p>
+                <ul>
+                  {g.items.map((r) => {
+                    const on = !r.dup && !skip.has(r.i);
+                    return (
+                      <li key={r.i} className="flex items-start gap-2.5 px-3 py-1.5">
+                        <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--c-accent)]" checked={on} disabled={r.dup} aria-label={r.p.text}
+                          onChange={(e) => setSkip((s) => { const n = new Set(s); if (e.target.checked) n.delete(r.i); else n.add(r.i); return n; })} />
+                        <AccountChip account={r.p.account} className="mt-px" />
+                        <span className={cn('min-w-0 flex-1 text-[12.5px] [overflow-wrap:anywhere]', !on && 'text-ink-3', r.dup && 'line-through')}>
+                          {r.p.text}{r.p.note && <span className="block text-[11.5px] text-ink-3">{r.p.note}</span>}
+                        </span>
+                        {r.dup ? <span className="shrink-0 text-[11px] text-ink-3">on the list</span>
+                          : <WhoToggle from={r.from} onChange={(f) => setWho((m) => new Map(m).set(r.i, f))} disabled={!on} />}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+          {chosen.length > room && <p className="text-[12px] text-warn">A list holds up to {MAX_DOCS} documents: the first {room} will be added.</p>}
+        </div>
+      )}
+      {tab === 'paste' && text.trim() && !rows.length && <p className="text-[12.5px] text-ink-3">No documents found in that text. One per line, a bullet list or a table works.</p>}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+        <Button variant="ghost" onClick={onDone}>Cancel</Button>
+        <Button variant="primary" loading={busy} disabled={!chosen.length || room <= 0} onClick={() => void add()}><Copy /> Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** A small stacked bar for a list: in, waiting on the client, and not yet. */
+export function DocBar({ items, today, className }: { items: DocItem[]; today: ISODate; className?: string }) {
+  const s = docsSummary(items, today);
+  const waiting = items.filter((d) => !d.na && !d.done && d.from === 'client' && d.requestedOn).length;
+  const rest = s.total - s.done - waiting;
+  const seg = (n: number, cls: string) => (n > 0 ? <span className={cn('h-full', cls)} style={{ flexGrow: n }} /> : null);
+  return (
+    <span role="img" aria-label={`${s.done} in, ${waiting} waiting on the client, ${rest} not yet`} title={`${s.done} in · ${waiting} waiting on the client · ${rest} not yet`}
+      className={cn('flex h-1.5 gap-[2px] overflow-hidden rounded-full', !s.total && 'bg-sunken', className)}>
+      {seg(s.done, 'bg-ok')}{seg(waiting, 'bg-info')}{seg(rest, 'bg-line-strong')}
+    </span>
+  );
+}

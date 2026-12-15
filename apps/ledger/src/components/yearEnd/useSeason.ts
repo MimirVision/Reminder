@@ -2,7 +2,6 @@
 // needs you next, and how to change a client's year-end. The page, the client tab and the Home widget all read it.
 import { useCallback, useMemo } from 'react';
 import { useStore } from '../../data/store';
-import { diffDays } from '../../lib/dates';
 import { profileFromRegistry, readRegistry } from '../../lib/brreg';
 import type { Client, Occurrence } from '../../lib/types';
 import {
@@ -10,6 +9,7 @@ import {
   readSeasonSettings, readYearEnd, riskOf, seasonFor, seasonTasks, strayTasks, type MilestoneView, type Risk, type SeasonSettings,
   type StrayTask, type YearEndData, type YearEndProfile,
 } from '../../lib/yearEnd';
+import { docsSummary, seasonDocItems, type DocItem, type DocsSummary } from '../../lib/yearEndDocs';
 
 export interface SeasonRow {
   client: Client;
@@ -18,7 +18,9 @@ export interface SeasonRow {
   risk: Risk;
   progress: { done: number; total: number; ratio: number };
   next: MilestoneView | null;
-  docs: { total: number; received: number; requested: number; waitingDays: number | null };
+  /** The season's documentation list, and where it stands. */
+  docItems: DocItem[];
+  docs: DocsSummary;
   checklist: { done: number; total: number };
   /** Last season, for "last year" dates and notes. */
   prev: { data: YearEndData; views: MilestoneView[] } | null;
@@ -55,7 +57,7 @@ export function useSeason(year: number) {
   }, [stored, guess]);
 
   const viewsOf = useCallback((c: Client, y: number, data: YearEndData, tasks = seasonTasks(c.id, y, tasksByClient.get(c.id) ?? [])) => milestoneViews({
-    year: y, today, data, tasks, documents: c.documents ?? [], targets: settings.targets, filedYear: readRegistry(c.registry)?.lastAccounts ?? null,
+    year: y, today, data, tasks, docs: seasonDocItems(data, c.documents), targets: settings.targets, filedYear: readRegistry(c.registry)?.lastAccounts ?? null,
   }), [today, tasksByClient, settings.targets]);
 
   const started = useMemo(() => snap.yearEnds.some((y) => y.year === year), [snap.yearEnds, year]);
@@ -69,12 +71,11 @@ export function useSeason(year: number) {
       if (!data.inScope) { excluded.push({ client: c, data }); continue; }
       const tasks = seasonTasks(c.id, year, tasksByClient.get(c.id) ?? []);
       const views = viewsOf(c, year, data, tasks);
-      const docs = (c.documents ?? []).filter((d) => data.docIds.includes(d.id));
-      const waiting = docs.filter((d) => !d.received && d.requestedOn).map((d) => diffDays(today, d.requestedOn!));
+      const docItems = seasonDocItems(data, c.documents);
       const prevData = read(c, year - 1);
       rows.push({
-        client: c, data, views, risk: riskOf(views, data, c.documents ?? [], today), progress: progressOf(views), next: nextStep(views),
-        docs: { total: docs.length, received: docs.filter((d) => d.received).length, requested: docs.filter((d) => d.requestedOn).length, waitingDays: waiting.length ? Math.max(...waiting) : null },
+        client: c, data, views, risk: riskOf(views, data, docItems, today), progress: progressOf(views), next: nextStep(views),
+        docItems, docs: docsSummary(docItems, today),
         checklist: checklistProgress(checklistFor(data)),
         prev: prevData ? { data: prevData, views: viewsOf(c, year - 1, prevData) } : null,
         stray: strayTasks(data, tasks),
@@ -83,7 +84,7 @@ export function useSeason(year: number) {
     return { rows, excluded };
   }, [snap.clients, read, viewsOf, year, today, tasksByClient]);
 
-  const seasonClients = useMemo(() => rows.map((r) => ({ clientId: r.client.id, data: r.data, views: r.views, documents: r.client.documents ?? [] })), [rows]);
+  const seasonClients = useMemo(() => rows.map((r) => ({ clientId: r.client.id, data: r.data, views: r.views, docs: r.docItems })), [rows]);
   const focus = useMemo(() => focusItems(seasonClients, year, today), [seasonClients, year, today]);
   const summary = useMemo(() => deadlineSummary(seasonClients), [seasonClients]);
 
@@ -91,7 +92,7 @@ export function useSeason(year: number) {
   const current = useCallback((c: Client): YearEndData => {
     const raw = yearEndData(c.id, year);
     if (raw) return readYearEnd(raw, guess(c));
-    return newYearEnd(guess(c), read(c, year - 1), readRegistry(c.registry)?.chair);
+    return newYearEnd(guess(c), read(c, year - 1), readRegistry(c.registry)?.chair, year);
   }, [yearEndData, year, guess, read]);
 
   const update = useCallback((c: Client, fn: (d: YearEndData) => YearEndData) => saveYearEnds([{ clientId: c.id, year, data: fn(current(c)) }]), [saveYearEnds, year, current]);

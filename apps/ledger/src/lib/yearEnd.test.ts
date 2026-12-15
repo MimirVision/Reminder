@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ClientDocument, Occurrence } from './types';
+import type { Occurrence } from './types';
+import { newDoc, type DocItem } from './yearEndDocs';
 import {
   autoPlan, boardColumn, checklistFor, hoursLeft, stepsBefore, classifyTitle, deadlineSummary, defaultHours, dueFor, focusItems, guessProfile, MILESTONE, MILESTONES,
   milestonesFor, milestoneViews, missingTasks, newYearEnd, onDay, progressOf, readSeasonSettings, readYearEnd, riskOf,
-  seasonFor, seasonTasks, strayTasks, weekCapacity, weekLoad, yearEndDocuments, type SeasonClient, type YearEndData, type YearEndProfile,
+  seasonFor, seasonTasks, strayTasks, weekCapacity, weekLoad, type SeasonClient, type YearEndData, type YearEndProfile,
 } from './yearEnd';
 
 const AS: YearEndProfile = { form: 'AS', audited: false, employees: false, vat: true, inventory: false, projects: false, car: false };
@@ -18,8 +19,9 @@ function task(p: Partial<Occurrence> & { title: string }): Occurrence {
 }
 
 const data = (patch: Partial<YearEndData> = {}, profile = AS): YearEndData => ({ ...newYearEnd(profile), ...patch });
-const views = (d: YearEndData, today: string, tasks: Occurrence[] = [], documents: ClientDocument[] = []) =>
-  milestoneViews({ year: 2026, today, data: d, tasks: seasonTasks('c1', 2026, tasks), documents });
+const views = (d: YearEndData, today: string, tasks: Occurrence[] = [], docs: DocItem[] = []) =>
+  milestoneViews({ year: 2026, today, data: d, tasks: seasonTasks('c1', 2026, tasks), docs });
+const doc = (id: string, p: Partial<DocItem> = {}): DocItem => ({ ...newDoc(id, { text: id, account: null, group: 'Annet', from: 'client' }), ...p });
 
 describe('seasons and deadlines', () => {
   it('works on last year until September', () => {
@@ -88,17 +90,6 @@ describe('profiles', () => {
     expect(defaultHours(AS)).toBe(10);
     expect(defaultHours(ENK)).toBe(5);
     expect(defaultHours({ ...AS, audited: true, inventory: true, employees: true, projects: true })).toBe(21);
-  });
-
-  it('asks for the documents a profile needs', () => {
-    const as = yearEndDocuments({ ...AS, inventory: true, employees: true }, 2026);
-    expect(as[0]).toBe('Kontoutskrifter for alle bankkontoer per 31.12.2026');
-    expect(as).toContain('Varetelling per 31.12.2026 (signerte opptellingslister)');
-    expect(as).toContain('Årsoppgave for pensjonsordningen (OTP) for 2026');
-    expect(as.some((d) => d.includes('aksjonærer'))).toBe(true);
-    const enk = yearEndDocuments(ENK, 2026);
-    expect(enk.some((d) => d.includes('aksjonærer'))).toBe(false);
-    expect(enk.some((d) => d.includes('private uttak'))).toBe(true);
   });
 
   it('shows the checklist items that apply', () => {
@@ -196,7 +187,7 @@ describe('where each step stands', () => {
 
   it('takes the register’s word that the accounts were filed, unless set by hand to done or N/A', () => {
     const filed = (d: YearEndData, filedYear: number | null) =>
-      milestoneViews({ year: 2026, today: '2027-08-15', data: d, tasks: new Map(), documents: [], filedYear }).find((x) => x.key === 'filed')!;
+      milestoneViews({ year: 2026, today: '2027-08-15', data: d, tasks: new Map(), docs: [], filedYear }).find((x) => x.key === 'filed')!;
     expect(filed(data(), 2026)).toMatchObject({ state: 'done', source: 'registry', overdue: false });
     expect(filed(data(), 2025)).toMatchObject({ state: 'todo', overdue: true });
     expect(filed(data({ milestones: { filed: { state: 'doing' } } }), 2026)).toMatchObject({ state: 'done', source: 'registry' });
@@ -220,15 +211,17 @@ describe('where each step stands', () => {
   });
 
   it('follows the documents and the checklist', () => {
-    const docs: ClientDocument[] = [
-      { id: 'd1', text: 'Bank', received: true, requestedOn: '2026-12-01', receivedOn: '2026-12-20' },
-      { id: 'd2', text: 'Lån', received: false, requestedOn: '2026-12-01' },
-      { id: 'd3', text: 'Not this season', received: false },
-    ];
-    let v = views(data({ docIds: ['d1', 'd2'] }), '2027-01-10', [], docs);
+    // A list not asked for yet is still to do; asked for, in progress; all in, done.
+    expect(views(data(), '2027-01-10', [], [doc('d1'), doc('d2')]).find((x) => x.key === 'docs')).toMatchObject({ state: 'todo', source: 'documents' });
+    const docs = [doc('d1', { done: true, doneOn: '2026-12-20', requestedOn: '2026-12-01' }), doc('d2', { requestedOn: '2026-12-01' }), doc('mine', { from: 'me' })];
+    let v = views(data(), '2027-01-10', [], docs);
     expect(v.find((x) => x.key === 'docs')).toMatchObject({ state: 'doing', source: 'documents' });
-    v = views(data({ docIds: ['d1', 'd2'] }), '2027-01-10', [], docs.map((d) => ({ ...d, received: true, receivedOn: d.receivedOn ?? '2027-01-05' })));
+    // Your own part doesn't hold up the client's.
+    v = views(data(), '2027-01-10', [], docs.map((d) => (d.from === 'client' ? { ...d, done: true, doneOn: d.doneOn ?? '2027-01-05' } : d)));
     expect(v.find((x) => x.key === 'docs')).toMatchObject({ state: 'done', doneOn: '2027-01-05' });
+    // Not applicable doesn't count.
+    v = views(data(), '2027-01-10', [], [docs[0], { ...docs[1], na: true }]);
+    expect(v.find((x) => x.key === 'docs')).toMatchObject({ state: 'done', doneOn: '2026-12-20' });
 
     const rows = checklistFor(data()).filter((c) => c.phase === 'books' || c.phase === 'entries');
     const half = Object.fromEntries(rows.slice(0, 2).map((r) => [r.id, { done: true, on: '2027-02-01' }]));
@@ -249,8 +242,8 @@ describe('where each step stands', () => {
     expect(riskOf(views(done, '2027-02-03'), done, [], '2027-02-03').reasons).toEqual([{ kind: 'overdue', key: 'docs', days: 3 }]);
     expect(riskOf(views(done, '2027-02-03'), done, [], '2027-02-03').level).toBe('watch');
     // Documents awaited three weeks.
-    const docs = [{ id: 'd1', text: 'Bank', received: false, requestedOn: '2026-12-01' }];
-    const waiting = data({ docIds: ['d1'] });
+    const docs = [doc('d1', { requestedOn: '2026-12-01', remindedOn: '2026-12-15' })];
+    const waiting = data();
     expect(riskOf(views(waiting, '2026-12-22', [], docs), waiting, docs, '2026-12-22').reasons).toEqual([{ kind: 'docs', days: 21 }]);
     // Planned to finish after the target for closing (15 April 2027, a Thursday).
     const lateplan = data({ plannedWeek: '2027-04-12', planWeeks: 1 });
@@ -260,7 +253,7 @@ describe('where each step stands', () => {
 
 describe('the season', () => {
   const season = (today: string, list: [string, YearEndData][], tasks: Occurrence[] = []): SeasonClient[] =>
-    list.map(([id, d]) => ({ clientId: id, data: d, documents: [], views: milestoneViews({ year: 2026, today, data: d, tasks: seasonTasks(id, 2026, tasks), documents: [] }) }));
+    list.map(([id, d]) => ({ clientId: id, data: d, docs: d.docs, views: milestoneViews({ year: 2026, today, data: d, tasks: seasonTasks(id, 2026, tasks), docs: d.docs }) }));
 
   it('sums each step across the clients', () => {
     const s = season('2027-02-03', [['a', data()], ['b', data({ milestones: { shareholders: { state: 'done' } } })], ['c', data({}, ENK)]]);
@@ -277,6 +270,15 @@ describe('the season', () => {
     const feb = focusItems(season('2027-02-03', [['a', data({ plannedWeek: '2027-02-01' })], ['b', data({ milestones: { shareholders: { state: 'done' } } })]]), 2026, '2027-02-03');
     expect(feb[0]).toMatchObject({ kind: 'overdue', clientIds: ['a'], key: 'shareholders', days: 2 });
     expect(feb.map((f) => f.kind)).toEqual(['overdue', 'week', 'request', 'plan']);
+  });
+
+  it('asks for the documents, then reminds ten days after the last time you asked', () => {
+    const asked = (on: string, reminded: string | null = null) => data({ docs: [doc('a', { requestedOn: on, remindedOn: reminded }), doc('b', { done: true, requestedOn: on })] });
+    const kinds = (d: YearEndData, today: string) => focusItems(season(today, [['x', d]]), 2026, today).filter((f) => f.kind === 'request' || f.kind === 'remind');
+    expect(kinds(data({ docs: [doc('a')] }), '2026-12-11')).toMatchObject([{ kind: 'request', clientIds: ['x'] }]);
+    expect(kinds(asked('2026-12-05'), '2026-12-11')).toEqual([]);
+    expect(kinds(asked('2026-12-01'), '2026-12-11')).toMatchObject([{ kind: 'remind', days: 10 }]);
+    expect(kinds(asked('2026-12-01', '2026-12-08'), '2026-12-11')).toEqual([]);
   });
 
   it('asks for a GF date from April', () => {

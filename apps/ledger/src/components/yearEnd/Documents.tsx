@@ -1,14 +1,16 @@
-// The season's documents: what each client has been asked for, what has arrived, and who to remind. Asking is one
-// email per client, written from its profile (bank, loans, open items, stock count, OTP…), sent from your own
-// email program one client after the other.
+// The season's documentation at a glance: how much is in, what the clients still owe and for how long, what hasn't
+// been asked for, and your own part. Each client's list opens in place to tick off; "What's missing" shows every open
+// item across the clients by area. Asking is one email per client from its list, sent from your own email program.
 import { useMemo, useState } from 'react';
-import { ArrowRight, Check, Copy, FileCheck2, FileText, Mail, SkipForward } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, ClipboardList, Copy, FileCheck2, FileText, Hourglass, ListPlus, Mail, Search, SkipForward, UserRound } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { addDays, diffDays, maxDate, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import type { Lang } from '../../lib/documentRequest';
-import type { Client, ClientDocument } from '../../lib/types';
-import { yearEndDocuments, type YearEndData } from '../../lib/yearEnd';
+import type { Client } from '../../lib/types';
+import {
+  addDocs, carryOver, docKey, docsSummary, fromClient, groupDocs, lastAsked, MAX_DOCS, newDoc, standardDocs, uid, type DocItem,
+} from '../../lib/yearEndDocs';
 import { yearEndRequestEmail } from '../../lib/yearEndTexts';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
@@ -16,119 +18,314 @@ import { Input, Segmented, Textarea } from '../../ui/field';
 import { Dialog } from '../../ui/overlay';
 import { EmptyState } from '../../ui/states';
 import { useToast } from '../../ui/toast';
-import { newItemId } from '../Checklist';
-import { Bar, FormPill } from './bits';
+import { Bar, FormPill, Panel } from './bits';
+import { AccountChip, DocBar, DocChecklist, ImportDocsDialog, TickBox, useDocWriter, WHO_LABEL, type ImportTab } from './DocList';
 import type { Season, SeasonRow } from './useSeason';
 
-/** The client's documents for this season, and the list its profile asks for that it doesn't have yet. */
-export function seasonDocs(client: Client, data: YearEndData, year: number) {
-  const docs = (client.documents ?? []).filter((d) => data.docIds.includes(d.id));
-  const have = new Set((client.documents ?? []).map((d) => d.text.trim().toLowerCase()));
-  const missing = yearEndDocuments(data.profile, year).filter((t) => !have.has(t.toLowerCase()));
-  return { docs, missing };
-}
+type Filter = 'all' | 'waiting' | 'notAsked' | 'mine' | 'noList' | 'complete';
+type View = 'clients' | 'missing';
+const VIEW_KEY = 'ledger-year-end-docs-view';
 
-/** Adds the profile's list to the client's documents (and to the season), without asking for anything yet. */
-export function useAddYearEndList(season: Season) {
-  const { run } = useStore();
-  return async (client: Client) => {
-    const data = season.current(client);
-    const { missing } = seasonDocs(client, data, season.year);
-    const existing = (client.documents ?? []).filter((d) => yearEndDocuments(data.profile, season.year).some((t) => t.toLowerCase() === d.text.trim().toLowerCase()));
-    const added: ClientDocument[] = missing.map((text) => ({ id: newItemId(), text, received: false, requestedOn: null, receivedOn: null }));
-    if ((client.documents ?? []).length + added.length > 100) return false;
-    if (added.length) {
-      const ok = await run(async (r) => { await r.updateClient(client.id, { documents: [...(client.documents ?? []), ...added] }); return true; }, { success: `Added ${added.length} documents for ${client.name}` });
-      if (!ok) return false;
-    }
-    return season.update(client, (d) => ({ ...d, docIds: [...new Set([...d.docIds, ...existing.map((x) => x.id), ...added.map((x) => x.id)])] }));
-  };
+const matches = (f: Filter, r: SeasonRow) => {
+  const s = r.docs;
+  switch (f) {
+    case 'waiting': return s.client.requested > 0 && s.client.done < s.client.total && s.waitingDays !== null;
+    case 'notAsked': return s.client.notAsked > 0;
+    case 'mine': return s.mine.done < s.mine.total;
+    case 'noList': return r.docItems.length === 0;
+    case 'complete': return s.total > 0 && s.done === s.total;
+    default: return true;
+  }
+};
+
+/** The list a client without one gets: last year's when there is one, else the standard list for its profile. */
+function startingList(season: Season, client: Client): DocItem[] {
+  const prev = season.read(client, season.year - 1);
+  if (prev?.docs.length) return carryOver(prev.docs, season.year - 1, season.year, uid);
+  return standardDocs(season.current(client).profile, season.year).map((t) => newDoc(uid(), t));
 }
 
 export function DocumentsView({ season, onRequest, onOpen }: { season: Season; onRequest: (ids: string[]) => void; onOpen: (r: SeasonRow) => void }) {
   const { today } = useStore();
-  const addList = useAddYearEndList(season);
+  const toast = useToast();
   const { rows } = season;
-  const notAsked = rows.filter((r) => r.docs.requested === 0 && r.views.some((v) => v.key === 'docs' && (v.state === 'todo' || v.state === 'doing')));
-  const toRemind = rows.filter((r) => r.docs.waitingDays !== null && r.docs.waitingDays >= 7 && r.docs.received < r.docs.total);
-  const all = rows.reduce((a, r) => ({ total: a.total + r.docs.total, received: a.received + r.docs.received }), { total: 0, received: 0 });
+  const [view, setViewState] = useState<View>(() => { try { return localStorage.getItem(VIEW_KEY) === 'missing' ? 'missing' : 'clients'; } catch { return 'clients'; } });
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ } };
+  const [filter, setFilter] = useState<Filter>('all');
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [importing, setImporting] = useState<{ id: string; tab: ImportTab } | null>(null);
+
+  const totals = useMemo(() => {
+    const items = rows.flatMap((r) => r.docItems);
+    const s = docsSummary(items, today);
+    const waitingRows = rows.filter((r) => matches('waiting', r));
+    return {
+      s,
+      waitingDocs: items.filter((d) => !d.na && !d.done && d.from === 'client' && d.requestedOn).length,
+      waitingClients: waitingRows.length,
+      longest: Math.max(0, ...waitingRows.map((r) => r.docs.waitingDays ?? 0)),
+      notAskedClients: rows.filter((r) => matches('notAsked', r)).length,
+      noList: rows.filter((r) => !r.docItems.length),
+      toAsk: rows.filter((r) => r.docs.client.requested === 0 && r.views.some((v) => v.key === 'docs' && (v.state === 'todo' || v.state === 'doing'))),
+      toRemind: rows.filter((r) => r.docs.sinceAsked !== null && r.docs.sinceAsked >= 7),
+    };
+  }, [rows, today]);
+
+  const needle = q.trim().toLowerCase();
+  const shown = rows.filter((r) => matches(filter, r) && (!needle || r.client.name.toLowerCase().includes(needle) || r.docItems.some((d) => d.text.toLowerCase().includes(needle))));
+  const importRow = importing ? rows.find((r) => r.client.id === importing.id) ?? null : null;
+
+  const giveLists = async () => {
+    const list = totals.noList;
+    const ok = await season.updateMany(list.map((r) => r.client), (d, c) => ({ ...d, docs: startingList(season, c).slice(0, MAX_DOCS), docIds: [] }));
+    if (ok) toast.show(`Made document lists for ${list.length} client${list.length === 1 ? '' : 's'}`, { undo: () => { void season.updateMany(list.map((r) => r.client), (d) => ({ ...d, docs: [] })); } });
+  };
 
   if (!rows.length) return <EmptyState icon={FileText} title="No clients in the season" />;
+  const FILTERS: { id: Filter; label: string; n: number }[] = [
+    { id: 'all', label: 'All', n: rows.length },
+    { id: 'waiting', label: 'Waiting on client', n: totals.waitingClients },
+    { id: 'notAsked', label: 'Not asked', n: totals.notAskedClients },
+    { id: 'mine', label: 'Your part open', n: rows.filter((r) => matches('mine', r)).length },
+    { id: 'noList', label: 'No list', n: totals.noList.length },
+    { id: 'complete', label: 'Complete', n: rows.filter((r) => matches('complete', r)).length },
+  ];
+
   return (
-    <section className="overflow-clip rounded-2xl border border-line bg-surface" aria-label="Documents">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-        <div className="min-w-[200px] flex-1">
-          {all.total ? <>
-            <p className="text-[12.5px] text-ink-2"><span className="num font-semibold text-ink">{all.received}</span> of <span className="num">{all.total}</span> documents received</p>
-            <Bar done={all.received} total={all.total} className="mt-1.5 max-w-xs" />
-          </> : <p className="text-[12.5px] text-ink-2">No document lists yet. <span className="text-ink-3">Asking makes each client’s list from its profile (payroll, VAT, stock, car…) and writes the email for you.</span></p>}
-        </div>
-        {toRemind.length > 0 && <Button size="sm" onClick={() => onRequest(toRemind.map((r) => r.client.id))}><Mail /> Remind {toRemind.length}</Button>}
-        {notAsked.length > 0 && <Button size="sm" variant="primary" onClick={() => onRequest(notAsked.map((r) => r.client.id))}><Mail /> Ask {notAsked.length} client{notAsked.length === 1 ? '' : 's'}</Button>}
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" role="group" aria-label="Documentation so far">
+        <Tile icon={FileCheck2} label="In place" value={<><span className="num">{totals.s.done}</span><span className="text-[15px] font-medium text-ink-3"> / <span className="num">{totals.s.total}</span></span></>}
+          sub={totals.s.total ? `${Math.round((totals.s.done / totals.s.total) * 100)} % of the season’s documentation` : 'No lists yet'}>
+          <Bar done={totals.s.done} total={totals.s.total} className="mt-2" />
+        </Tile>
+        <Tile icon={Hourglass} label="Waiting on clients" tone={totals.longest >= 21 ? 'warn' : undefined}
+          value={<span className="num">{totals.waitingDocs}</span>}
+          sub={totals.waitingClients ? `from ${totals.waitingClients} client${totals.waitingClients === 1 ? '' : 's'} · longest ${totals.longest} days` : 'Nothing awaited'}
+          action={totals.toRemind.length > 0 && <Button size="sm" onClick={() => onRequest(totals.toRemind.map((r) => r.client.id))}><Mail /> Remind {totals.toRemind.length}</Button>} />
+        <Tile icon={Mail} label="Not asked for yet" value={<span className="num">{totals.s.client.notAsked}</span>}
+          sub={totals.notAskedClients || totals.noList.length ? [totals.notAskedClients && `${totals.notAskedClients} client${totals.notAskedClients === 1 ? '' : 's'}`, totals.noList.length && `${totals.noList.length} without a list`].filter(Boolean).join(' · ') : 'Every client has been asked'}
+          action={totals.toAsk.length > 0 && <Button size="sm" variant="primary" onClick={() => onRequest(totals.toAsk.map((r) => r.client.id))}><Mail /> Ask {totals.toAsk.length}</Button>} />
+        <Tile icon={UserRound} label="Your part" value={<span className="num">{totals.s.mine.total - totals.s.mine.done}</span>}
+          sub={totals.s.mine.total ? `left · ${totals.s.mine.done} of ${totals.s.mine.total} done` : 'Reconciliations and reports you have in place'} />
       </div>
-      <ul className="divide-y divide-line/70">
-        {rows.map((r) => {
-          const { docs, missing } = seasonDocs(r.client, r.data, season.year);
-          const open = docs.filter((d) => !d.received);
-          const asked = docs.filter((d) => d.requestedOn).map((d) => d.requestedOn!).sort()[0] ?? null;
-          const allIn = docs.length > 0 && !open.length;
-          const lastIn = allIn ? docs.map((d) => d.receivedOn ?? '').sort().at(-1) : null;
-          return (
-            <li key={r.client.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5">
-              <button onClick={() => onOpen(r)} className="flex min-w-[220px] flex-1 items-center gap-2 text-left">
-                <span className="truncate text-[13px] font-medium hover:text-accent">{r.client.name}</span>
-                <FormPill form={r.data.profile.form} audited={r.data.profile.audited} />
+
+      {totals.noList.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-accent/25 bg-accent-soft/50 px-4 py-2.5 text-[12.5px] text-ink-2">
+          <ListPlus className="size-4 text-accent" />
+          <span className="min-w-0 flex-1"><span className="font-medium text-ink">{totals.noList.length} client{totals.noList.length === 1 ? ' has' : 's have'} no document list.</span> Each gets last year’s list where there is one, otherwise the standard list for its profile.</span>
+          <Button size="sm" variant="primary" onClick={() => void giveLists()}>Make {totals.noList.length === 1 ? 'the list' : `${totals.noList.length} lists`}</Button>
+        </div>
+      )}
+
+      <Panel title="Documentation" icon={ClipboardList} label="Documents"
+        sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Legend cls="bg-ok" label="In" /><Legend cls="bg-info" label="Waiting on the client" /><Legend cls="bg-line-strong" label="Not yet" />
+        </span>}
+        actions={<Segmented label="View" value={view} onChange={setView} options={[{ value: 'clients', label: 'By client' }, { value: 'missing', label: 'What’s missing' }]} />}
+        bodyClass="px-0 pb-0">
+        <div className="flex flex-wrap items-center gap-2 border-y border-line px-5 py-2.5">
+          <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1">
+            {FILTERS.map((f) => (
+              <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => setFilter(f.id)}
+                className={cn('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors',
+                  filter === f.id ? 'border-accent/40 bg-accent-soft text-accent-ink' : 'border-line text-ink-3 hover:text-ink')}>
+                {f.label}<span className="num text-[11px] opacity-80">{f.n}</span>
               </button>
-              <span className="flex w-36 items-center gap-2">
-                <Bar done={docs.filter((d) => d.received).length} total={docs.length} className="flex-1" />
-                <span className="num w-10 text-right text-[11.5px] text-ink-3">{docs.filter((d) => d.received).length}/{docs.length}</span>
-              </span>
-              <span className={cn('w-48 text-[12px]', allIn ? 'text-ok' : asked && diffDays(today, asked) >= 10 ? 'text-warn' : 'text-ink-3')}>
-                {allIn ? <span className="inline-flex items-center gap-1"><FileCheck2 className="size-3.5" /> All in{lastIn ? ` ${formatDate(lastIn)}` : ''}</span>
-                  : asked ? `Asked ${formatDate(asked)} · ${diffDays(today, asked)} days` : docs.length ? 'Not asked yet' : 'No list yet'}
-              </span>
-              <span className="ml-auto flex items-center gap-1.5">
-                {!docs.length && missing.length > 0 && <Button size="sm" variant="ghost" onClick={() => void addList(r.client)}>Add list</Button>}
-                {!allIn && <Button size="sm" onClick={() => onRequest([r.client.id])}><Mail /> {asked ? 'Remind' : 'Ask'}</Button>}
-              </span>
-              {open.length > 0 && (
-                <p className="w-full truncate pl-0.5 text-[11.5px] text-ink-3">Waiting for: {open.map((d) => d.text.replace(/ per 31\.12\.\d{4}/, '')).join(' · ')}</p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+            ))}
+          </div>
+          <label className="relative ml-auto w-full sm:w-56">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Client or document" aria-label="Search the documents" className="pl-8" />
+          </label>
+        </div>
+        {view === 'clients'
+          ? <ByClient season={season} rows={shown} open={open} setOpen={setOpen} onRequest={onRequest} onOpen={onOpen} onImport={(id, tab) => setImporting({ id, tab })} />
+          : <Missing season={season} rows={shown} needle={needle} onOpen={onOpen} />}
+      </Panel>
+      <ImportDocsDialog season={season} client={importRow?.client ?? null} items={importRow?.docItems ?? []} tab={importing?.tab ?? null} onOpenChange={(o) => !o && setImporting(null)} />
+    </div>
   );
 }
 
-/** Asks one client after another: each email written from its profile, opened in your email program, then recorded. */
+function Legend({ cls, label }: { cls: string; label: string }) {
+  return <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-2"><span className={cn('size-2 rounded-full', cls)} />{label}</span>;
+}
+
+function Tile({ icon: Icon, label, value, sub, tone, action, children }: {
+  icon: typeof Check; label: string; value: React.ReactNode; sub: string; tone?: 'warn'; action?: React.ReactNode; children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col rounded-2xl border border-line bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5">
+      <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-2"><Icon className={cn('size-3.5 shrink-0', tone === 'warn' ? 'text-warn' : 'text-ink-3')} />{label}</p>
+      <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
+        <p className="text-[26px] leading-none font-semibold tracking-[-0.02em]">{value}</p>
+        {action}
+      </div>
+      <p className={cn('mt-1.5 text-[12px]', tone === 'warn' ? 'text-warn' : 'text-ink-3')}>{sub}</p>
+      {children}
+    </div>
+  );
+}
+
+function statusLine(r: SeasonRow): { text: string; tone: string } {
+  const s = r.docs;
+  if (!r.docItems.length) return { text: 'No list yet', tone: 'text-ink-3' };
+  if (s.done === s.total) {
+    const last = r.docItems.map((d) => d.doneOn ?? '').sort().at(-1);
+    return { text: `All in${last ? ` ${formatDate(last)}` : ''}`, tone: 'text-ok' };
+  }
+  const waiting = s.client.total - s.client.done - s.client.notAsked;
+  if (waiting > 0) {
+    const since = s.sinceAsked ?? 0;
+    return { text: `Waiting for ${waiting} · ${s.waitingDays} days`, tone: since >= 10 ? 'text-warn' : 'text-ink-2' };
+  }
+  if (s.client.notAsked > 0) return { text: `${s.client.notAsked} not asked for`, tone: 'text-ink-2' };
+  return { text: `Your part: ${s.mine.total - s.mine.done} left`, tone: 'text-ink-2' };
+}
+
+function ByClient({ season, rows, open, setOpen, onRequest, onOpen, onImport }: {
+  season: Season; rows: SeasonRow[]; open: Set<string>; setOpen: (s: Set<string>) => void;
+  onRequest: (ids: string[]) => void; onOpen: (r: SeasonRow) => void; onImport: (id: string, tab: ImportTab) => void;
+}) {
+  const { today } = useStore();
+  if (!rows.length) return <p className="px-5 py-6 text-[12.5px] text-ink-3">No clients match.</p>;
+  const toggle = (id: string) => { const n = new Set(open); if (n.has(id)) n.delete(id); else n.add(id); setOpen(n); };
+  return (
+    <ul className="divide-y divide-line/70">
+      {rows.map((r) => {
+        const isOpen = open.has(r.client.id);
+        const st = statusLine(r);
+        const s = r.docs;
+        const ask = s.client.notAsked > 0 || (s.client.total === 0 && !r.docItems.length);
+        return (
+          <li key={r.client.id}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-2.5">
+              <button onClick={() => toggle(r.client.id)} aria-expanded={isOpen} aria-label={`${r.client.name}: ${s.done} of ${s.total} in`} className="flex min-w-[200px] flex-1 items-center gap-2 text-left">
+                <ChevronRight className={cn('size-4 shrink-0 text-ink-3 transition-transform', isOpen && 'rotate-90')} />
+                <span className="truncate text-[13px] font-medium">{r.client.name}</span>
+                <FormPill form={r.data.profile.form} audited={r.data.profile.audited} />
+              </button>
+              <span className="flex min-w-0 items-center gap-3 max-sm:w-full max-sm:pl-6">
+                <span className="flex w-28 shrink-0 items-center gap-2 sm:w-40">
+                  <DocBar items={r.docItems} today={today} className="flex-1" />
+                  <span className="num w-11 text-right text-[11.5px] text-ink-3">{s.total ? `${s.done}/${s.total}` : '—'}</span>
+                </span>
+                <span className={cn('min-w-0 truncate text-[12px] sm:w-44', st.tone)}>{st.text}</span>
+              </span>
+              <span className="ml-auto flex items-center gap-1.5">
+                <Button size="sm" variant="ghost" onClick={() => onOpen(r)}>Year-end</Button>
+                {(s.client.total > s.client.done || !r.docItems.length) && <Button size="sm" onClick={() => onRequest([r.client.id])}><Mail /> {ask ? 'Ask' : 'Remind'}</Button>}
+              </span>
+            </div>
+            {isOpen && (
+              <div className="border-t border-line/60 bg-sunken/25 px-5 py-4 sm:pl-11">
+                <DocChecklist season={season} client={r.client} items={r.docItems} onAsk={() => onRequest([r.client.id])} onImport={(tab = 'paste') => onImport(r.client.id, tab)} />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Everything still missing across the clients, by area and then by document: each document once, with the clients
+ *  it is missing for. Ticking a client marks its item as in. */
+function Missing({ season, rows, needle, onOpen }: { season: Season; rows: SeasonRow[]; needle: string; onOpen: (r: SeasonRow) => void }) {
+  const { today } = useStore();
+  const toast = useToast();
+  const write = useDocWriter(season);
+  const open = rows.flatMap((r) => r.docItems.filter((d) => !d.done && !d.na && (!needle || d.text.toLowerCase().includes(needle) || r.client.name.toLowerCase().includes(needle)))
+    .map((d) => ({ d, row: r })));
+  if (!open.length) return <p className="px-5 py-6 text-[12.5px] text-ink-3">{rows.some((r) => r.docItems.length) ? 'Nothing missing here.' : 'No lists yet.'}</p>;
+
+  // The same document on several clients' lists is one line.
+  const byDoc = new Map<string, { id: string; text: string; account: string | null; group: string; from: DocItem['from']; who: typeof open }>();
+  for (const x of open) {
+    const k = `${x.d.group}|${x.d.from}|${docKey(x.d.text.replace(/\b(19|20)\d{2}\b/g, ''))}`;
+    const e = byDoc.get(k);
+    if (e) e.who.push(x); else byDoc.set(k, { id: k, text: x.d.text, account: x.d.account, group: x.d.group, from: x.d.from, who: [x] });
+  }
+  const set = (x: (typeof open)[number], done: boolean) =>
+    write(x.row.client, (list) => list.map((d) => (d.id === x.d.id ? { ...d, done, doneOn: done ? today : null } : d)));
+  const tick = (x: (typeof open)[number]) => void set(x, true).then((ok) => ok && toast.show(`In: ${x.d.text} · ${x.row.client.name}`, { undo: () => { void set(x, false); } }));
+
+  return (
+    <div className="px-5 py-3">
+      {groupDocs([...byDoc.values()]).map((g) => (
+        <section key={g.group} aria-label={g.group} className="py-2">
+          <h4 className="mb-1 flex items-center gap-2 border-b border-line/70 pb-1 text-[12px] font-semibold text-ink-2">{g.group}
+            <span className="num text-[11px] font-normal text-ink-3">{g.items.reduce((n, e) => n + e.who.length, 0)}</span></h4>
+          <ul className="divide-y divide-line/50">
+            {g.items.map((e) => (
+              <li key={e.id} className="py-2">
+                <div className="flex flex-wrap items-start gap-x-2.5 gap-y-1">
+                  <AccountChip account={e.account} className="mt-px" />
+                  <span className="min-w-[180px] flex-1 text-[12.5px] [overflow-wrap:anywhere]">{e.text}</span>
+                  <span className={cn('inline-flex h-[18px] shrink-0 items-center rounded-full px-1.5 text-[10.5px] font-medium', e.from === 'client' ? 'bg-info-soft text-info' : 'bg-sunken text-ink-2')}>{WHO_LABEL[e.from]}</span>
+                  <span className="num w-16 shrink-0 text-right text-[11.5px] text-ink-3">{e.who.length} client{e.who.length === 1 ? '' : 's'}</span>
+                </div>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label={`Missing for: ${e.text}`}>
+                  {[...e.who].sort((a, b) => a.row.client.name.localeCompare(b.row.client.name)).map((x) => {
+                    const since = x.d.requestedOn ? diffDays(today, lastAsked(x.d)!) : null;
+                    return (
+                      <li key={`${x.row.client.id}-${x.d.id}`} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface pr-2.5 pl-1">
+                        <TickBox checked={false} label={`Mark as in: ${x.d.text}, ${x.row.client.name}`} onClick={() => tick(x)} />
+                        <button onClick={() => onOpen(x.row)} className="max-w-[13rem] truncate text-[12px] font-medium text-ink-2 hover:text-accent" title={`Open ${x.row.client.name}`}>{x.row.client.name}</button>
+                        {x.d.from === 'client' && (
+                          <span className={cn('num text-[11px]', since === null ? 'text-ink-3' : since >= 10 ? 'text-warn' : 'text-info')}
+                            title={since === null ? 'Not asked for yet' : `Asked ${formatDate(x.d.requestedOn!)}${x.d.remindedOn ? `, reminded ${formatDate(x.d.remindedOn)}` : ''}`}>
+                            {since === null ? 'not asked' : `${diffDays(today, x.d.requestedOn!)}d`}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+// ── Asking by email ────────────────────────────────────────────────────────────
+
+/** Asks one client after another: each email written from its list, opened in your email program, then recorded. */
 export function RequestWizard({ season, clientIds, open, onOpenChange }: { season: Season; clientIds: string[]; open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={clientIds.length === 1 ? 'Ask for the year-end documents' : `Ask ${clientIds.length} clients for their year-end documents`} width="max-w-2xl"
-      description="Ledger writes each email from the client’s profile; your own email program sends it. Nothing is sent from Ledger.">
+      description="Ledger writes each email from the client’s document list; your own email program sends it. Nothing is sent from Ledger.">
       {open && <Wizard season={season} clientIds={clientIds} onDone={() => onOpenChange(false)} />}
     </Dialog>
   );
 }
 
 function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: string[]; onDone: () => void }) {
-  const { snap, today, run, clientById, saveSettings } = useStore();
+  const { snap, today, clientById, saveSettings } = useStore();
   const toast = useToast();
+  const write = useDocWriter(season);
   const [i, setI] = useState(0);
   const [asked, setAsked] = useState(0);
   const [lang, setLang] = useState<Lang>((snap.workspace.settings.documentRequestLang as Lang) ?? 'nb');
   const [by, setBy] = useState<ISODate>(() => maxDate(addDays(today, 14), `${season.year + 1}-01-20`));
   const clients = useMemo(() => clientIds.map((id) => clientById.get(id)).filter((c): c is Client => !!c), [clientIds, clientById]);
   const client = clients[i];
-  const data = client ? season.current(client) : null;
+  const row = season.rows.find((r) => r.client.id === client?.id);
   const plan = useMemo(() => {
-    if (!client || !data) return null;
-    const { docs, missing } = seasonDocs(client, data, season.year);
-    const outstanding = docs.filter((d) => !d.received);
-    // A client asked before gets a reminder for what's still missing; otherwise the whole list.
-    return outstanding.length ? { existing: outstanding, add: [] as string[] } : { existing: [] as ClientDocument[], add: docs.length ? [] : missing };
-  }, [client, data, season.year]);
+    if (!client) return null;
+    const items = row?.docItems ?? [];
+    const open = fromClient(items).filter((d) => !d.done);
+    // A client without a list gets one first: last year's, or the standard one. Only the client's part goes in the email.
+    if (!items.length) {
+      const start = startingList(season, client);
+      return { fresh: start, ask: fromClient(start) };
+    }
+    return { fresh: [] as DocItem[], ask: open };
+  }, [client, row, season]);
   const [skip, setSkip] = useState<Set<string>>(new Set());
   const [to, setTo] = useState('');
   const [edited, setEdited] = useState<{ subject: string; body: string } | null>(null);
@@ -137,37 +334,33 @@ function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: stri
   const [forKey, setForKey] = useState('');
   if (key !== forKey) { setForKey(key); setSkip(new Set()); setTo(client?.contactEmail ?? ''); setEdited(null); }
 
-  if (!client || !plan || !data) {
+  if (!client || !plan) {
     return (
       <div className="flex flex-col items-center gap-3 py-8 text-center">
         <span className="flex size-11 items-center justify-center rounded-full bg-ok-soft text-ok"><Check className="size-5" /></span>
         <p className="text-[14px] font-semibold">{asked ? `Asked ${asked} client${asked === 1 ? '' : 's'}` : 'Nothing was sent'}</p>
-        <p className="max-w-sm text-[12.5px] text-ink-3">The Årsoppgjør page shows what has arrived, and reminds you of anyone still waiting after ten days.</p>
+        <p className="max-w-sm text-[12.5px] text-ink-3">The Documents tab shows what has arrived, and reminds you of anyone still waiting after ten days.</p>
         <Button onClick={onDone}>Close</Button>
       </div>
     );
   }
 
-  const items = [...plan.existing.map((d) => ({ id: d.id, text: d.text })), ...plan.add.map((t) => ({ id: `new:${t}`, text: t }))];
-  const chosen = items.filter((x) => !skip.has(x.id));
-  const again = plan.existing.some((d) => d.requestedOn && d.requestedOn < today);
+  const ordered = groupDocs(plan.ask).flatMap((g) => g.items);
+  const chosen = ordered.filter((d) => !skip.has(d.id));
+  const again = chosen.some((d) => d.requestedOn);
   const sender = snap.workspace.settings.displayName?.trim() || '';
-  const draft = yearEndRequestEmail({ lang, client, year: season.year, docs: chosen.map((d) => d.text), by, sender, again });
+  const draft = yearEndRequestEmail({ lang, client, year: season.year, docs: chosen.map((d) => ({ text: d.text, group: d.group })), by, sender, again });
   const mail = edited ?? draft;
   const next = () => (i + 1 < clients.length ? setI(i + 1) : setI(clients.length));
 
-  const record = async () => {
-    const ids = new Set(chosen.map((x) => x.id));
-    const added: ClientDocument[] = plan.add.filter((t) => ids.has(`new:${t}`)).map((text) => ({ id: newItemId(), text, received: false, requestedOn: today, receivedOn: null }));
-    const documents = [...(client.documents ?? []).map((d) => (ids.has(d.id) ? { ...d, requestedOn: today } : d)), ...added];
-    if (documents.length > 100) { toast.show('A client holds up to 100 documents. Remove some on the client page first.', { tone: 'error' }); return false; }
-    const ok = await run(async (r) => { await r.updateClient(client.id, { documents }); return true; }, { quiet: false });
-    if (!ok) return false;
-    await season.update(client, (d) => ({
-      ...d, docIds: [...new Set([...d.docIds, ...plan.existing.map((x) => x.id), ...added.map((x) => x.id)])], docsRequestedOn: today,
-      checklist: { ...d.checklist, 'plan-docs': { done: true, on: today } },
-    }));
-    return true;
+  const record = () => {
+    const ids = new Set(chosen.map((d) => d.id));
+    return write(client, (list) => {
+      const base = plan.fresh.length && !list.length ? addDocs(list, plan.fresh).list : list;
+      return base.map((d) => (ids.has(d.id) ? (d.requestedOn ? { ...d, remindedOn: today } : { ...d, requestedOn: today }) : d));
+    }).then((ok) => ok && season.update(client, (d) => ({
+      ...d, docsRequestedOn: d.docsRequestedOn ?? today, checklist: { ...d.checklist, 'plan-docs': { done: true, on: today } },
+    })));
   };
   const send = async () => {
     if (!chosen.length) return;
@@ -195,21 +388,24 @@ function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: stri
       )}
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[15px] font-semibold">{client.name}</h3>
-        <FormPill form={data.profile.form} audited={data.profile.audited} />
+        {row && <FormPill form={row.data.profile.form} audited={row.data.profile.audited} />}
         {again && <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">Reminder</span>}
+        {plan.fresh.length > 0 && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink">New list: {plan.fresh.length} documents</span>}
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="flex flex-col gap-3">
-          <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto rounded-lg border border-line p-1.5">
-            {items.length ? items.map((x) => (
-              <li key={x.id}>
+          <ul className="flex max-h-60 flex-col gap-0.5 overflow-y-auto rounded-lg border border-line p-1.5">
+            {ordered.length ? ordered.map((d) => (
+              <li key={d.id}>
                 <label className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-[12.5px] hover:bg-hover">
-                  <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--c-accent)]" checked={!skip.has(x.id)}
-                    onChange={(e) => setSkip((s) => { const n = new Set(s); if (e.target.checked) n.delete(x.id); else n.add(x.id); return n; })} />
-                  <span className={cn(skip.has(x.id) && 'text-ink-3 line-through')}>{x.text}</span>
+                  <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--c-accent)]" checked={!skip.has(d.id)}
+                    onChange={(e) => setSkip((s) => { const n = new Set(s); if (e.target.checked) n.delete(d.id); else n.add(d.id); return n; })} />
+                  <span className={cn('min-w-0 flex-1', skip.has(d.id) && 'text-ink-3 line-through')}>{d.text}
+                    {d.requestedOn && <span className="block text-[11px] text-ink-3">asked {formatDate(lastAsked(d)!)}</span>}
+                  </span>
                 </label>
               </li>
-            )) : <li className="px-2 py-3 text-[12.5px] text-ink-3">Everything for this season has arrived.</li>}
+            )) : <li className="px-2 py-3 text-[12.5px] text-ink-3">Everything the client is to send has arrived.</li>}
           </ul>
           <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">To
             <Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="client@example.no" />

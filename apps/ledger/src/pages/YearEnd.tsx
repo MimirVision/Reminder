@@ -68,15 +68,14 @@ export function YearEnd() {
     requestAnimationFrame(() => matrixRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   const open = (id: string) => setOpenId(id);
-  const notAsked = season.rows.filter((r) => r.docs.requested === 0).map((r) => r.client.id);
+  const notAsked = season.rows.filter((r) => r.docs.client.requested === 0).map((r) => r.client.id);
   const exportCsv = () => {
-    const csv = seasonCsv(season.rows.map((r) => ({ name: r.client.name, data: r.data, views: r.views, risk: r.risk.level, docs: { received: r.docs.received, total: r.docs.total } })));
+    const csv = seasonCsv(season.rows.map((r) => ({ name: r.client.name, data: r.data, views: r.views, risk: r.risk.level, docs: { received: r.docs.done, total: r.docs.total } })));
     downloadText(`Årsoppgjør ${year}.csv`, csv, 'text/csv;charset=utf-8');
   };
   const counts = useMemo(() => ({
     late: season.rows.filter((r) => r.risk.level === 'late').length,
     unplanned: season.rows.filter((r) => !r.data.plannedWeek && r.views.some((v) => v.key === 'closing' && (v.state === 'todo' || v.state === 'doing'))).length,
-    docs: season.rows.filter((r) => r.docs.received < r.docs.total || !r.docs.total).length,
     overdue: season.summary.reduce((n, s) => n + s.overdue, 0),
     notes: season.rows.filter((r) => r.data.notes.trim() || r.data.nextYear.trim() || r.prev?.data.nextYear.trim()).length,
   }), [season.rows, season.summary]);
