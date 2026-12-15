@@ -1,14 +1,14 @@
 // One client's year-end: the steps with their dates (and last year's), its profile and planned week, the checklist,
 // the season's documents, a draft protocol for the general meeting, and notes, including one for next year.
 import { useState, type ReactNode } from 'react';
-import { Building2, Check, ChevronDown, ClipboardCopy, Download, ExternalLink, FileText, Lightbulb, ListChecks, Mail, MinusCircle, Plus, Trash2, X } from 'lucide-react';
+import { Building2, Check, ChevronDown, ClipboardCopy, Download, ExternalLink, FileText, Lightbulb, ListChecks, MinusCircle, Plus, Trash2, X } from 'lucide-react';
 import { IS_ARTIFACT } from '../../data/config';
 import { useStore } from '../../data/store';
 import { isISODate, startOfWeek, isoWeek, addDays, type ISODate } from '../../lib/dates';
 import { profileDifferences, profileFromRegistry, readRegistry } from '../../lib/brreg';
 import { downloadText } from '../../lib/download';
 import { formatDate } from '../../lib/format';
-import type { Client, ClientDocument } from '../../lib/types';
+import type { Client } from '../../lib/types';
 import {
   checklistFor, defaultHours, FORMS, PHASES, PROFILE_FLAGS, seasonFor, type CompanyForm, type PhaseKey, type YearEndData,
 } from '../../lib/yearEnd';
@@ -21,7 +21,8 @@ import { Sheet, SheetClose } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
 import { newItemId } from '../Checklist';
 import { Bar, daysText, DueLine, FormPill, ProgressRing, RISK_LABEL, RiskDot, StateMark, STATE_LABEL, urgency } from './bits';
-import { RequestWizard, seasonDocs, useAddYearEndList } from './Documents';
+import { DocChecklist, ImportDocsDialog, type ImportTab } from './DocList';
+import { RequestWizard } from './Documents';
 import { StepEditor } from './Matrix';
 import { StrayList } from './Stray';
 import { useSeason, type Season, type SeasonRow } from './useSeason';
@@ -60,24 +61,19 @@ function Section({ title, icon: Icon, aside, children, open: initial = true }: {
 }
 
 export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonRow }) {
-  const { run, today } = useStore();
+  const { today } = useStore();
   const toast = useToast();
   const { client, data, views, prev } = row;
   const [openStep, setOpenStep] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const addList = useAddYearEndList(season);
+  const [importing, setImporting] = useState<ImportTab | null>(null);
   const set = (fn: (d: YearEndData) => YearEndData) => season.update(client, fn);
   const prevNote = prev?.data.nextYear.trim();
 
   const checklist = checklistFor(data);
-  const { docs, missing } = seasonDocs(client, data, season.year);
   const isCompany = data.profile.form === 'AS' || data.profile.form === 'SA';
   const registry = readRegistry(client.registry);
   const registryDiff = registry ? profileDifferences(data.profile, registry) : [];
-
-  const toggleDoc = (d: ClientDocument) => run((r) => r.updateClient(client.id, {
-    documents: (client.documents ?? []).map((x) => (x.id === d.id ? { ...x, received: !x.received, receivedOn: x.received ? null : today } : x)),
-  }), { success: d.received ? 'Marked as outstanding' : `Received: ${d.text}` });
 
   return (
     <div className="flex flex-col">
@@ -182,25 +178,8 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
         <ChecklistEditor season={season} client={client} data={data} rows={checklist} today={today} />
       </Section>
 
-      <Section title="Documents" icon={FileText} aside={<span className="num text-[11.5px] text-ink-3">{docs.filter((d) => d.received).length}/{docs.length}</span>}>
-        {docs.length ? (
-          <ul className="flex flex-col">
-            {docs.map((d) => (
-              <li key={d.id} className="flex items-center gap-2.5 py-1.5">
-                <button role="checkbox" aria-checked={d.received} aria-label={`${d.received ? 'Mark as outstanding' : 'Mark as received'}: ${d.text}`} onClick={() => void toggleDoc(d)}
-                  className={cn('flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors', d.received ? 'border-ok bg-ok text-white' : 'border-line-strong hover:border-ok')}>
-                  {d.received && <Check className="size-3" strokeWidth={3} />}
-                </button>
-                <span className={cn('min-w-0 flex-1 text-[12.5px]', d.received && 'text-ink-3')}>{d.text}</span>
-                <span className="num shrink-0 text-[11.5px] text-ink-3">{d.received ? (d.receivedOn ? formatDate(d.receivedOn) : '') : d.requestedOn ? `asked ${formatDate(d.requestedOn)}` : 'not asked'}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-[12.5px] text-ink-3">No documents for this season yet. The list from its profile has {missing.length} items.</p>}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {missing.length > 0 && <Button size="sm" variant="ghost" onClick={() => void addList(client)}><Plus /> Add {docs.length ? `${missing.length} more from the list` : 'the year-end list'}</Button>}
-          {docs.some((d) => !d.received) || !docs.length ? <Button size="sm" onClick={() => setAsking(true)}><Mail /> {docs.some((d) => d.requestedOn) ? 'Remind by email' : 'Ask by email'}</Button> : null}
-        </div>
+      <Section title="Documents" icon={FileText} aside={<span className="num text-[11.5px] text-ink-3">{row.docs.total ? `${row.docs.done}/${row.docs.total}` : 'no list'}</span>}>
+        <DocChecklist season={season} client={client} items={row.docItems} onAsk={() => setAsking(true)} onImport={(tab = 'paste') => setImporting(tab)} />
       </Section>
 
       {isCompany && (
@@ -222,6 +201,7 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
         </Button>
       </div>
       <RequestWizard season={season} clientIds={[client.id]} open={asking} onOpenChange={setAsking} />
+      <ImportDocsDialog season={season} client={client} items={row.docItems} tab={importing} onOpenChange={(o) => !o && setImporting(null)} />
     </div>
   );
 }

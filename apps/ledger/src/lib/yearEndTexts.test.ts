@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { milestoneViews, newYearEnd, type YearEndProfile } from './yearEnd';
-import { gfProtocol, seasonCsv, yearEndRequestEmail } from './yearEndTexts';
+import { docBullets, gfProtocol, seasonCsv, yearEndRequestEmail } from './yearEndTexts';
 
 const AS: YearEndProfile = { form: 'AS', audited: false, employees: false, vat: true, inventory: false, projects: false, car: false };
 
@@ -16,6 +16,14 @@ describe('year-end request email', () => {
     expect(again.subject).toBe('Reminder: Year-end 2026 – Fjordlys AS');
     expect(again.body.startsWith('Hi,')).toBe(true);
     expect(again.body.endsWith('Kind regards')).toBe(true);
+  });
+});
+
+describe('the document list in an email', () => {
+  it('is a plain list when short, and under headings when long and from several areas', () => {
+    expect(docBullets(['A', 'B'])).toBe('• A\n• B');
+    const many = ['a', 'b', 'c', 'd'].map((t) => ({ text: t, group: 'Bank og kontanter' })).concat(['e', 'f', 'g'].map((t) => ({ text: t, group: 'Lønn og A-melding' })));
+    expect(docBullets(many)).toBe('Bank og kontanter:\n• a\n• b\n• c\n• d\n\nLønn og A-melding:\n• e\n• f\n• g');
   });
 });
 
@@ -44,7 +52,7 @@ describe('season spreadsheet', () => {
   it('writes one row per client with each step', () => {
     const data = { ...newYearEnd(AS), plannedWeek: '2027-01-18', notes: 'Ring "Per";\nom lager' };
     data.milestones = { shareholders: { state: 'done', on: '2027-01-20' } };
-    const views = milestoneViews({ year: 2026, today: '2027-02-03', data, tasks: new Map(), documents: [] });
+    const views = milestoneViews({ year: 2026, today: '2027-02-03', data, tasks: new Map(), docs: [] });
     const csv = seasonCsv([{ name: 'Fjordlys AS', data, views, risk: 'watch', docs: { received: 3, total: 5 } }]);
     expect(csv.startsWith('﻿Klient;Selskapsform;Status;Fremdrift;Dokumenter;Dokumenter frist;Lønn')).toBe(true);
     const row = csv.split('\r\n')[1];

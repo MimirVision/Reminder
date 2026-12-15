@@ -124,7 +124,7 @@ export function AddClientsDialog({ season, open, onOpenChange }: { season: Seaso
     const cs = candidates.filter((c) => picked.has(c.id));
     const ok = await season.updateMany(cs, (_d, c: Client) => {
       const existing = season.read(c, season.year);
-      return existing ? { ...existing, inScope: true } : { ...newYearEnd(season.guess(c), season.read(c, season.year - 1), readRegistry(c.registry)?.chair), inScope: true };
+      return existing ? { ...existing, inScope: true } : { ...newYearEnd(season.guess(c), season.read(c, season.year - 1), readRegistry(c.registry)?.chair, season.year), inScope: true };
     });
     if (ok) { setPicked(new Set()); onOpenChange(false); }
   };

@@ -99,3 +99,70 @@ test('the season’s tabs: deadlines in date order, clients as cards, the checkl
   await expect(page.getByRole('region', { name: 'Against this day last year' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'By company form' })).toContainText('AS');
 });
+
+test('document lists: from the standard list or a pasted one, ticked off, asked for by email, and seen across clients', async ({ page }) => {
+  // The email opens in the mail program: record the link instead.
+  await page.addInitScript(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { if (this.href.startsWith('mailto:')) (window as unknown as { mail: string }).mail = this.href; else click.call(this); };
+  });
+  await page.goto('/year-end');
+  await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
+  await page.getByRole('tab', { name: /^Documents/ }).click();
+  const docs = page.getByRole('region', { name: 'Documents' });
+
+  // A client with last year's list starts from it; one without starts from the standard list.
+  await expect(docs.getByRole('button', { name: /^Nordvik Snekkeri AS: 0 of \d+ in$/ })).toBeVisible();
+  await docs.getByRole('button', { name: /^Åsgard Helse AS: 0 of 0 in$/ }).click();
+  await docs.getByRole('button', { name: /^Standard list \(\d+\)$/ }).click();
+  await expect(page.getByText(/^Added \d+ documents from the standard list$/)).toBeVisible();
+  const bank = docs.getByRole('checkbox', { name: /^Mark as in: Kontoutskrift eller saldobekreftelse/ });
+  await bank.click();
+  await expect(docs.getByRole('checkbox', { name: /^Mark as not in: Kontoutskrift eller saldobekreftelse/ })).toBeVisible();
+  await expect(docs.getByText(/^1 of \d+ in place/)).toBeVisible();
+
+  // A list pasted from Tripletex's assistant: a table with account, name, documentation and who.
+  await docs.getByRole('button', { name: 'Add documents' }).click();
+  await page.getByRole('menuitem', { name: /Paste or import a list/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add documents for Åsgard Helse AS' });
+  await dialog.getByLabel('The list').fill([
+    'Her er dokumentasjonen du trenger for årsoppgjøret:',
+    '',
+    '| Konto | Kontonavn | Dokumentasjon | Hvem | Område |',
+    '|---|---|---|---|---|',
+    '| 2050 | Annen egenkapital | Avstemming av egenkapitalen | Regnskapsfører | Egenkapital |',
+    '| 7140 | Reisekostnad | Reiseregninger for desember | Kunde | |',
+  ].join('\n'));
+  await expect(dialog.getByText(/^2 of 2 to add/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add 2 documents' }).click();
+  // The account name and the documentation are read together.
+  await expect(docs.getByText('Reisekostnad: Reiseregninger for desember')).toBeVisible();
+
+  // Asked for by email: the client's part of the list goes in the email, and each item is marked as asked.
+  await docs.getByRole('button', { name: 'Ask by email' }).click();
+  const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
+  await expect(wizard.getByLabel('Subject')).toHaveValue(/Årsoppgjøret for \d{4} – Åsgard Helse AS/);
+  await expect(wizard.getByLabel('Email')).toHaveValue(/Reiseregninger for desember/);
+  await expect(wizard.getByLabel('Email')).not.toHaveValue(/Avstemming av egenkapitalen/);
+  await wizard.getByRole('button', { name: /^Open email/ }).click();
+  await expect(wizard.getByText('Asked 1 client')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { mail: string }).mail)).toMatch(/^mailto:.*Reiseregninger/);
+  await wizard.getByText('Close', { exact: true }).click();
+  await expect(docs.getByText(/^Waiting for \d+ · 0 days$/)).toBeVisible();
+
+  // Every client without a list gets one in one go.
+  await page.getByRole('button', { name: /^Make \d+ lists$/ }).click();
+  await expect(page.getByText(/^Made document lists for \d+ clients$/)).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^No list 0$/ })).toBeVisible();
+
+  // What's missing, across clients: ticking a client there marks its item as in, and it is kept after a reload.
+  await page.getByRole('radio', { name: 'What’s missing' }).click();
+  await page.getByLabel('Search the documents').fill('Reiseregninger');
+  await docs.getByRole('checkbox', { name: 'Mark as in: Reisekostnad: Reiseregninger for desember, Åsgard Helse AS' }).click();
+  await expect(page.getByText('In: Reisekostnad: Reiseregninger for desember · Åsgard Helse AS')).toBeVisible();
+  await expect(docs.getByText('Nothing missing here.')).toBeVisible();
+  await page.reload();
+  await page.getByRole('radio', { name: 'By client' }).click();
+  await docs.getByRole('button', { name: /^Åsgard Helse AS: 2 of \d+ in$/ }).click();
+  await expect(docs.getByRole('checkbox', { name: 'Mark as not in: Reisekostnad: Reiseregninger for desember' })).toBeVisible();
+});

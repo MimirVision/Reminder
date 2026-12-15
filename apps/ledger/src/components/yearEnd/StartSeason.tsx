@@ -41,7 +41,7 @@ export function StartSeason({ season }: { season: Season }) {
     try {
       await season.updateMany(candidates, (_d, c: Client) => {
         const d = drafts[c.id];
-        return { ...newYearEnd(d.profile, season.read(c, year - 1), readRegistry(c.registry)?.chair), profile: d.profile, estHours: d.hours, inScope: d.in };
+        return { ...newYearEnd(d.profile, season.read(c, year - 1), readRegistry(c.registry)?.chair, year), profile: d.profile, estHours: d.hours, inScope: d.in };
       });
     } finally { setBusy(false); }
   };

@@ -6,6 +6,7 @@ import { occurrenceFromPeriod, planGeneration } from '../lib/generation';
 import { createOn, frequencyToUnit, listPeriods, periodContaining, periodKey, recurrenceOf } from '../lib/recurrence';
 import type { Activity, ChecklistItem, Client, ClientDocument, DueRule, Frequency, Occurrence, Priority, Schedule, Snapshot, TaskStatus, TaskType, YearEnd } from '../lib/types';
 import { dueFor, guessProfile, milestonesFor, newYearEnd, seasonFor, type MilestoneEntry, type MilestoneKey } from '../lib/yearEnd';
+import { newDoc, standardDocs, type DocItem } from '../lib/yearEndDocs';
 
 function rng(seed: number) {
   return () => ((seed = (seed * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32);
@@ -277,6 +278,12 @@ export function buildSeed(today: ISODate): Snapshot {
     11: 'Varetellingen kom sent. Avtal dato for telling før jul, og be om signerte lister.',
     15: 'Årsmøtet er i april: regnskapet må være klart innen 20. mars.',
   };
+  const LISTS = new Set([0, 1, 2, 3, 5, 9, 11, 15]);
+  const EXTRA_DOCS: Record<number, [string, string, string][]> = {
+    0: [['Faktura for CNC-maskinen', '1230', 'Anleggsmidler']],
+    9: [['Leverandørfakturaer datert desember', '2400', 'Leverandørgjeld']],
+    11: [['Signerte tellelister fra varetellingen', '1460', 'Varelager og prosjekter']],
+  };
   const yearEnds: YearEnd[] = clients.flatMap((c, i) => {
     // Not the client who left, the one on a July–June year, or the one that came this autumn.
     if (c.status !== 'active' || i === 8 || i === 13) return [];
@@ -286,8 +293,17 @@ export function buildSeed(today: ISODate): Snapshot {
       const on = addDays(dueFor(m, lastSeason, profile).date, -(2 + Math.floor(r() * 18)));
       if (on < today) milestones[m.key] = { state: 'done', on };
     }
+    // Some clients kept a document list last season: the new season starts from it.
+    const docs: DocItem[] = !LISTS.has(i) ? [] : [
+      ...standardDocs(profile, lastSeason),
+      ...(EXTRA_DOCS[i] ?? []).map(([text, account, group]) => ({ text, account, group, from: 'client' as const })),
+    ].map((t, k) => {
+      const d = newDoc(`doc-${i + 1}-${k + 1}`, t);
+      if (k % 9 === 7 && d.from === 'client') return { ...d, na: true };
+      return { ...d, done: true, requestedOn: d.from === 'client' ? `${lastSeason}-12-0${2 + (i % 5)}` : null, doneOn: `${lastSeason + 1}-0${1 + (k % 3)}-${String(5 + ((k * 7 + i) % 20)).padStart(2, '0')}` };
+    });
     const data = {
-      ...newYearEnd(profile), milestones, nextYear: NEXT_YEAR[i] ?? '', gfDate: milestones.approved?.on ?? null,
+      ...newYearEnd(profile), milestones, docs, nextYear: NEXT_YEAR[i] ?? '', gfDate: milestones.approved?.on ?? null,
       gf: { chair: CONTACTS[i]?.[0] ?? '', dividend: '', place: '', withoutMeeting: false },
     };
     return [{ id: `year-end-${i + 1}-${lastSeason}`, workspaceId: ws, clientId: c.id, year: lastSeason, data: data as unknown as Record<string, unknown>, updatedAt: stamp }];

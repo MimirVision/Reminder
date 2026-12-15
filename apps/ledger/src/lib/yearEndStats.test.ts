@@ -9,7 +9,7 @@ const ENK: YearEndProfile = { ...AS, form: 'ENK', employees: false };
 const data = (profile: YearEndProfile, milestones: Partial<Record<MilestoneKey, MilestoneEntry>> = {}, patch: Partial<YearEndData> = {}): YearEndData =>
   ({ ...newYearEnd(profile), milestones, ...patch });
 const views = (d: YearEndData, today: string, year = 2026, tasks: Occurrence[] = []) =>
-  milestoneViews({ year, today, data: d, tasks: seasonTasks('c', year, tasks), documents: [] });
+  milestoneViews({ year, today, data: d, tasks: seasonTasks('c', year, tasks), docs: [] });
 
 describe('step progress', () => {
   it('splits each step into done, overdue, in progress and to do, leaving out what doesn’t apply', () => {
