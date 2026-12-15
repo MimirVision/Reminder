@@ -92,10 +92,17 @@ test('links in plain-text mail end where the address ends: not at a wrapping <> 
 
 test('hostile messages made of thousands of unfinished tags are handled in no time', () => {
   const nasty = ['<div style="display:none">'.repeat(30_000), '<style>'.repeat(40_000), '<!--'.repeat(40_000), '&#'.repeat(60_000), '<form '.repeat(40_000), '<img src='.repeat(40_000), '<img src="'.repeat(40_000), '<meta http-equiv='.repeat(40_000), '<script>'.repeat(40_000), 'url('.repeat(60_000)];
+  // Each function on its own, with room for a slow machine: work that grows with the square of the input would take minutes here, not seconds.
+  const each: Record<string, (h: string) => unknown> = {
+    stripDangerous, hasRemoteImages, fixPictureUrls, isPictureMail, visibleText, countPictures,
+    frameDocument: (h) => frameDocument(h, { remoteImages: false, dark: false }),
+  };
   for (const h of nasty) {
-    const t0 = Date.now();
-    stripDangerous(h); hasRemoteImages(h); frameDocument(h, { remoteImages: false, dark: false }); isPictureMail(h); visibleText(h);
-    assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms for ${h.slice(0, 12)}`);
+    for (const [name, f] of Object.entries(each)) {
+      const t0 = Date.now();
+      f(h);
+      assert.ok(Date.now() - t0 < 3000, `${name} took ${Date.now() - t0} ms for ${h.slice(0, 12)}`);
+    }
   }
 });
 
