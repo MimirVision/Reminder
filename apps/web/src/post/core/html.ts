@@ -6,12 +6,27 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 export function textToHtml(text: string): string {
   const safe = escapeHtml(text);
-  return safe.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)"'])/g, '<a href="$1">$1</a>').replace(/\r?\n/g, '<br>');
+  // A link ends at a space, or at the escaped < > or " that wrap it in plain-text mail (<https://x.no/p> or "https://x.no/p"): those are not part of the address.
+  return safe.replace(/https?:\/\/(?:(?!&(?:lt|gt|quot);)[^\s<])+/g, (u) => {
+    let url = u;
+    // Punctuation that belongs to the sentence, and a closing bracket the address did not open, stay outside the link.
+    for (;;) {
+      const last = url[url.length - 1];
+      const open = (url.match(/\(/g) ?? []).length, close = (url.match(/\)/g) ?? []).length;
+      if (/[.,;:!?'\]]/.test(last) || (last === ')' && close > open)) url = url.slice(0, -1); else break;
+    }
+    return url.length > 8 ? `<a href="${url}">${url}</a>${u.slice(url.length)}` : u;
+  }).replace(/\r?\n/g, '<br>');
 }
+
+/** One picture tag, read no further than this (real ones are far shorter). */
+const IMG_TAG = /<img\b[^>]{0,2000}>/gi;
 
 /** True if the message pulls pictures from the internet (so the "load images" bar is worth showing). */
 export function hasRemoteImages(html: string): boolean {
-  return /<img\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(html) || /url\(\s*["']?(?:https?:)?\/\//i.test(html) || /\bbackground\s*=\s*["']?(?:https?:)?\/\//i.test(html);
+  // Tag by tag, with a bound on how far a tag is followed: a hostile message of thousands of unfinished tags must not make this slow.
+  for (const tag of html.match(IMG_TAG) ?? []) if (/\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(tag)) return true;
+  return /url\(\s*["']?(?:https?:)?\/\//i.test(html) || /\bbackground\s*=\s*["']?(?:https?:)?\/\//i.test(html);
 }
 
 /**
@@ -21,17 +36,19 @@ export function hasRemoteImages(html: string): boolean {
 export function fixPictureUrls(html: string): string {
   const fix = (u: string) => u.replace(/^(\s*)(?:http:)?\/\//i, '$1https://');
   return html
-    .replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']*)\2/gi, (_a, pre: string, q: string, u: string) => `${pre}${q}${fix(u)}${q}`)
+    .replace(IMG_TAG, (tag) => tag
+      .replace(/(\bsrc\s*=\s*)(["'])([^"']*)\2/i, (_a, pre: string, q: string, u: string) => `${pre}${q}${fix(u)}${q}`)
+      .replace(/(\bsrcset\s*=\s*)(["'])([^"']*)\2/i, (_a, pre: string, q: string, u: string) => `${pre}${q}${u.split(',').map((c) => fix(c)).join(',')}${q}`))
     .replace(/(\bbackground\s*=\s*)(["'])([^"']*)\2/gi, (_a, pre: string, q: string, u: string) => `${pre}${q}${fix(u)}${q}`)
-    .replace(/(<img\b[^>]*?\bsrcset\s*=\s*)(["'])([^"']*)\2/gi, (_a, pre: string, q: string, u: string) => `${pre}${q}${u.split(',').map((c) => fix(c)).join(',')}${q}`)
     .replace(/url\(\s*(["']?)\s*(?:http:)?\/\//gi, 'url($1https://');
 }
 
 export function stripDangerous(html: string): string {
   return html
-    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<(iframe|object|embed|applet|form|base|link)\b[\s\S]*?(<\/\1\s*>|\/?>)/gi, '')
-    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(refresh|content-security-policy)[^>]*>/gi, '')
+    // an unfinished script would run to the end of the page, so it is removed to the end of the page (one pass, however many there are)
+    .replace(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, '')
+    .replace(/<(?:iframe|object|embed|applet|form|base|link)\b[^>]{0,1500}>/gi, '')
+    .replace(/<meta\b[^>]{0,2000}>/gi, (tag) => (/http-equiv\s*=\s*["']?(?:refresh|content-security-policy)/i.test(tag) ? '' : tag))
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/(href|src|xlink:href)\s*=\s*(["']?)\s*javascript:[^"'>\s]*\2/gi, '$1="#"')
     // A page opened from a link must not be able to reach back into this one.
@@ -70,21 +87,80 @@ export function shareType(contentType: string, name: string): string {
 /** A transparent 1×1 picture. Stands in for a `cid:` picture that is not known (yet), so the frame never tries to load an address it cannot open. */
 export const BLANK_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
+/** A picture's id as the mail writes it (`cid:Logo%40x.com`) and as Outlook lists it (`<logo@x.com>`) both become the same plain lowercase word. */
+export function cidKey(id: string): string {
+  let k = String(id ?? '').trim().replace(/^<|>$/g, '');
+  if (k.includes('%')) { try { k = decodeURIComponent(k); } catch { /* not encoded after all: kept as written */ } }
+  return k.toLowerCase();
+}
+
+const CID_REF = /cid:([^"'\s)>]+)/gi;
+
+/** Every picture the text points at with `cid:`, as plain ids. */
+export function cidRefs(html: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of html.matchAll(CID_REF)) out.add(cidKey(m[1]));
+  return out;
+}
+
 /**
  * Replaces `cid:` picture references with the inline attachment data (already fetched), so pictures embedded in the mail show. A reference
  * that is not known is left alone, or, when `missing` is given, swapped for that wherever a picture is expected (never in the visible text).
  */
 export function inlineCids(html: string, cids: Record<string, string>, missing?: string): string {
-  const known = html.replace(/cid:([^"'\s)>]+)/gi, (all, id: string) => cids[id.toLowerCase()] ?? all);
+  const known = html.replace(CID_REF, (all, id: string) => cids[cidKey(id)] ?? all);
   return missing === undefined ? known : known.replace(/((?:src|background|poster)\s*=\s*["']?|url\(\s*["']?)cid:[^"'\s)>]+/gi, (_all, before: string) => `${before}${missing}`);
 }
 
 export interface FrameOptions { remoteImages: boolean; dark: boolean }
 
-/** The full document for the iframe's srcdoc. Links open in a new tab; nothing can run. */
+/**
+ * The full document for the iframe's srcdoc. Links open in a new tab; nothing can run. The message sits in two boxes (`#pw`, `#pwi`) so the
+ * page around it can shrink a design that is wider than the screen to fit, instead of cutting it off.
+ */
 export function frameDocument(bodyHtml: string, o: FrameOptions): string {
   const img = o.remoteImages ? "img-src data: https: http:;" : 'img-src data:;';
   const csp = `default-src 'none'; ${img} style-src 'unsafe-inline'; font-src data:;`;
-  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}img{max-width:100%;height:auto}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body>${stripDangerous(fixPictureUrls(bodyHtml))}</body></html>`;
+  // A picture never grows past the page. Its height is left to the sender here, because a spacer picture stretched to a size must stay that
+  // size; the page corrects pictures that were squeezed (see `unsqueeze` in Reader).
+  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden}'}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(bodyHtml))}</div></div></body></html>`;
+}
+
+// ---- messages that are only pictures --------------------------------------------------------------------------------------------------
+
+const ENTITIES: Record<string, string> = Object.assign(Object.create(null), { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '' });
+
+/** The words a person would read in a message: tags, styles, scripts and the hidden "preview" text gone, spaces squeezed. Bounded work for any input. */
+export function visibleText(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<(style|script|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    // text that is hidden on purpose (the grey preview line many newsletters start with) is not something anyone reads
+    .replace(/<([a-z][a-z0-9]*)\b[^>]{0,600}?(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px)?\s*[;"'])[^>]{0,600}>[\s\S]{0,2000}?<\/\1\s*>/gi, ' ')
+    .replace(/<[^>]{0,2000}>/g, ' ')
+    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (_a, e: string) => {
+      if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n === 160 || n === 8203 || n === 847 ? ' ' : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' '; }
+      return ENTITIES[e.toLowerCase()] ?? ' ';
+    })
+    .replace(/[\s\u00a0\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ')
+    .trim();
+}
+
+/** How many real pictures a message has: tracking pixels (1 or 2 pixels wide or high) and empty pictures do not count, a table background does. */
+export function countPictures(html: string): number {
+  let n = 0;
+  for (const tag of html.match(IMG_TAG) ?? []) {
+    if (!/\bsrc\s*=\s*["']?\s*[^"'\s>]/i.test(tag)) continue;
+    const small = [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
+    if (!small) n++;
+  }
+  return n + (html.match(/\bbackground\s*=\s*["']?[^"'\s>]{4}/gi)?.length ?? 0) + (html.match(/background(?:-image)?\s*:[^;"'>]{0,80}url\(/gi)?.length ?? 0);
+}
+
+/** True for a message that is, in practice, one or more pictures: nothing to read apart from a line or two ("View in browser", an address). */
+export function isPictureMail(html: string): boolean {
+  // Only the start is looked at: a message with that much in it is not "only a picture", and a hostile one costs no more than a normal one.
+  const head = html.length > 300_000 ? html.slice(0, 300_000) : html;
+  return countPictures(head) > 0 && visibleText(head).length <= 140;
 }

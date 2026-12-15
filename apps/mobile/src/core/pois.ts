@@ -1,4 +1,5 @@
 import { distanceM } from './geo.ts';
+import { chainName, chainQuery, isChain } from '../shared/lib/chain.ts';
 import type { LatLon, Poi } from './types.ts';
 
 // Category places are resolved to real shops via OpenStreetMap (Overpass). Coverage in Norway is good for chains.
@@ -13,6 +14,7 @@ const OSM: Record<string, { key: string; values: string[]; fallbackName: string 
 export const knownCategories = () => Object.keys(OSM);
 
 export function overpassQuery(category: string, center: LatLon, radiusM: number): string | null {
+  if (isChain(category)) return chainQuery(category, center.lat, center.lon, radiusM);
   const c = OSM[category];
   if (!c) return null;
   const filter = c.values.length === 1 ? `["${c.key}"="${c.values[0]}"]` : `["${c.key}"~"^(${c.values.join('|')})$"]`;
@@ -29,7 +31,7 @@ type OverpassElement = {
 };
 
 export function parseOverpass(category: string, json: { elements?: OverpassElement[] }): Poi[] {
-  const fallback = OSM[category]?.fallbackName ?? category;
+  const fallback = isChain(category) ? chainName(category) : OSM[category]?.fallbackName ?? category;
   const out: Poi[] = [];
   for (const el of json.elements ?? []) {
     const lat = el.lat ?? el.center?.lat;

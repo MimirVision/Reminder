@@ -797,3 +797,86 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .hd .hd-ttl { display: flex; flex-direction: column; align-items: flex-start; }
 .hd .hd-ttl .sync { position: relative; }
 .hd .hd-ttl .sync::after { content: ''; position: absolute; inset: -13px -4px; } /* a 44 px tap area */
+
+/* ---- polish 3 ---- */
+/* The sync line under the title: the account name stays whole and the time gives way first ("All accounts · Updated just now" used to read "All a… · Updated just now"). */
+.sync b { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync .when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hd .hd-ttl .sync b { min-width: 0; flex: none; }
+/* The blocked-images bar: the sentence keeps its line and the two buttons drop below it together when they do not fit beside it. */
+.banner { flex-wrap: wrap; row-gap: 0; }
+.banner .bt { white-space: nowrap; }
+.banner .ba { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.banner .ba button { margin-left: 0; }
+
+/* Leaving: sheets and messages slide away instead of vanishing. */
+.scrim, .sheet { transition: opacity .19s ease; }
+.sheet .grab { touch-action: none; cursor: grab; width: 100%; height: 22px; margin: 0 auto; background: none; position: relative; }
+.sheet .grab::after { content: ''; position: absolute; left: 50%; top: 9px; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: var(--ln); }
+.scrim.out { opacity: 0; }
+.sheet.out { opacity: 0; }
+.post.wide .sheet.out { opacity: 0; transform: translate(-50%, -47%); transition: opacity .19s ease, transform .19s ease; }
+.post.wide .sheet .grab { display: none; }
+.toast.out { opacity: 0; transform: translateY(10px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { .toast.out, .sheet.out, .scrim.out { transition: none; } }
+/* Triage on a computer: the card and its four buttons sit together in the middle, not a screen apart. */
+.post.wide .dsk-full .pg > .stack { flex: none; height: 450px; margin-top: auto; }
+.post.wide .stack + .nx { margin-top: 0; }
+.post.wide .dsk-full .pg > .grid { margin-bottom: auto; padding-bottom: 18px; }
+
+/* The time in the sync line has a long and a short wording; which one shows depends on the room the title has beside the buttons. */
+.hd .hd-ttl { container-type: inline-size; container-name: ttl; }
+.sync .when .ws { display: none; }
+@container ttl (max-width: 215px) { .sync .when .wl { display: none; } .sync .when .ws { display: inline; } }
+
+/* ---- pictures in a message, files locked with a password, zip files ------------------------------------------------------------------ */
+.ic.flip { transform: scaleX(-1); }
+.vnav { display: flex; flex: none; }
+/* a message that is only pictures: what is asked is asked plainly, with the button that answers it */
+.banner.pics { flex-wrap: wrap; align-items: flex-start; padding: 12px 12px 8px 14px; gap: 8px 10px; }
+.banner.pics > .ic { margin-top: 2px; }
+.banner.pics .bt { display: flex; flex-direction: column; gap: 3px; white-space: normal; flex: 1 1 190px; font-weight: 500; }
+.banner.pics .bt b { font-weight: 700; font-size: 14.5px; }
+.banner.pics .bt small { font-size: 12.5px; line-height: 1.35; opacity: .85; }
+.banner.pics .ba { width: 100%; margin-left: 0; justify-content: flex-start; gap: 8px; padding-bottom: 4px; }
+.banner.pics .ba button { margin: 0; height: 44px; border-radius: 22px; padding: 0 16px; text-decoration: none; background: color-mix(in srgb, var(--wi) 12%, transparent); }
+.banner.pics .ba button.go { background: var(--wi); color: var(--wb); }
+.msgerr { display: flex; align-items: center; gap: 12px; margin: 16px; }
+.msgerr button { margin-left: auto; height: 44px; border: 0; border-radius: 22px; padding: 0 16px; background: var(--card); color: var(--ink); font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+/* pictures attached to a message with next to no text are shown in it */
+.photos { margin: 12px 12px 0; display: grid; grid-template-columns: 1fr; gap: 6px; }
+.photos.n2, .photos.n3 { grid-template-columns: 1fr 1fr; }
+.photos.n3 .photo:first-child { grid-column: 1 / -1; }
+.photo { border: 0; padding: 0; margin: 0; min-height: 120px; border-radius: 12px; overflow: hidden; background: var(--bg); display: flex; align-items: center; justify-content: center; color: inherit; }
+.photo img { display: block; width: 100%; height: auto; max-height: 72vh; object-fit: contain; }
+.photos.n2 .photo img, .photos.n3 .photo:not(:first-child) img { aspect-ratio: 1; object-fit: cover; max-height: none; }
+.photo:not(.ready) { aspect-ratio: 4 / 3; }
+/* a locked file asks for its password */
+.vlock { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 44px 24px 32px; color: var(--mu); line-height: 1.45; font-size: 14.5px; }
+.vlock b { color: var(--ink); font: 700 19px var(--font-h); word-break: break-word; }
+.vlock small { font-size: 12.5px; max-width: 300px; }
+.vlock .vbtns { margin-top: 4px; }
+.vlock .cta, .vlock .alt { height: 52px; border-radius: 26px; border: 0; padding: 0 22px; font-size: 15.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0; text-decoration: none; }
+.pwbox { display: flex; align-items: center; width: 100%; max-width: 320px; height: 52px; margin-top: 6px; padding: 0 6px 0 16px; border-radius: var(--r-ctl); background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ln); }
+.pwbox:focus-within { box-shadow: inset 0 0 0 2px var(--at); }
+.pwbox.bad, .pwbox.bad:focus-within { box-shadow: inset 0 0 0 2px var(--bad); }
+.pwbox input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 17px; }
+.pwbox button { height: 40px; border: 0; background: transparent; color: var(--at); font-weight: 700; font-size: 14px; padding: 0 10px; }
+.lockerr { color: var(--bad); font-weight: 600; font-size: 13.5px; }
+/* what is inside a zip */
+.zip .vlock { padding-top: 28px; padding-bottom: 12px; }
+.zhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 14px 18px 0; font-size: 13px; color: var(--mu); }
+.zhead b { color: var(--ink); font-size: 15px; }
+.zlist { margin-top: 8px; }
+.file:disabled { opacity: .6; }
+.spin.small { width: 20px; height: 20px; border-width: 2.5px; flex: none; }
+.viewer:focus { outline: none; }
+/* buttons in a column keep their height (the general rule gives them flex: 1, which would shrink them to their text here) */
+.vmsg .cta, .vmsg .alt, .vlock .cta, .vlock .alt { flex: none; }
+/* the files of a zip are a plain list, not the sideways row that a message's files are on a phone */
+.files.zlist { background: var(--card); margin: 8px 12px 0; }
+.post:not(.wide) .files.zlist:not(.out):has(.file:nth-child(2)) { display: block; overflow: hidden; gap: 0; padding: 0; margin: 8px 12px 0; background: var(--card); border-radius: calc(var(--r-card) - 2px); }
+.post:not(.wide) .files.zlist:not(.out):has(.file:nth-child(2)) .file { width: 100%; flex: initial; border-radius: 0; background: transparent; border-top: 1px solid var(--ln); }
+.post:not(.wide) .files.zlist:not(.out):has(.file:nth-child(2)) .file:first-child { border-top: 0; }
+.post:not(.wide) .files.zlist:not(.out):has(.file:nth-child(2)) .file .fc { display: block; }
+.post:not(.wide) .files.zlist:not(.out):has(.file:nth-child(2)) .fn span { white-space: normal; }

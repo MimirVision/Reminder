@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { useI18n } from '../i18n';
-import { CATEGORIES, categoryName, placeLabel, shopName, type Category } from '../lib/labels';
+import { chainCategory, chainName } from '../lib/chain';
+import { CATEGORIES, categoryName, placeLabel, shopName } from '../lib/labels';
 import { categoryFromQuery, findExistingPlace, matchSaved, searchPlaces, type Hit } from '../lib/placeSearch';
 import { getLastKnown } from '../lib/useHere';
 import type { Place } from '../lib/types';
@@ -10,12 +11,12 @@ const PinPicker = lazy(() => import('./PinPicker'));
 
 export type Pick =
   | { type: 'saved'; place: Place }
-  | { type: 'kind'; category: Category }
+  | { type: 'kind'; category: string }
   | { type: 'hit'; hit: Hit };
 
 // One search box for shops ("kiwi myren"), kinds of shop ("apotek") and addresses. Used to pick where a to-do goes,
 // and on the Places page to save a place.
-export function PlaceSearchBox({ places, showSaved, autoFocus, idle, onPick }: { places: Place[]; showSaved: boolean; autoFocus?: boolean; idle?: React.ReactNode; onPick: (p: Pick) => void }) {
+export function PlaceSearchBox({ places, showSaved, autoFocus, idle, allowChain, onPick }: { places: Place[]; showSaved: boolean; autoFocus?: boolean; idle?: React.ReactNode; allowChain?: boolean; onPick: (p: Pick) => void }) {
   const { t } = useI18n();
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Hit[]>([]);
@@ -63,6 +64,18 @@ export function PlaceSearchBox({ places, showSaved, autoFocus, idle, onPick }: {
         <span className="ico"><Icon name="store" size={18} /></span>
         <span className="rt"><strong>{categoryName(kind, t)}</strong><span className="muted">{t('places.kindCategory')}</span></span>
         <span className="tag">{kindSaved && !showSaved ? t('places.already') : t('where.kinds')}</span>
+      </>
+    ) });
+  }
+  // "All Coop Obs Bygg stores": any shop with that name, not one saved address.
+  const chain = allowChain && text.length >= 3 && !kind ? chainCategory(text) : null;
+  if (chain) {
+    const chainSaved = places.some((p) => p.kind === 'category' && p.category?.toLowerCase() === chain.toLowerCase());
+    if (!(showSaved && chainSaved)) rows.push({ key: `c${chain}`, pick: chainSaved ? undefined : { type: 'kind', category: chain }, node: (
+      <>
+        <span className="ico"><Icon name="store" size={18} /></span>
+        <span className="rt"><strong>{t('chain.all', { name: chainName(chain) })}</strong><span className="muted">{t('chain.hint')}</span></span>
+        <span className="tag">{chainSaved ? t('places.already') : t('chain.tag')}</span>
       </>
     ) });
   }

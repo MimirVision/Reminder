@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listRecentDone } from '../lib/api';
 import { agoParts, dayProgress, isoWeek, overviewStats, partOfDay, skyOf } from '../lib/command';
 import type { LatLon } from '../lib/geo';
 import type { MapPin } from '../lib/pins';
-import { compareTodos, isLate } from '../lib/todoGroups';
+import { compareTodos, groupUpcoming, isLate } from '../lib/todoGroups';
 import type { Household, Memory, Member, Place } from '../lib/types';
-import { addDays, todayISO } from '../lib/when';
+import { addDays, formatDay, todayISO } from '../lib/when';
 import { loadForecast, type DayForecast, type WeatherAlert, type WeatherDone, type WeatherPlace } from '../lib/weather';
 import { useI18n } from '../i18n';
 import { Avatar } from './Avatar';
@@ -53,6 +53,16 @@ function Panel({ id, title, aside, children, onDrop }: { id: string; title: stri
       <header className="cmd-ph"><h2>{title}</h2>{aside}</header>
       <div className="cmd-pb">{children}</div>
     </section>
+  );
+}
+
+/** A titled group of rows with a header that stays in view while the list scrolls. */
+function Section({ label, count, tone, action, children }: { label: string; count: number; tone?: 'warm'; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="cmd-sec">
+      <div className={`cmd-sech${tone ? ` ${tone}` : ''}`}><span>{label}</span><span className="cmd-count">{count}</span>{action}</div>
+      <div className="card list">{children}</div>
+    </div>
   );
 }
 
@@ -105,6 +115,17 @@ export function CommandCenter(p: Props) {
     else { setWall(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); }
   };
 
+  const [showList, setShowList] = useState(() => { try { return localStorage.getItem('hm.cmdList') !== '0'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem('hm.cmdList', showList ? '1' : '0'); } catch { /* private window */ } }, [showList]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // The list box is as tall as the window allows below where it starts, so it follows the screen size.
+  useEffect(() => {
+    const set = () => { const e = bodyRef.current; if (e) e.style.setProperty('--cmd-top', `${Math.round(e.getBoundingClientRect().top + window.scrollY)}px`); };
+    set();
+    const ro = new ResizeObserver(set); ro.observe(document.body);
+    window.addEventListener('resize', set);
+    return () => { ro.disconnect(); window.removeEventListener('resize', set); };
+  }, [showList]);
   const open = useMemo(() => p.all.filter((m) => !m.pending), [p.all]);
   const stats = useMemo(() => overviewStats(open, today), [open, today]);
   const doneToday = done.filter((d) => d.done_at && d.done_at.slice(0, 10) >= today && new Date(d.done_at).toDateString() === now.toDateString()).length;
@@ -115,6 +136,10 @@ export function CommandCenter(p: Props) {
   const late = useMemo(() => vis.filter((m) => isLate(m, today)).sort(compareTodos), [vis, today]);
   const todays = useMemo(() => vis.filter((m) => m.due_on === today).sort(compareTodos), [vis, today]);
   const tomorrow = useMemo(() => vis.filter((m) => m.due_on === addDays(today, 1)).sort((a, b) => (a.due_time ?? '99').localeCompare(b.due_time ?? '99') || compareTodos(a, b)), [vis, today]);
+
+  const later = useMemo(() => groupUpcoming(vis.filter((m) => m.due_on && m.due_on > addDays(today, 1)), today), [vis, today]);
+  const undated = useMemo(() => vis.filter((m) => !m.due_on).sort(compareTodos), [vis]);
+  const allCount = late.length + todays.length + tomorrow.length + later.reduce((n, g) => n + g.items.length, 0) + undated.length;
 
   const me = p.members.find((m) => m.user_id === p.userId)?.display_name;
   const greet = `${t(`cmd.${partOfDay(now.getHours())}` as 'cmd.morning')}${me ? `, ${me}` : ''}`;
@@ -172,12 +197,27 @@ export function CommandCenter(p: Props) {
             <button type="button" className="btn small icon" aria-label={t('dash.smaller')} disabled={scaleIx <= 0} onClick={() => setScaleIx(scaleIx - 1)}>A−</button>
             <button type="button" className="btn small icon" aria-label={t('dash.larger')} disabled={scaleIx >= SCALES.length - 1} onClick={() => setScaleIx(scaleIx + 1)}>A+</button>
           </span>
+          <button type="button" className="btn small" aria-pressed={showList} onClick={() => setShowList((v) => !v)}>{showList ? t('dash.hideList') : t('dash.showList')}</button>
           <button type="button" className="btn small" onClick={() => setLayout({ ...layout, items: compact(layout.items) })}>{t('dash.tidy')}</button>
           <button type="button" className="btn small" onClick={() => { setLayout(defaultLayout()); setScaleIx(defaultScaleIx()); }}>{t('dash.reset')}</button>
           <button type="button" className="btn small primary" onClick={() => setEditing(false)}>{t('dash.done')}</button>
         </div>
       )}
-      <DashGrid items={layout.items} editing={editing} onItems={(items) => setLayout({ ...layout, items })} onHide={(id) => setLayout(hidePanel(layout, id))} titles={titles}
+      <div className={`cmd-body${showList ? ' with-list' : ''}`} ref={bodyRef}>
+      {showList && (
+      <aside className="cmd-list" aria-label={t('cmd.all')}>
+        <header className="cmd-ph"><h2>{t('cmd.all')}</h2><span className="cmd-count">{allCount}</span></header>
+        <div className="cmd-pb">
+          {allCount === 0 && <p className="muted">{t('todo.nothingToday')}</p>}
+          {late.length > 0 && <Section label={t('cmd.late')} count={late.length} tone="warm" action={<button type="button" className="link" onClick={p.moveLate}>{t('late.moveToday')}</button>}>{late.map((m) => p.row(m, { place: true }))}</Section>}
+          {todays.length > 0 && <Section label={t('when.today')} count={todays.length}>{todays.map((m) => p.row(m, { place: true }))}</Section>}
+          {tomorrow.length > 0 && <Section label={t('when.tomorrow')} count={tomorrow.length}>{tomorrow.map((m) => p.row(m, { place: true }))}</Section>}
+          {later.map((g) => <Section key={g.date} label={formatDay(g.date, locale)} count={g.items.length}>{g.items.map((m) => p.row(m, { place: true }))}</Section>)}
+          {undated.length > 0 && <Section label={t('todo.sec.anytime')} count={undated.length}>{undated.map((m) => p.row(m, { place: true }))}</Section>}
+        </div>
+      </aside>
+      )}
+      <div className="cmd-main"><DashGrid items={layout.items} editing={editing} onItems={(items) => setLayout({ ...layout, items })} onHide={(id) => setLayout(hidePanel(layout, id))} titles={titles}
         panels={{
         today: <Panel id="today" title={t('cmd.today')} onDrop={dropToday} aside={<Ring value={progress} label={t('cmd.progress', { done: doneToday, total: doneToday + stats.today + stats.late })} />}>
           {late.length > 0 && (
@@ -246,12 +286,11 @@ export function CommandCenter(p: Props) {
                 <span className="chip"><Icon name="pin" size={13} />{g.label}</span>
                 <button type="button" className="link" onClick={() => p.onOpenPlace(g.id, g.label)}>{t('todo.openList')}</button>
               </div>
-              {g.items.slice(0, 4).map((m) => p.row(m, { meta: false }))}
-              {g.items.length > 4 && <button type="button" className="link more" onClick={() => p.onOpenPlace(g.id, g.label)}>{t('todo.moreAt', { n: g.items.length - 4 })}</button>}
+              {g.items.map((m) => p.row(m, { meta: false }))}
             </div>
           ))}
           {p.anytime.length > 0 && (
-            <div className="cmd-group"><div className="label">{t('todo.sec.anytime')}</div><div className="card list">{p.anytime.slice(0, 12).map((m) => p.row(m, { place: false }))}</div></div>
+            <div className="cmd-group"><div className="label">{t('todo.sec.anytime')}</div><div className="card list">{p.anytime.map((m) => p.row(m, { place: false }))}</div></div>
           )}
         </Panel>,
 
@@ -272,7 +311,8 @@ export function CommandCenter(p: Props) {
             </ul>
           )}
         </Panel>,
-        }} />
+        }} /></div>
+      </div>
     </div>
   );
 }

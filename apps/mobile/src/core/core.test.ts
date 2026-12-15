@@ -218,3 +218,11 @@ test('quiet places are not watched at all, so they do not use one of the 20 regi
   assert.deepEqual(selectRegions({ places, memories, pois: {}, here: null }).map((r) => r.placeId), ['cabin'], 'home has only quiet to-dos; the cabin has a "when I leave" one');
   assert.deepEqual(selectRegions({ places, memories: [mem('a', 'home', { place_trigger: 'none' }), mem('b', 'cabin')], pois: {}, here: null }), []);
 });
+
+test('a store chain is searched by name or brand, and its shops get the chain name', () => {
+  const q = overpassQuery('chain:Coop Obs Bygg', { lat: 59.9, lon: 10.7 }, 8000) as string;
+  assert.match(q, /nwr\["name"~"Coop\[ -\]Obs\[ -\]Bygg",i\]\(around:8000,59.9,10.7\)/);
+  assert.match(q, /nwr\["brand"~/);
+  const pois = parseOverpass('chain:Coop Obs Bygg', { elements: [{ type: 'node', id: 1, lat: 1, lon: 2 }, { type: 'way', id: 2, center: { lat: 3, lon: 4 }, tags: { name: 'Obs Bygg Skøyen' } }] });
+  assert.deepEqual(pois.map((p) => p.name), ['Coop Obs Bygg', 'Obs Bygg Skøyen']);
+});

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 import * as Location from 'expo-location';
+import { chainCategory, chainName } from '../shared/lib/chain';
 import { CATEGORIES, categoryName, placeLabel, shopName, type Category } from '../shared/lib/labels';
 import { categoryFromName, categoryFromQuery, directionsUrl, findExistingPlace, matchSaved, searchPlaces, type Hit } from '../shared/lib/placeSearch';
 import type { LatLon } from '../shared/lib/geo';
@@ -12,7 +13,7 @@ import { font, useTheme } from './theme';
 import type { Place } from './types';
 import { Field, Icon, Muted, styles } from './ui';
 
-export type Pick = { type: 'saved'; place: Place } | { type: 'kind'; category: Category } | { type: 'hit'; hit: Hit };
+export type Pick = { type: 'saved'; place: Place } | { type: 'kind'; category: string } | { type: 'hit'; hit: Hit };
 
 async function lastKnown(): Promise<LatLon | null> {
   try {
@@ -23,7 +24,7 @@ async function lastKnown(): Promise<LatLon | null> {
 }
 
 /** One search box for shops ("kiwi myren"), kinds of shop ("apotek") and addresses. Also used on the Places screen (showSaved=false). */
-export function PlaceSearch({ places, showSaved, onPick }: { places: Place[]; showSaved: boolean; onPick: (p: Pick) => void }) {
+export function PlaceSearch({ places, showSaved, allowChain, onPick }: { places: Place[]; showSaved: boolean; allowChain?: boolean; onPick: (p: Pick) => void }) {
   const { t } = useI18n();
   const th = useTheme();
   const [q, setQ] = useState('');
@@ -51,6 +52,12 @@ export function PlaceSearch({ places, showSaved, onPick }: { places: Place[]; sh
   const rows: { key: string; title: string; sub?: string; tag?: string; icon: 'mappin' | 'storefront'; pick?: Pick }[] = [];
   for (const p of saved) rows.push({ key: `s${p.id}`, title: placeLabel(p, t), sub: p.address ?? undefined, tag: t('where.saved'), icon: p.kind === 'category' ? 'storefront' : 'mappin', pick: { type: 'saved', place: p } });
   if (kind && !(showSaved && kindSaved && saved.includes(kindSaved))) rows.push({ key: `k${kind}`, title: categoryName(kind, t), sub: t('places.kindCategory'), tag: kindSaved && !showSaved ? t('places.already') : t('where.kinds'), icon: 'storefront', pick: kindSaved && !showSaved ? undefined : { type: 'kind', category: kind } });
+  // "All Coop Obs Bygg stores": any shop with that name, not one saved address.
+  const chain = allowChain && text.length >= 3 && !kind ? chainCategory(text) : null;
+  if (chain) {
+    const chainSaved = places.some((p) => p.kind === 'category' && p.category?.toLowerCase() === chain.toLowerCase());
+    if (!(showSaved && chainSaved)) rows.push({ key: `c${chain}`, title: t('chain.all', { name: chainName(chain) }), sub: t('chain.hint'), tag: chainSaved ? t('places.already') : t('chain.tag'), icon: 'storefront', pick: chainSaved ? undefined : { type: 'kind', category: chain } });
+  }
   for (const hit of hits) {
     const existing = findExistingPlace(places, hit);
     if (existing && showSaved) continue;
@@ -117,7 +124,7 @@ export function WherePicker({ places, value, onChange }: { places: Place[]; valu
 
   return (
     <View style={{ gap: 10 }}>
-      <PlaceSearch places={places} showSaved onPick={pick} />
+      <PlaceSearch allowChain places={places} showSaved onPick={pick} />
       {places.length > 0 && (
         <View style={styles.row}>
           {places.slice(0, 8).map((p) => <Chip key={p.id} icon={p.kind === 'category' ? 'storefront' : 'mappin'} label={placeLabel(p, t)} onPress={() => onChange({ kind: 'place', placeId: p.id })} />)}

@@ -32,9 +32,9 @@ export function TodoRow({ m, photos, done, due, dueLate, place, forName, author,
     </Pressable>
   );
   const row = (
-    <View style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start', paddingVertical: 12, opacity: m.pending ? 0.7 : 1, backgroundColor: select?.on ? `${th.accent}1A` : 'transparent', marginHorizontal: select ? -16 : 0, paddingHorizontal: select ? 16 : 0 }}>
+    <View style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start', paddingVertical: 10, opacity: m.pending ? 0.7 : 1, backgroundColor: select?.on ? `${th.accent}1A` : 'transparent', marginHorizontal: select ? -16 : 0, paddingHorizontal: select ? 16 : 0 }}>
       <Check done={select ? select.on : done} onPress={select ? select.toggle : onToggle} ring={prio ? PRIO_COLOR[prio] : undefined} />
-      <View style={{ flex: 1, gap: 8 }}>
+      <View style={{ flex: 1, gap: 6 }}>
         <Pressable accessibilityRole="button" onPress={select ? select.toggle : onEdit}>
           <Text style={{ color: done ? th.muted : th.ink, fontSize: 17, lineHeight: 24, fontFamily: font.medium, textDecorationLine: done ? 'line-through' : 'none' }}>{m.body || t('todo.photo')}</Text>
         </Pressable>

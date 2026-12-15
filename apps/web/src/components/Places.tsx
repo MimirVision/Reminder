@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { addPlace, countOpenByPlace, deletePlace, listPlaces, updatePlaceCategory, updatePlaceRadius } from '../lib/api';
 import { PlaceEditSheet } from './PlaceEditSheet';
+import { isChain } from '../lib/chain';
 import { CATEGORIES, categoryName, placeLabel, shopName } from '../lib/labels';
 import { findExistingPlace, directionsUrl, categoryFromName } from '../lib/placeSearch';
 import type { Household, Place } from '../lib/types';
@@ -67,7 +68,7 @@ export function Places({ household }: { household: Household }) {
       <div className="label">{t('places.addSpecific')}</div>
       <div className="card">
         <span className="muted">{t('places.addHelp')}</span>
-        <PlaceSearchBox key={key} places={places} showSaved={false} onPick={add} />
+        <PlaceSearchBox allowChain key={key} places={places} showSaved={false} onPick={add} />
       </div>
 
       {places.length === 0 && <p className="muted">{t('places.empty')}</p>}
@@ -77,7 +78,7 @@ export function Places({ household }: { household: Household }) {
           <div className="row spread">
             <div className="rt">
               <strong><Icon name={p.kind === 'category' ? 'store' : 'pin'} size={16} /> {placeLabel(p, t)}{p.silent && <span className="chip plain quiet-tag">{t('places.quietTag')}</span>}</strong>
-              <span className="muted">{[p.address ?? (p.kind === 'category' ? t('places.kindCategory') : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : ''].filter(Boolean).join(' · ')}</span>
+              <span className="muted">{[p.address ?? (p.kind === 'category' ? (isChain(p.category) ? t('chain.sub') : t('places.kindCategory')) : t('places.kindFixed')), counts[p.id] ? tn('places.openTodos', counts[p.id]) : ''].filter(Boolean).join(' · ')}</span>
             </div>
             {p.lat != null && p.lon != null && <a className="btn small" href={directionsUrl({ lat: p.lat, lon: p.lon })} target="_blank" rel="noreferrer"><Icon name="navigate" size={14} />{t('where.directions')}</a>}
           </div>
