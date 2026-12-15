@@ -10,7 +10,6 @@ import { todayISO } from '../lib/when';
 import { Icon } from './icons';
 import { AddTaskForm } from './AddTaskForm';
 import { FactsView } from './FactsView';
-import { MovingView } from './MovingView';
 import { ConditionView } from './ConditionView';
 import { Register } from './Register';
 import { Prep } from './Prep';
@@ -45,7 +44,7 @@ export function House({ household }: { household: Household }) {
   const [note, setNote] = useState('');
   const [history, setHistory] = useState<MaintenanceEvent[]>([]);
   const [showLater, setShowLater] = useState(false);
-  const [mode, setMode] = useState<'calendar' | 'facts' | 'moving' | 'report' | 'register' | 'prep'>(() => {
+  const [mode, setMode] = useState<'calendar' | 'facts' | 'report' | 'register' | 'prep'>(() => {
     // The setup checklist can send you straight to the Facts tab (once).
     try { const m = sessionStorage.getItem('hm.houseMode'); sessionStorage.removeItem('hm.houseMode'); return m === 'Facts' ? 'facts' : m === 'Register' ? 'register' : m === 'Prep' ? 'prep' : 'calendar'; } catch { return 'calendar'; }
   });
@@ -75,12 +74,11 @@ export function House({ household }: { household: Household }) {
 
   const switcher = (
     <div className="seg glass scroll" role="group">
-      {(['calendar', 'facts', 'moving', 'report', 'register', 'prep'] as const).map((m) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{t(`house.${m}` as const)}</button>)}
+      {(['calendar', 'facts', 'report', 'register', 'prep'] as const).map((m) => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{t(`house.${m}` as const)}</button>)}
     </div>
   );
   const head = <div className="head"><h1>{t('house.title')}</h1>{switcher}</div>;
 
-  if (mode === 'moving') return <main className="page house-page">{head}<MovingView household={household} /></main>;
   if (mode === 'facts') return <main className="page house-page">{head}<FactsView household={household} /></main>;
   if (mode === 'prep') return <main className="page house-page">{head}<Prep household={household} /></main>;
   if (mode === 'register') return <main className="page house-page">{head}<Register household={household} /></main>;

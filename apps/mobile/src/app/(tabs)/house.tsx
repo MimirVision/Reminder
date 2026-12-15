@@ -14,7 +14,6 @@ import { AddTaskForm } from '@/lib/AddTaskForm';
 import { ConditionView } from '@/lib/ConditionView';
 import { FactsView } from '@/lib/FactsView';
 import { ReportImport } from '@/lib/ReportImport';
-import { MovingView } from '@/lib/MovingView';
 import { BAR_SPACE, Btn, Card, Check, Field, Muted, SectionLabel, Title, styles } from '@/lib/ui';
 import { groupTasks } from '../../core/maintenance.ts';
 import { scheduleLabel, taskNotes, taskTitle } from '../../shared/lib/labels';
@@ -64,7 +63,7 @@ export default function House() {
   const [showLater, setShowLater] = useState(false);
   const [importing, setImporting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [mode, setMode] = useState<'calendar' | 'facts' | 'moving' | 'report' | 'register' | 'prep'>('calendar');
+  const [mode, setMode] = useState<'calendar' | 'facts' | 'report' | 'register' | 'prep'>('calendar');
   const [contacts, setContacts] = useState<Contact[]>([]);
   // The warranty card on the to-do list sends you straight to the Register (once).
   useFocusEffect(useCallback(() => { const m = readJson<string | null>('hm.houseMode', null); if (m === 'register' || m === 'prep') { writeJson('hm.houseMode', null); setMode(m); } }, []));
@@ -102,19 +101,9 @@ export default function House() {
 
   const toggle2 = (
     <View style={styles.row}>
-      {(['calendar', 'facts', 'moving', 'report', 'register', 'prep'] as const).map((m) => <Btn key={m} small label={tr(`house.${m}` as 'house.calendar')} primary={mode === m} onPress={() => setMode(m)} />)}
+      {(['calendar', 'facts', 'report', 'register', 'prep'] as const).map((m) => <Btn key={m} small label={tr(`house.${m}` as 'house.calendar')} primary={mode === m} onPress={() => setMode(m)} />)}
     </View>
   );
-
-  if (mode === 'moving') {
-    return (
-      <ScrollView automaticallyAdjustKeyboardInsets style={{ backgroundColor: t.bg }} contentContainerStyle={[styles.screen, pad]} keyboardShouldPersistTaps="handled">
-        <Title>{tr('house.title')}</Title>
-        {toggle2}
-        <MovingView />
-      </ScrollView>
-    );
-  }
 
   if (mode === 'prep') {
     return (
