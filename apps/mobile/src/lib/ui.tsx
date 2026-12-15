@@ -48,9 +48,19 @@ export function Title({ children }: { children: ReactNode }) {
   return <Text style={{ color: t.ink, fontSize: 36, lineHeight: 42, fontFamily: font.display, letterSpacing: -0.8 }}>{children}</Text>;
 }
 
-export function SectionLabel({ children }: { children: ReactNode }) {
+/** A small heading above a group; `count` adds a round badge with how many there are. */
+export function SectionLabel({ children, count }: { children: ReactNode; count?: number }) {
   const t = useTheme();
-  return <Text style={{ color: t.muted, fontSize: 13, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: font.semi, paddingHorizontal: 4, paddingTop: 8 }}>{children}</Text>;
+  const label = <Text style={{ color: t.muted, fontSize: 13, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: font.semi }}>{children}</Text>;
+  if (count === undefined) return <View style={{ paddingHorizontal: 4, paddingTop: 8 }}>{label}</View>;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingTop: 8 }}>
+      {label}
+      <View style={{ minWidth: 22, paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, alignItems: 'center', backgroundColor: t.dark ? '#262C36' : '#E8EAEE' }}>
+        <Text style={{ color: t.muted, fontSize: 12, fontFamily: font.semi }}>{count}</Text>
+      </View>
+    </View>
+  );
 }
 
 export function Card({ children, gap = 10 }: { children: ReactNode; gap?: number }) {

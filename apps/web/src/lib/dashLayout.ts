@@ -3,16 +3,16 @@ export const COLS = 24;
 export type Item = { id: string; x: number; y: number; w: number; h: number };
 export type Layout = { items: Item[]; hidden: string[] };
 
-export const PANELS = ['today', 'all', 'week', 'map', 'weather', 'cal', 'places', 'activity'] as const;
+export const PANELS = ['today', 'week', 'map', 'weather', 'cal', 'places', 'activity'] as const;
 export type PanelId = (typeof PANELS)[number];
 
 export const MIN: Record<string, { w: number; h: number }> = {
-  today: { w: 4, h: 6 }, all: { w: 4, h: 6 }, week: { w: 6, h: 6 }, map: { w: 4, h: 6 }, weather: { w: 4, h: 5 }, cal: { w: 5, h: 9 }, places: { w: 4, h: 5 }, activity: { w: 3, h: 4 },
+  today: { w: 4, h: 6 }, week: { w: 6, h: 6 }, map: { w: 4, h: 6 }, weather: { w: 4, h: 5 }, cal: { w: 5, h: 9 }, places: { w: 4, h: 5 }, activity: { w: 3, h: 4 },
 };
 
 export const DEFAULT_ITEMS: Item[] = [
-  { id: 'today', x: 0, y: 0, w: 5, h: 15 }, { id: 'all', x: 5, y: 0, w: 6, h: 28 }, { id: 'week', x: 11, y: 0, w: 9, h: 15 }, { id: 'map', x: 20, y: 0, w: 4, h: 15 },
-  { id: 'weather', x: 0, y: 15, w: 5, h: 13 }, { id: 'cal', x: 11, y: 15, w: 5, h: 13 }, { id: 'places', x: 16, y: 15, w: 4, h: 13 }, { id: 'activity', x: 20, y: 15, w: 4, h: 13 },
+  { id: 'today', x: 0, y: 0, w: 6, h: 16 }, { id: 'week', x: 6, y: 0, w: 12, h: 16 }, { id: 'map', x: 18, y: 0, w: 6, h: 16 },
+  { id: 'weather', x: 0, y: 16, w: 6, h: 12 }, { id: 'cal', x: 6, y: 16, w: 6, h: 12 }, { id: 'places', x: 12, y: 16, w: 6, h: 12 }, { id: 'activity', x: 18, y: 16, w: 6, h: 12 },
 ];
 export const defaultLayout = (): Layout => ({ items: DEFAULT_ITEMS.map((i) => ({ ...i })), hidden: [] });
 

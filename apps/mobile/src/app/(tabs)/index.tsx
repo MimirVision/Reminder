@@ -30,6 +30,7 @@ import { useToast } from '@/lib/Toast';
 import { TodoMap } from '@/lib/TodoMap';
 import { TodoRow } from '@/lib/TodoRow';
 import { Tour, tourSeen } from '@/lib/Tour';
+import { StatStrip } from '@/lib/StatStrip';
 import { BAR_SPACE, Btn, Card, Field, Icon, Muted, PlaceChip, SectionLabel, Title, styles } from '@/lib/ui';
 import { distanceM } from '../../core/geo.ts';
 import { placeLabel, recurringLabel } from '../../shared/lib/labels';
@@ -334,13 +335,13 @@ export default function Todo() {
 
   const section = (title: string, items: Memory[]) => items.length === 0 ? null : (
     <View style={{ gap: 6 }} key={title}>
-      <SectionLabel>{title}</SectionLabel>
+      <SectionLabel count={items.length}>{title}</SectionLabel>
       <View style={{ backgroundColor: th.card, borderRadius: 20, paddingHorizontal: 16, overflow: 'hidden' }}>{items.map((m) => row(m, { place: true, group: items }))}</View>
     </View>
   );
 
   const groupCard = (g: Group) => {
-    const shown = reordering ? g.items : g.items.slice(0, 3);
+    const shown = g.items;
     return (
       <Card key={g.placeId} gap={2}>
         <Pressable onPress={() => openList(g.placeId, g.label)} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 4 }}>
@@ -350,7 +351,7 @@ export default function Todo() {
         {shown.map((m) => row(m, { meta: g.items.length === 1, group: g.items }))}
         {!reordering && <Pressable onPress={() => openList(g.placeId, g.label)} style={{ paddingTop: 6 }}>
           <Text style={{ color: th.accentText, fontSize: 14, fontFamily: font.semi }}>
-            {g.items.length > shown.length ? `${t('todo.moreAt', { n: g.items.length - shown.length })}` : t('todo.openList')}
+            {t('todo.openList')}
           </Text>
         </Pressable>}
       </Card>
@@ -593,6 +594,7 @@ export default function Todo() {
             <Btn small label={t('housecard.open')} onPress={() => { writeJson('hm.houseMode', 'prep'); router.navigate('/house'); }} />
           </View>
         )}
+        {memories.length > 0 && <StatStrip memories={memories} />}
         {warranties.length > 0 && (
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderRadius: 16, padding: 12, paddingLeft: 16, backgroundColor: th.card }}>
             <Text style={{ flex: 1, color: th.ink, fontSize: 14, fontFamily: font.semi }}>{t('warr.card', { names: warranties.map((w) => t('warr.cardDays', { name: w.name, n: w.days })).join(', ') })}</Text>
@@ -616,7 +618,7 @@ export default function Todo() {
         {upcoming.map((g) => section(dayHeading(g.date), g.items))}
         {near.length > 0 && <SectionLabel>{t('map.nearYou')}</SectionLabel>}
         {near.map(groupCard)}
-        {atPlace.length > 0 && <SectionLabel>{t('todo.sec.place')}</SectionLabel>}
+        {atPlace.length > 0 && <SectionLabel count={atPlace.reduce((n, g) => n + g.items.length, 0)}>{t('todo.sec.place')}</SectionLabel>}
         {atPlace.map(groupCard)}
         {section(t('todo.sec.anytime'), anytime)}
         {memories.length > 0 && visible.length === 0 && activeCount(filter) > 0 && <Muted>{t('filter.none')}</Muted>}

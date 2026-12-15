@@ -1338,5 +1338,7 @@
   "places.renameHint": "Renaming keeps the address and the to-dos kept here.",
   "places.movePick": "Search for the new address, or choose it on the map.",
   "places.nameNeeded": "Give the place a name.",
-  "cmd.all": "All to-dos"
+  "cmd.all": "All to-dos",
+  "dash.hideList": "Hide to-do list",
+  "dash.showList": "Show to-do list"
 }

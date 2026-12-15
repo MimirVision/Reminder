@@ -1338,5 +1338,7 @@
   "places.renameHint": "Nytt navn beholder adressen og oppgavene som ligger her.",
   "places.movePick": "Søk etter den nye adressen, eller velg den på kartet.",
   "places.nameNeeded": "Gi stedet et navn.",
-  "cmd.all": "Alle oppgaver"
+  "cmd.all": "Alle oppgaver",
+  "dash.hideList": "Skjul oppgavelisten",
+  "dash.showList": "Vis oppgavelisten"
 }
