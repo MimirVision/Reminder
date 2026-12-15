@@ -34,10 +34,26 @@ export function loadPdfjs(): Promise<Pdfjs> {
   return loading;
 }
 
-/** Opens a PDF from its bytes (a copy is handed over, so the original stays usable for saving). `close` frees everything it holds. */
-export async function openPdf(bytes: Uint8Array): Promise<{ doc: PdfDoc; close: () => void }> {
+/** The PDF is locked: it needs a password (`wrong` false), or the one that was tried is not right (`wrong` true). */
+export class PdfLocked extends Error {
+  readonly wrong: boolean;
+  constructor(wrong: boolean) { super(wrong ? 'That password is not right.' : 'This PDF is locked with a password.'); this.name = 'PdfLocked'; this.wrong = wrong; }
+}
+
+/**
+ * Opens a PDF from its bytes (a copy is handed over, so the original stays usable for saving). `close` frees everything it holds.
+ * A locked PDF throws `PdfLocked`; with the password given it opens (pdf.js knows every way a PDF can be locked: the old 40-bit one, 128-bit, AES-128 and AES-256).
+ */
+export async function openPdf(bytes: Uint8Array, password?: string): Promise<{ doc: PdfDoc; close: () => void }> {
   const lib = await loadPdfjs();
-  const task = lib.getDocument({ data: bytes.slice(), BinaryDataFactory: Files, useWorkerFetch: false, isEvalSupported: false, enableXfa: false } as Parameters<Pdfjs['getDocument']>[0]);
-  const doc = await task.promise;
-  return { doc, close: () => { void task.destroy().catch(() => {}); } };
+  const task = lib.getDocument({ data: bytes.slice(), ...(password ? { password } : {}), BinaryDataFactory: Files, useWorkerFetch: false, isEvalSupported: false, enableXfa: false } as Parameters<Pdfjs['getDocument']>[0]);
+  try {
+    const doc = await task.promise;
+    return { doc, close: () => { void task.destroy().catch(() => {}); } };
+  } catch (e) {
+    void task.destroy().catch(() => {});
+    const x = e as { name?: string; code?: number; message?: string };
+    if (x?.name === 'PasswordException' || /password/i.test(String(x?.message ?? ''))) throw new PdfLocked(x?.code === 2 || !!password);
+    throw e;
+  }
 }

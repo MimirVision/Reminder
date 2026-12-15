@@ -3,27 +3,31 @@ import type { State } from '../core/controller.ts';
 import { visibleThreads } from '../core/controller.ts';
 import { displayName, shortTime } from '../core/format.ts';
 import { DELETE_WAY, FOLDER_ICON, FOLDER_NAME, placeActions, type Way } from '../core/folders.ts';
-import { toBase64 } from '../core/graph.ts';
-import { BLANK_PICTURE, frameDocument, hasRemoteImages, inlineCids, textToHtml } from '../core/html.ts';
+import { BLANK_PICTURE, cidRefs, frameDocument, hasRemoteImages, inlineCids, isPictureMail, textToHtml, visibleText } from '../core/html.ts';
+import { loadPictures } from '../core/pictures.ts';
+import { fitPage, shrinkPicture } from './pictures.ts';
 import { parseUnsubscribe, type Unsub } from '../core/unsubscribe.ts';
 import { isFreemail, orgDomain, ruleFor } from '../core/classify.ts';
 import { isMine, looksLikeReply, replyTarget, threadKey, threadOf } from '../core/threads.ts';
-import { KIND_ONE, KIND_TAB, KINDS, mailKey, type FolderKind, type Mail, type MailBody } from '../core/types.ts';
+import { KIND_ONE, KIND_TAB, KINDS, mailKey, type AttachmentRef, type FolderKind, type Mail, type MailBody } from '../core/types.ts';
 import { Avatar, Icon, KIND_ICON, Sheet, Switch } from './ui.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { RemindSheet } from './Remind.tsx';
 import { back, folderContext, folderTitle, go, labelOf, openMail, routeOfFolder, useBadge, useC, useDark, useNow, useRoomyPane } from './ctx.tsx';
 import { copyText } from './clipboard.ts';
-import { FileList } from './Attachments.tsx';
+import { AttachmentViewer, FileList, PhotoStrip, PictureViewer } from './Attachments.tsx';
 import { BlockSheet, SweepSheet } from './SenderSheets.tsx';
 import { canMute } from '../core/tidy.ts';
 
-function Frame({ html, remote, dark }: { html: string; remote: boolean; dark: boolean }) {
+function Frame({ html, remote, dark, onPicture }: { html: string; remote: boolean; dark: boolean; onPicture?: (src: string, alt: string) => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const doc = useMemo(() => frameDocument(html, { remoteImages: remote, dark }), [html, remote, dark]);
+  const pictureRef = useRef(onPicture);
+  pictureRef.current = onPicture;
   // The frame is as tall as the mail. Pictures arrive after the page loads, so the height is re-measured whenever anything changes size
-  // or a picture finishes (or fails); a picture that fails is tried once more before being left alone.
-  const fit = () => { const d = ref.current?.contentDocument; if (d && ref.current) { const h = Math.max(80, d.documentElement.scrollHeight, d.body?.scrollHeight ?? 0); if (ref.current.style.height !== `${h}px`) ref.current.style.height = `${h}px`; } };
+  // or a picture finishes (or fails); a picture that fails is tried once more before being left alone. A design wider than the screen is
+  // shrunk to fit (fitPage) instead of being cut off at the right edge.
+  const fit = () => { const d = ref.current?.contentDocument; if (d && ref.current) { const h = fitPage(d); if (ref.current.style.height !== `${h}px`) ref.current.style.height = `${h}px`; } };
   const watch = () => {
     const f = ref.current; const d = f?.contentDocument; const w = f?.contentWindow;
     if (!f || !d || !w) return;
@@ -36,6 +40,14 @@ function Frame({ html, remote, dark }: { html: string; remote: boolean; dark: bo
       if (img?.tagName === 'IMG' && !img.dataset.retried && img.src.startsWith('https:')) { img.dataset.retried = '1'; const src = img.src; setTimeout(() => { img.src = ''; img.src = src; }, 1500); }
       fit();
     }, true);
+    // A picture that is not a link opens full size, to look at, zoom and save. One that is a link keeps doing what the link says.
+    d.addEventListener('click', (e) => {
+      const img = e.target as HTMLElement | null;
+      if (!img || img.tagName !== 'IMG' || img.closest('a')) return;
+      const el = img as HTMLImageElement;
+      if (el.clientWidth < 80 || el.clientHeight < 60 || !el.currentSrc) return;
+      pictureRef.current?.(el.currentSrc, el.alt);
+    });
   };
   useEffect(() => { const t = setTimeout(fit, 150); return () => clearTimeout(t); }, [doc]);
   return <iframe ref={ref} className="frame" title="Message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} scrolling="no" onLoad={watch} />;
@@ -61,10 +73,8 @@ function printOpenMessage(m: Mail | undefined) {
   win.print();
 }
 
-const toDataUri = (bytes: Uint8Array, type: string) => `data:${type};base64,${toBase64(bytes)}`;
-
 /** Pictures inside a message, remembered while Post is open so going back and forth between messages does not fetch them again. */
-const picturesSeen = new Map<string, { cids: Record<string, string>; embedded: string[] }>();
+const picturesSeen = new Map<string, { pics: { cids: Record<string, string>; from: Record<string, string>; failed: number }; embedded: string[] }>();
 
 const newestFirst = (a: Mail, b: Mail) => b.received.localeCompare(a.received);
 const NONE: ReadonlySet<string> = new Set();
@@ -321,11 +331,14 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
   const [body, setBody] = useState<MailBody | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loadImages, setLoadImages] = useState(false);
-  const [cids, setCids] = useState<Record<string, string>>({});
+  const [pics, setPics] = useState<{ cids: Record<string, string>; from: Record<string, string>; failed: number }>({ cids: {}, from: {}, failed: 0 });
   const [embedded, setEmbedded] = useState<Set<string> | null>(null); // the attachments that are pictures inside the text; null until we know
   const [unsub, setUnsub] = useState<Unsub | null>(null);
+  const [look, setLook] = useState<{ att: AttachmentRef; list: AttachmentRef[] } | { src: string; name: string } | null>(null); // a picture of the message opened full size
+  const [again, setAgain] = useState(0); // counts "try again" taps (for the message itself and for its pictures)
   const onBodyRef = useRef(onBody);
   onBodyRef.current = onBody;
+  const cids = pics.cids;
 
   useEffect(() => {
     if (!open) return;
@@ -335,26 +348,21 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
       if (!live) return;
       setBody(b);
       onBodyRef.current?.(b);
-      // Pictures that are part of the text (a logo in a signature) are fetched and put in place; every other attachment is a file in the list.
-      const wanted = b.contentType === 'html' ? new Set([...b.content.matchAll(/cid:([^"'\s)>]+)/gi)].map((x) => x[1].toLowerCase())) : new Set<string>();
-      const pictures = b.attachments.filter((x) => x.inline && x.contentType.startsWith('image/'));
+      // Pictures that are part of the text (a logo in a signature, a photo pasted into the mail, a newsletter that is one big picture) are
+      // fetched and put in place; every other attachment is a file in the list.
+      const refs = b.contentType === 'html' ? cidRefs(b.content) : new Set<string>();
       const seen = picturesSeen.get(m.key);
-      if (seen) { setCids(seen.cids); setEmbedded(new Set(seen.embedded)); return; }
-      if (!wanted.size || !pictures.length) { setEmbedded(new Set()); return; }
-      const map: Record<string, string> = {};
-      const used: string[] = [];
-      for (const a of pictures.slice(0, 12).filter((x) => x.size < 2_000_000)) {
-        try {
-          const f = await c.attachment(m, a.id);
-          if (f.cid && wanted.has(f.cid)) { map[f.cid] = toDataUri(f.bytes, f.contentType); used.push(a.id); }
-        } catch { /* a missing picture must not break the message */ }
-      }
-      if (picturesSeen.size > 30) picturesSeen.delete(picturesSeen.keys().next().value!);
-      picturesSeen.set(m.key, { cids: map, embedded: used });
-      if (live) { setCids(map); setEmbedded(new Set(used)); }
+      if (seen) { setPics(seen.pics); setEmbedded(new Set(seen.embedded)); return; }
+      if (!refs.size) { setEmbedded(new Set()); return; }
+      const got = await loadPictures({ attachments: b.attachments, refs, isCancelled: () => !live, shrink: shrinkPicture, fetchOne: (id) => c.attachment(m, id) });
+      if (!live) return;
+      const used = Object.values(got.from);
+      // A result with failures is not kept, so opening the message again (or "Try again") asks once more.
+      if (!got.failed) { if (picturesSeen.size > 30) picturesSeen.delete(picturesSeen.keys().next().value!); picturesSeen.set(m.key, { pics: got, embedded: used }); }
+      setPics(got); setEmbedded(new Set(used));
     }).catch((e) => { if (live) setErr(e instanceof Error ? e.message : 'Could not open this message'); });
     return () => { live = false; };
-  }, [m.key, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m.key, open, again]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only mail that says it has an unsubscribe link (or has not been read in detail yet) is worth asking Outlook for the headers.
   useEffect(() => {
@@ -363,6 +371,13 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
     c.headersOf(m).then((h) => { if (live) setUnsub(parseUnsubscribe(h)); }).catch(() => {});
     return () => { live = false; };
   }, [m.key, m.kind, anchor, onPhone]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A tap on a picture in the text opens the real attachment when it came from one (so it can be saved and shared), else the picture as shown.
+  const openPicture = (src: string, alt: string) => {
+    const key = Object.keys(cids).find((k) => cids[k] === src);
+    const att = key ? body?.attachments.find((x) => x.id === pics.from[key]) : undefined;
+    setLook(att ? { att, list: [att] } : { src, name: alt || 'Picture' });
+  };
 
   const [det, setDet] = useState(false);
   const who = mine ? 'You' : displayName(m.fromName, m.fromAddress);
@@ -382,11 +397,17 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
 
   const html = body ? (body.contentType === 'html' ? inlineCids(body.content, cids, BLANK_PICTURE) : textToHtml(body.content)) : '';
   // Pictures that belong to the text are not files; until it is known which are which, they are kept out of the list rather than flashing in it.
-  const files = (body?.attachments ?? []).filter((a) => !(a.inline && a.contentType.startsWith('image/') && (!embedded || embedded.has(a.id))));
+  const files = (body?.attachments ?? []).filter((a) => !(embedded ? embedded.has(a.id) : a.inline && a.contentType.startsWith('image/')));
+  // A message that is only pictures (a newsletter made of one image, a photo sent without a word) is looked at differently: the pictures are the message.
+  const onlyPictures = !!body && body.contentType === 'html' && isPictureMail(body.content);
+  // With little to read, pictures attached to the message are shown right in it, so a mail that says "here are the photos" shows them.
+  const shortText = !!body && (body.contentType === 'html' ? visibleText(body.content).length : body.content.trim().length) <= 500;
   const remote = !!body && body.contentType === 'html' && hasRemoteImages(body.content);
   const sender = m.fromAddress.toLowerCase();
   const trusted = !!sender && s.settings.trustedImageSenders.includes(sender);
   const showImages = loadImages || trusted || !s.settings.blockImages;
+  // Nothing to show yet: the whole message is pictures that are not loaded. The question above is the message; an empty white box under it would only look broken.
+  const waiting = onlyPictures && remote && !showImages && !/\b(?:src|background)\s*=\s*["']?(?:data:|cid:)/i.test(html);
   const to = body ? body.to.map((r) => displayName(r.name, r.address).split(' ')[0]).join(', ') : '';
   const named = m.fromName.trim() && m.fromName.trim().toLowerCase() !== m.fromAddress.toLowerCase();
 
@@ -415,10 +436,15 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
           {unsub && <button onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button>}
           <button onClick={onWhy}>Why?</button></div>
       )}
-      {body && <FileList m={m} files={files} failed={!!body.attachmentsFailed} onRetry={() => { void c.openBody(m).then(setBody).catch(() => {}); }} />}
-      {remote && !showImages && <div className="banner"><Icon n="eye" size={18} /><span className="bt">Images are blocked</span><span className="ba"><button onClick={() => setLoadImages(true)}>Load once</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>}
+      {body && <FileList m={m} files={files} failed={!!body.attachmentsFailed} onOpen={(a) => setLook({ att: a, list: files })} onRetry={() => { void c.openBody(m).then(setBody).catch(() => {}); }} />}
+      {remote && !showImages && (onlyPictures
+        ? <div className="banner pics"><Icon n="eye" size={20} /><span className="bt"><b>This message is made of pictures</b><small>They are not loaded until you ask, so the sender cannot tell you opened it.</small></span><span className="ba"><button className="go" onClick={() => setLoadImages(true)}>Show pictures</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>
+        : <div className="banner"><Icon n="eye" size={18} /><span className="bt">Images are blocked</span><span className="ba"><button onClick={() => setLoadImages(true)}>Load once</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>)}
+      {pics.failed > 0 && <div className="banner"><Icon n="eye" size={18} /><span className="bt">{pics.failed === 1 ? 'A picture' : `${pics.failed} pictures`} could not be loaded</span><span className="ba"><button onClick={() => { picturesSeen.delete(m.key); setPics({ cids: {}, from: {}, failed: 0 }); setEmbedded(null); setAgain((n) => n + 1); }}>Try again</button></span></div>}
       {remote && trusted && !mine && <div className="banner"><Icon n="eye" size={18} />Images always load from this sender<button onClick={() => c.setSettings({ trustedImageSenders: s.settings.trustedImageSenders.filter((a) => a !== sender) })}>Stop</button></div>}
-      {err ? <p className="note" style={{ margin: 16 }}>{err}</p> : body ? <Frame html={html} remote={showImages} dark={dark} /> : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
+      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} dark={dark} onPicture={openPicture} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
+      {body && shortText && <PhotoStrip m={m} files={files} onOpen={(a) => setLook({ att: a, list: files })} />}
+      {look && ('att' in look ? <AttachmentViewer m={m} a={look.att} list={look.list} onClose={() => setLook(null)} /> : <PictureViewer src={look.src} name={look.name} onClose={() => setLook(null)} />)}
       {many && (
         <div className="macts" role="group" aria-label={`Answer or forward ${mine ? 'your message' : `the message from ${who}`}`}>
           {!mine && <button type="button" aria-label={`Reply to ${who}`} onClick={() => onReply('reply')}><Icon n="reply" size={18} />Reply</button>}

@@ -87,21 +87,80 @@ export function shareType(contentType: string, name: string): string {
 /** A transparent 1×1 picture. Stands in for a `cid:` picture that is not known (yet), so the frame never tries to load an address it cannot open. */
 export const BLANK_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
+/** A picture's id as the mail writes it (`cid:Logo%40x.com`) and as Outlook lists it (`<logo@x.com>`) both become the same plain lowercase word. */
+export function cidKey(id: string): string {
+  let k = String(id ?? '').trim().replace(/^<|>$/g, '');
+  if (k.includes('%')) { try { k = decodeURIComponent(k); } catch { /* not encoded after all: kept as written */ } }
+  return k.toLowerCase();
+}
+
+const CID_REF = /cid:([^"'\s)>]+)/gi;
+
+/** Every picture the text points at with `cid:`, as plain ids. */
+export function cidRefs(html: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of html.matchAll(CID_REF)) out.add(cidKey(m[1]));
+  return out;
+}
+
 /**
  * Replaces `cid:` picture references with the inline attachment data (already fetched), so pictures embedded in the mail show. A reference
  * that is not known is left alone, or, when `missing` is given, swapped for that wherever a picture is expected (never in the visible text).
  */
 export function inlineCids(html: string, cids: Record<string, string>, missing?: string): string {
-  const known = html.replace(/cid:([^"'\s)>]+)/gi, (all, id: string) => cids[id.toLowerCase()] ?? all);
+  const known = html.replace(CID_REF, (all, id: string) => cids[cidKey(id)] ?? all);
   return missing === undefined ? known : known.replace(/((?:src|background|poster)\s*=\s*["']?|url\(\s*["']?)cid:[^"'\s)>]+/gi, (_all, before: string) => `${before}${missing}`);
 }
 
 export interface FrameOptions { remoteImages: boolean; dark: boolean }
 
-/** The full document for the iframe's srcdoc. Links open in a new tab; nothing can run. */
+/**
+ * The full document for the iframe's srcdoc. Links open in a new tab; nothing can run. The message sits in two boxes (`#pw`, `#pwi`) so the
+ * page around it can shrink a design that is wider than the screen to fit, instead of cutting it off.
+ */
 export function frameDocument(bodyHtml: string, o: FrameOptions): string {
   const img = o.remoteImages ? "img-src data: https: http:;" : 'img-src data:;';
   const csp = `default-src 'none'; ${img} style-src 'unsafe-inline'; font-src data:;`;
-  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}img{max-width:100%;height:auto}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body>${stripDangerous(fixPictureUrls(bodyHtml))}</body></html>`;
+  // A picture never grows past the page. Its height is left to the sender here, because a spacer picture stretched to a size must stay that
+  // size; the page corrects pictures that were squeezed (see `unsqueeze` in Reader).
+  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden}'}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(bodyHtml))}</div></div></body></html>`;
+}
+
+// ---- messages that are only pictures --------------------------------------------------------------------------------------------------
+
+const ENTITIES: Record<string, string> = Object.assign(Object.create(null), { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '' });
+
+/** The words a person would read in a message: tags, styles, scripts and the hidden "preview" text gone, spaces squeezed. Bounded work for any input. */
+export function visibleText(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<(style|script|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    // text that is hidden on purpose (the grey preview line many newsletters start with) is not something anyone reads
+    .replace(/<([a-z][a-z0-9]*)\b[^>]{0,600}?(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px)?\s*[;"'])[^>]{0,600}>[\s\S]{0,2000}?<\/\1\s*>/gi, ' ')
+    .replace(/<[^>]{0,2000}>/g, ' ')
+    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (_a, e: string) => {
+      if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n === 160 || n === 8203 || n === 847 ? ' ' : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' '; }
+      return ENTITIES[e.toLowerCase()] ?? ' ';
+    })
+    .replace(/[\s\u00a0\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ')
+    .trim();
+}
+
+/** How many real pictures a message has: tracking pixels (1 or 2 pixels wide or high) and empty pictures do not count, a table background does. */
+export function countPictures(html: string): number {
+  let n = 0;
+  for (const tag of html.match(IMG_TAG) ?? []) {
+    if (!/\bsrc\s*=\s*["']?\s*[^"'\s>]/i.test(tag)) continue;
+    const small = [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
+    if (!small) n++;
+  }
+  return n + (html.match(/\bbackground\s*=\s*["']?[^"'\s>]{4}/gi)?.length ?? 0) + (html.match(/background(?:-image)?\s*:[^;"'>]{0,80}url\(/gi)?.length ?? 0);
+}
+
+/** True for a message that is, in practice, one or more pictures: nothing to read apart from a line or two ("View in browser", an address). */
+export function isPictureMail(html: string): boolean {
+  // Only the start is looked at: a message with that much in it is not "only a picture", and a hostile one costs no more than a normal one.
+  const head = html.length > 300_000 ? html.slice(0, 300_000) : html;
+  return countPictures(head) > 0 && visibleText(head).length <= 140;
 }

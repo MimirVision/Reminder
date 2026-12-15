@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLANK_PICTURE, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, safeBlobType, shareType, stripDangerous, textToHtml } from './html.ts';
+import { BLANK_PICTURE, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
 
 test('scripts, iframes, forms, handlers and javascript: links are removed', () => {
   const out = stripDangerous('<p onclick="x()">a</p><script>alert(1)</script><iframe src="https://e"></iframe><form action="/"><input></form><a href="javascript:alert(1)">l</a><meta http-equiv="refresh" content="0;url=https://e">');
@@ -91,10 +91,10 @@ test('links in plain-text mail end where the address ends: not at a wrapping <> 
 });
 
 test('hostile messages made of thousands of unfinished tags are handled in no time', () => {
-  const nasty = ['<form '.repeat(40_000), '<img src='.repeat(40_000), '<img src="'.repeat(40_000), '<meta http-equiv='.repeat(40_000), '<script>'.repeat(40_000), 'url('.repeat(60_000)];
+  const nasty = ['<div style="display:none">'.repeat(30_000), '<style>'.repeat(40_000), '<!--'.repeat(40_000), '&#'.repeat(60_000), '<form '.repeat(40_000), '<img src='.repeat(40_000), '<img src="'.repeat(40_000), '<meta http-equiv='.repeat(40_000), '<script>'.repeat(40_000), 'url('.repeat(60_000)];
   for (const h of nasty) {
     const t0 = Date.now();
-    stripDangerous(h); hasRemoteImages(h); frameDocument(h, { remoteImages: false, dark: false });
+    stripDangerous(h); hasRemoteImages(h); frameDocument(h, { remoteImages: false, dark: false }); isPictureMail(h); visibleText(h);
     assert.ok(Date.now() - t0 < 1500, `took ${Date.now() - t0} ms for ${h.slice(0, 12)}`);
   }
 });
@@ -106,4 +106,55 @@ test('the tag-by-tag reading keeps what it did: remote pictures found and fixed,
   assert.equal(stripDangerous('<meta http-equiv="refresh" content="0;url=https://e"><meta charset="utf-8"><p>x</p>'), '<meta charset="utf-8"><p>x</p>');
   assert.equal(stripDangerous('a<script>alert(1)'), 'a');
   assert.equal(stripDangerous('a<script>1</script>b<script>2</script>c'), 'abc');
+});
+
+test('the page for a message has the two boxes the frame needs to shrink a wide design, and no stretched spacer rule', () => {
+  const d = frameDocument('<p>hi</p>', { remoteImages: false, dark: false });
+  assert.match(d, /<body><div id="pw"><div id="pwi"><p>hi<\/p><\/div><\/div><\/body>/);
+  assert.doesNotMatch(d, /img\{[^}]*height:auto/);
+});
+
+test('while pictures are blocked they are not drawn as broken pictures; once allowed they are', () => {
+  assert.match(frameDocument('<img src="https://a/x.png">', { remoteImages: false, dark: false }), /img:not\(\[src\^="data:"\]\)\{visibility:hidden\}/);
+  assert.doesNotMatch(frameDocument('<img src="https://a/x.png">', { remoteImages: true, dark: false }), /visibility:hidden/);
+});
+
+test('visibleText: what a person would read', () => {
+  assert.equal(visibleText('<style>p{color:red}</style><p>Hello&nbsp;<b>world</b> &amp; co</p><!-- hidden -->'), 'Hello world & co');
+  assert.equal(visibleText('<div style="display:none">Preview line that nobody sees</div><p>Seen</p>'), 'Seen');
+  assert.equal(visibleText('<span style="font-size:0px;">pre</span><p>Seen</p>'), 'Seen');
+  assert.equal(visibleText('<p>a&#160;&#8203;&#x41;&zwnj;b</p>'), 'a A b'.replace('A b', 'Ab'));
+  assert.equal(visibleText('&valueOf; &toString;'), '');
+  assert.equal(visibleText('<head><title>t</title></head><body>x</body>'), 'x');
+});
+
+test('countPictures: real pictures count, tracking pixels and empty pictures do not, table backgrounds do', () => {
+  assert.equal(countPictures('<img src="https://a/x.jpg" width="600">'), 1);
+  assert.equal(countPictures('<img src="https://a/p.gif" width="1" height="1">'), 0);
+  assert.equal(countPictures('<img src="https://a/p.gif" style="width:1px;height:1px">'), 0);
+  assert.equal(countPictures('<img src="https://a/p.gif" width=2>'), 0);
+  assert.equal(countPictures('<img width="100%" src="data:image/png;base64,AAAA">'), 1);
+  assert.equal(countPictures('<img alt="x">'), 0);
+  assert.equal(countPictures('<td background="https://a/bg.jpg">x</td>'), 1);
+  assert.equal(countPictures('<div style="background:#fff url(https://a/b.png)">x</div>'), 1);
+  assert.equal(countPictures('<img src="a.png" width="640"><img src="b.png" width="640">'), 2);
+});
+
+test('isPictureMail: a message that is a picture with a line or two of words', () => {
+  assert.equal(isPictureMail('<a href="https://x"><img src="cid:a" width="640"></a>'), true);
+  assert.equal(isPictureMail('<p>View in browser</p><table><tr><td><img src="https://a/1.jpg"></td></tr><tr><td><img src="https://a/2.jpg"></td></tr></table><p>Unsubscribe</p>'), true);
+  assert.equal(isPictureMail('<div style="display:none">Big sale this weekend only for you and your friends, open now to see it all</div><img src="https://a/1.jpg" width="600">'), true);
+  assert.equal(isPictureMail('<img src="https://a/1.jpg"><p>' + 'Dear customer, we are writing to tell you about our new prices. '.repeat(4) + '</p>'), false);
+  assert.equal(isPictureMail('<p>Just words</p>'), false);
+  assert.equal(isPictureMail('<p>Short</p><img src="https://t/p.gif" width="1" height="1">'), false);
+  assert.equal(isPictureMail(''), false);
+});
+
+test('picture ids: written one way in the text and listed another way by Outlook, they still meet', () => {
+  assert.equal(cidKey('<Logo@X.com>'), 'logo@x.com');
+  assert.equal(cidKey('Logo%40X.com'), 'logo@x.com');
+  assert.equal(cidKey('100%'), '100%'); // not valid encoding: kept as written
+  assert.deepEqual([...cidRefs('<img src="cid:A%40b"><td background="cid:c1"><p style="x:url(cid:C2)">')].sort(), ['a@b', 'c1', 'c2']);
+  assert.equal(inlineCids('<img src="cid:Logo%40X.com">', { 'logo@x.com': 'data:image/png;base64,AA' }), '<img src="data:image/png;base64,AA">');
+  assert.equal(inlineCids('<img src="cid:Logo%40X.com">', {}, BLANK_PICTURE), `<img src="${BLANK_PICTURE}">`);
 });
