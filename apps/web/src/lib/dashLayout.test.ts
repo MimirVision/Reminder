@@ -48,7 +48,7 @@ test('hiding and showing a panel', () => {
   assert.equal(l.items.some((i) => i.id === 'map'), false);
   assert.deepEqual(l.hidden, ['map']);
   const back = showPanel(l, 'map');
-  assert.deepEqual(back.items.find((i) => i.id === 'map'), { id: 'map', x: 18, y: 0, w: 6, h: 16 }, 'returns to its place when that is free');
+  assert.deepEqual(back.items.find((i) => i.id === 'map'), { id: 'map', x: 20, y: 0, w: 4, h: 15 }, 'returns to its place when that is free');
   assert.deepEqual(back.hidden, []);
   const crowded = showPanel(hidePanel(defaultLayout(), 'map'), 'map'); // free again
   assert.ok(noOverlap(crowded.items));

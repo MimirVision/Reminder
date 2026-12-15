@@ -3,9 +3,9 @@ import { listRecentDone } from '../lib/api';
 import { agoParts, dayProgress, isoWeek, overviewStats, partOfDay, skyOf } from '../lib/command';
 import type { LatLon } from '../lib/geo';
 import type { MapPin } from '../lib/pins';
-import { compareTodos, isLate } from '../lib/todoGroups';
+import { compareTodos, groupUpcoming, isLate } from '../lib/todoGroups';
 import type { Household, Memory, Member, Place } from '../lib/types';
-import { addDays, todayISO } from '../lib/when';
+import { addDays, formatDay, todayISO } from '../lib/when';
 import { loadForecast, type DayForecast, type WeatherAlert, type WeatherDone, type WeatherPlace } from '../lib/weather';
 import { useI18n } from '../i18n';
 import { Avatar } from './Avatar';
@@ -53,6 +53,16 @@ function Panel({ id, title, aside, children, onDrop }: { id: string; title: stri
       <header className="cmd-ph"><h2>{title}</h2>{aside}</header>
       <div className="cmd-pb">{children}</div>
     </section>
+  );
+}
+
+/** A titled group of rows with a header that stays in view while the list scrolls. */
+function Section({ label, count, tone, action, children }: { label: string; count: number; tone?: 'warm'; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="cmd-sec">
+      <div className={`cmd-sech${tone ? ` ${tone}` : ''}`}><span>{label}</span><span className="cmd-count">{count}</span>{action}</div>
+      <div className="card list">{children}</div>
+    </div>
   );
 }
 
@@ -116,6 +126,10 @@ export function CommandCenter(p: Props) {
   const todays = useMemo(() => vis.filter((m) => m.due_on === today).sort(compareTodos), [vis, today]);
   const tomorrow = useMemo(() => vis.filter((m) => m.due_on === addDays(today, 1)).sort((a, b) => (a.due_time ?? '99').localeCompare(b.due_time ?? '99') || compareTodos(a, b)), [vis, today]);
 
+  const later = useMemo(() => groupUpcoming(vis.filter((m) => m.due_on && m.due_on > addDays(today, 1)), today), [vis, today]);
+  const undated = useMemo(() => vis.filter((m) => !m.due_on).sort(compareTodos), [vis]);
+  const allCount = late.length + todays.length + tomorrow.length + later.reduce((n, g) => n + g.items.length, 0) + undated.length;
+
   const me = p.members.find((m) => m.user_id === p.userId)?.display_name;
   const greet = `${t(`cmd.${partOfDay(now.getHours())}` as 'cmd.morning')}${me ? `, ${me}` : ''}`;
   const ago = (iso: string) => { const a = agoParts(iso); return a.unit === 'now' ? t('time.now') : a.unit === 'min' ? t('time.min', { n: a.n }) : a.unit === 'hour' ? t('time.hour', { n: a.n }) : t('cmd.daysAgo', { n: a.n }); };
@@ -123,7 +137,7 @@ export function CommandCenter(p: Props) {
 
   const week = forecast?.filter((d) => d.date >= today).slice(0, 7) ?? [];
   const placeGroups = [...p.byPlace].map(([id, items]) => ({ id, label: p.placeName(id) ?? t('todo.somewhere'), items })).sort((a, b) => b.items.length - a.items.length);
-  const titles: Record<string, string> = { today: t('cmd.today'), week: t('view.week'), map: t('view.map'), weather: t('cmd.weather'), cal: t('view.calendar'), places: t('cmd.places'), activity: t('cmd.activity') };
+  const titles: Record<string, string> = { today: t('cmd.today'), all: t('cmd.all'), week: t('view.week'), map: t('view.map'), weather: t('cmd.weather'), cal: t('view.calendar'), places: t('cmd.places'), activity: t('cmd.activity') };
   const att = p.attention;
   const hasAttention = att.houseDue > 0 || att.warranties.length > 0 || att.prep > 0;
 
@@ -198,6 +212,15 @@ export function CommandCenter(p: Props) {
           <p className="cmd-hint muted">{t('cmd.dropToday')}</p>
         </Panel>,
 
+        all: <Panel id="all" title={t('cmd.all')} aside={<span className="cmd-count">{allCount}</span>}>
+          {allCount === 0 && <p className="muted">{t('todo.nothingToday')}</p>}
+          {late.length > 0 && <Section label={t('cmd.late')} count={late.length} tone="warm" action={<button type="button" className="link" onClick={p.moveLate}>{t('late.moveToday')}</button>}>{late.map((m) => p.row(m, { place: true }))}</Section>}
+          {todays.length > 0 && <Section label={t('when.today')} count={todays.length}>{todays.map((m) => p.row(m, { place: true }))}</Section>}
+          {tomorrow.length > 0 && <Section label={t('when.tomorrow')} count={tomorrow.length}>{tomorrow.map((m) => p.row(m, { place: true }))}</Section>}
+          {later.map((g) => <Section key={g.date} label={formatDay(g.date, locale)} count={g.items.length}>{g.items.map((m) => p.row(m, { place: true }))}</Section>)}
+          {undated.length > 0 && <Section label={t('todo.sec.anytime')} count={undated.length}>{undated.map((m) => p.row(m, { place: true }))}</Section>}
+        </Panel>,
+
         week: <Panel id="week" title={t('view.week')}>
           <WeekBoard memories={vis} onMove={p.onMove} onEdit={p.onEdit} onToggle={p.onToggle} onAdd={(d) => p.onAdd(d)} />
         </Panel>,
@@ -246,12 +269,11 @@ export function CommandCenter(p: Props) {
                 <span className="chip"><Icon name="pin" size={13} />{g.label}</span>
                 <button type="button" className="link" onClick={() => p.onOpenPlace(g.id, g.label)}>{t('todo.openList')}</button>
               </div>
-              {g.items.slice(0, 4).map((m) => p.row(m, { meta: false }))}
-              {g.items.length > 4 && <button type="button" className="link more" onClick={() => p.onOpenPlace(g.id, g.label)}>{t('todo.moreAt', { n: g.items.length - 4 })}</button>}
+              {g.items.map((m) => p.row(m, { meta: false }))}
             </div>
           ))}
           {p.anytime.length > 0 && (
-            <div className="cmd-group"><div className="label">{t('todo.sec.anytime')}</div><div className="card list">{p.anytime.slice(0, 12).map((m) => p.row(m, { place: false }))}</div></div>
+            <div className="cmd-group"><div className="label">{t('todo.sec.anytime')}</div><div className="card list">{p.anytime.map((m) => p.row(m, { place: false }))}</div></div>
           )}
         </Panel>,
 

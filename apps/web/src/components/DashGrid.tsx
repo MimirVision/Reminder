@@ -3,9 +3,10 @@ import { bottom, clampItem, COLS, place, type Item } from '../lib/dashLayout';
 import { useI18n } from '../i18n';
 import { Icon } from './icons';
 
-export const ROW = 34;
 export const GAP = 12;
-const UNIT_Y = ROW + GAP;
+/** A grid row is never shorter than this; taller when the board has room, so it fills the screen. */
+const MIN_UNIT = 34;
+const MAX_UNIT = 84;
 
 type Drag = { id: string; mode: 'move' | 'resize'; sx: number; sy: number; dx: number; dy: number; orig: Item; cur: Item };
 
@@ -17,17 +18,31 @@ export function DashGrid({ items, editing, onItems, onHide, panels, titles }: {
   const el = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [room, setRoom] = useState(0);
 
   useEffect(() => {
     if (!el.current) return;
-    const ro = new ResizeObserver(() => setWidth(el.current?.clientWidth ?? 0));
-    ro.observe(el.current);
-    setWidth(el.current.clientWidth);
-    return () => ro.disconnect();
+    const measure = () => {
+      const e = el.current; if (!e) return;
+      setWidth(e.clientWidth);
+      setRoom(Math.max(0, window.innerHeight - (e.getBoundingClientRect().top + window.scrollY) - 44));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el.current); ro.observe(document.body);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
 
   const pitch = width > 0 ? (width + GAP) / COLS : 1;
   const shown = drag ? place(items, drag.cur) : items;
+  const used = Math.max(bottom(items), 10);
+  /** Fit the board to the screen: every row grows until the lowest panel reaches the bottom edge, so long lists scroll inside their panel and the page itself does not. */
+  const fit = Math.min(MAX_UNIT, Math.max(MIN_UNIT, room > 0 ? Math.floor((room + GAP) / used) : MIN_UNIT));
+  /** While arranging, the row height stays as it was, so panels do not shrink under the pointer as the board grows. */
+  const frozen = useRef<number | null>(null);
+  if (!editing) frozen.current = null; else if (frozen.current === null) frozen.current = fit;
+  const UNIT_Y = frozen.current ?? fit;
   const rect = (i: Item) => ({ left: i.x * pitch, top: i.y * UNIT_Y, width: i.w * pitch - GAP, height: i.h * UNIT_Y - GAP });
 
   const start = (e: PointerEvent, it: Item, mode: 'move' | 'resize') => {
@@ -52,7 +67,7 @@ export function DashGrid({ items, editing, onItems, onHide, panels, titles }: {
     onItems(place(items, e.shiftKey ? { ...it, w: it.w + d[0], h: it.h + d[1] } : { ...it, x: it.x + d[0], y: it.y + d[1] }));
   };
 
-  const rows = Math.max(bottom(shown), 10);
+  const rows = Math.max(bottom(shown), used);
   return (
     <div ref={el} className={`dash${editing ? ' editing' : ''}${drag ? ' dragging' : ''}`} style={{ height: rows * UNIT_Y - GAP + (editing ? UNIT_Y * 3 : 0) }}>
       {drag && <div className="dash-ghost" style={rect(drag.cur)} aria-hidden="true" />}

@@ -1337,5 +1337,6 @@
   "places.confirmDeleteN": "Slette «{name}»? Oppgavene som ligger her ({n}) ville stå uten sted. Å gi det nytt navn beholder dem.",
   "places.renameHint": "Nytt navn beholder adressen og oppgavene som ligger her.",
   "places.movePick": "Søk etter den nye adressen, eller velg den på kartet.",
-  "places.nameNeeded": "Gi stedet et navn."
+  "places.nameNeeded": "Gi stedet et navn.",
+  "cmd.all": "Alle oppgaver"
 }

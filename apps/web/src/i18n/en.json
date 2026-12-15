@@ -1337,5 +1337,6 @@
   "places.confirmDeleteN": "Delete \"{name}\"? The to-dos kept here ({n}) would be left without a place. Renaming it instead keeps them.",
   "places.renameHint": "Renaming keeps the address and the to-dos kept here.",
   "places.movePick": "Search for the new address, or choose it on the map.",
-  "places.nameNeeded": "Give the place a name."
+  "places.nameNeeded": "Give the place a name.",
+  "cmd.all": "All to-dos"
 }

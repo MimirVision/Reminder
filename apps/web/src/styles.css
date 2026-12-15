@@ -542,6 +542,8 @@ input.switch:checked::after { transform: translateX(20px); }
 .wsub { font-size: 12px; }
 .wcol.strip .whead { flex-direction: row; gap: 6px; align-items: baseline; }
 .wcol header .row { flex-shrink: 0; }
+.wcol:not(.strip) header { flex-wrap: wrap; row-gap: 2px; }
+.whead strong, .whead .wsub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 /* House > Report */
 .cond-summary { display: grid; gap: 10px; }
@@ -710,6 +712,19 @@ kbd { font: 600 11px var(--font-body); background: color-mix(in srgb, var(--ink)
 .cmd-group { display: flex; flex-direction: column; gap: 6px; } .cmd-group .label { margin: 0 4px; }
 .cmd-group .label.warm { color: var(--danger); display: flex; justify-content: space-between; align-items: center; }
 .cmd-hint { font-size: 12.5px; margin: 0 4px; }
+.cmd-sec { display: flex; flex-direction: column; gap: 6px; }
+.cmd-sech { position: sticky; top: -6px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 4px 4px; margin: 0 -4px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--card) 90%, var(--bg)); backdrop-filter: blur(6px); border-radius: 10px; }
+.cmd-sech.warm { color: var(--danger); } .cmd-sech .link { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.cmd-count { min-width: 22px; padding: 1px 7px; border-radius: 99px; text-align: center; font: 700 11.5px/1.5 var(--font-body); background: color-mix(in srgb, var(--muted) 16%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
+.cmd-pb { mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 14px), transparent 100%); }
+.cmd-map .cmd-pb { mask-image: none; }
+/* Dense rows on the board: title and chips share a line, so far more to-dos fit before a list has to scroll. */
+.cmd-all .todo, .cmd-today .todo, .cmd-places .todo { padding: 9px 2px; gap: 11px; align-items: center; }
+.cmd-all .todo .text, .cmd-today .todo .text, .cmd-places .todo .text { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+.cmd-all .todo .body, .cmd-today .todo .body, .cmd-places .todo .body { width: auto; flex: 0 1 auto; font-size: 15.5px; line-height: 22px; }
+.cmd-all .todo .meta, .cmd-today .todo .meta, .cmd-places .todo .meta { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.cmd-all .todo .todo-notes, .cmd-all .todo .steps-inline, .cmd-all .todo .photos, .cmd-today .todo .todo-notes, .cmd-today .todo .steps-inline { flex-basis: 100%; }
+.cmd-all .todo .check, .cmd-today .todo .check, .cmd-places .todo .check { margin: 0; }
 .cmd-ring { flex-shrink: 0; color: var(--ink); }
 .cmd-map .cmd-pb { padding: 0; overflow: hidden; position: relative; }
 .cmd-mapbox { position: absolute; inset: 0; }
@@ -786,7 +801,7 @@ body.wall .toast-dock { left: 0; }
 .dash-size::after { content: ''; position: absolute; right: 9px; bottom: 9px; width: 12px; height: 12px; border-right: 3px solid var(--accent); border-bottom: 3px solid var(--accent); border-radius: 0 0 4px 0; }
 .dash-toolbar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: 18px; background: color-mix(in srgb, var(--accent) 9%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .dash-toolbar .hint { flex: 1; min-width: 260px; font-size: 13.5px; }
-.dash-toolbar .group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+.dash-toolbar .group { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
 .dash-toolbar .group:has(.chipbtn) { flex-wrap: wrap; white-space: normal; }
 .dash-toolbar .group > .muted { font-size: 13px; }
 .quiet-tag { margin-left: 8px; font-size: 11px; }
