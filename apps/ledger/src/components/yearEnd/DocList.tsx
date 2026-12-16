@@ -3,7 +3,7 @@
 // the client's profile, from last year's list, from another client's, or from a list you paste in, such as the answer
 // from Tripletex's assistant. Ledger only reads what you paste: nothing is sent anywhere.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import { BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Pencil, Plus, Scale, Sparkles, Trash2, Users } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { diffDays, isISODate, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
@@ -21,6 +21,7 @@ import { Dialog, Menu, MenuItem, MenuSeparator } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
 import { useUI } from '../ui-state';
 import { Bar } from './bits';
+import { TbStrip, TrialBalanceDialog } from './TrialBalance';
 import type { Season } from './useSeason';
 
 export const WHO_LABEL: Record<DocFrom, string> = { client: 'Client', me: 'You' };
@@ -202,6 +203,8 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
   const { standard, lastYear } = useListSources(season, client);
   const [show, setShow] = useState<'all' | 'open'>('all');
   const [editing, setEditing] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const tbDialog = <TrialBalanceDialog season={season} client={client} items={items} open={checking} onOpenChange={setChecking} />;
   const sum = docsSummary(items, today);
   const due = docsDue(items, season.current(client).docsDueBy, today, season.year, season.settings.docsDays);
 
@@ -227,8 +230,10 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
           <Button size="sm" variant="primary" onClick={() => onImport('paste')}><Sparkles /> From Tripletex’s assistant…</Button>
           {lastYear.length > 0 && <Button size="sm" onClick={() => addFrom(lastYear, 'last year’s list')}><History /> Last year’s list ({lastYear.length})</Button>}
           <Button size="sm" onClick={() => addFrom(standard, 'the standard list')}><ListPlus /> Standard list ({standard.length})</Button>
+          <Button size="sm" variant="ghost" onClick={() => setChecking(true)}><Scale /> From the saldobalanse…</Button>
           <Button size="sm" variant="ghost" onClick={() => onImport('client')}><Users /> Copy from a client…</Button>
         </div>
+        {tbDialog}
       </div>
     );
   }
@@ -252,6 +257,8 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
           <MenuSeparator />
           <MenuItem onSelect={() => onImport('paste')}><Sparkles /> From Tripletex’s assistant or a pasted list…</MenuItem>
           <MenuItem onSelect={() => onImport('client')}><Users /> Copy from another client…</MenuItem>
+          <MenuSeparator />
+          <MenuItem onSelect={() => setChecking(true)}><Scale /> Check against the saldobalanse…</MenuItem>
         </Menu>
         {onAsk && sum.client.total > sum.client.done && (
           <Button size="sm" variant={sum.client.notAsked ? 'primary' : 'secondary'} onClick={onAsk}><Mail /> {sum.client.notAsked ? 'Ask by email' : 'Remind by email'}</Button>
@@ -259,6 +266,8 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
       </div>
 
       <DocDeadline season={season} client={client} due={due} items={items} />
+      <TbStrip season={season} client={client} items={items} onOpen={() => setChecking(true)} />
+      {tbDialog}
 
       {groups.length ? groups.map((g) => {
         const live = g.items.filter((d) => !d.na);

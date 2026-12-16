@@ -134,7 +134,7 @@ export function standardDocs(p: YearEndProfile, year: number): DocTemplate[] {
   const add = (key: string, group: string, from: DocFrom, account: string | null, text: string) => out.push({ key, group, from, account, text });
 
   add('balance', OTHER_GROUP, 'me', null, `Saldobalanse ${at} fra regnskapssystemet`);
-  add('bank', 'Bank og kontanter', 'client', '1920', `Kontoutskrift eller saldobekreftelse for alle bankkontoer ${at}`);
+  add('bank', 'Bank og kontanter', 'client', '1920–1949', `Kontoutskrift eller saldobekreftelse for alle bankkontoer ${at}`);
   if (p.employees) add('bank-tax', 'Bank og kontanter', 'client', '1950', `Kontoutskrift for skattetrekkskontoen ${at}`);
 
   add('ar', 'Kundefordringer', 'me', '1500', `Kundereskontro (åpne poster) ${at}, avstemt mot hovedboken`);

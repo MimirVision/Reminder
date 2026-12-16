@@ -233,3 +233,56 @@ test('a document deadline: two weeks or a date of your own, a follow-up task tha
   await expect(docs.getByRole('group', { name: 'Deadline for the documents' })).toHaveCount(0);
 });
 
+
+test('the saldobalanse: each account with a balance is matched to the list, and what nothing documents is added or marked as needing nothing', async ({ page }) => {
+  await page.goto('/year-end');
+  await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
+  await page.getByRole('tab', { name: /^Documents/ }).click();
+  const docs = page.getByRole('region', { name: 'Documents' });
+  await docs.getByRole('button', { name: /^Fjellbris Kafé AS:/ }).click();
+  await docs.getByRole('button', { name: 'Check the saldobalanse…' }).click();
+
+  // A table copied from Tripletex: income and costs are left out, and so is an account at zero.
+  const dialog = page.getByRole('dialog', { name: 'Saldobalanse for Fjellbris Kafé AS' });
+  await dialog.getByLabel('The saldobalanse').fill([
+    'Konto\tNavn\tInngående saldo\tUtgående saldo',
+    '1460\tVarelager\t50 000,00\t64 000,00',
+    '1920\tBankinnskudd\t120 000,00\t245 310,00',
+    '1950\tSkattetrekkskonto\t3 000,00\t0,00',
+    '2050\tAnnen egenkapital\t-200 000,00\t-250 000,00',
+    '2220\tLån Sparebanken\t-150 000,00\t-120 000,00',
+    '3000\tSalgsinntekt\t0,00\t-1 250 000,00',
+  ].join('\n'));
+  await expect(dialog.getByText(/^4 balance-sheet accounts with a balance · left out: 1 income and cost, 1 at zero$/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Check 4 accounts' }).click();
+
+  // The bank and the loan are on the standard list already; stock and equity are not.
+  await expect(dialog.getByText(/^2 of 4 accounts with a balance covered$/)).toBeVisible();
+  const without = dialog.getByRole('region', { name: 'Without documentation' });
+  await expect(without.getByRole('listitem')).toHaveCount(2);
+  await without.getByRole('listitem').filter({ hasText: 'Annen egenkapital' }).getByRole('button', { name: 'Needs nothing' }).click();
+  await expect(page.getByText('2050 Annen egenkapital: needs nothing')).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Document for 1460' })).toHaveValue(/^Varetelling per 31\.12\.\d{4} for varelager/);
+  await dialog.getByRole('textbox', { name: 'Document for 1460' }).fill('Varetelling per 31.12 med innkjøpspriser');
+  await dialog.getByRole('button', { name: 'Add 1 to the list' }).click();
+  await expect(dialog.getByText('Every account with a balance is documented or needs nothing.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+
+  // The list shows where the saldobalanse stands, kept after a reload; the new document is asked of the client.
+  const strip = docs.getByRole('group', { name: 'Saldobalanse' });
+  await expect(strip).toContainText('Every account with a balance is documented');
+  await expect(docs.getByRole('checkbox', { name: 'Mark as in: Varetelling per 31.12 med innkjøpspriser' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('radio', { name: 'By client' }).click();
+  await expect(page.getByRole('radio', { name: /^Accounts without documents 0$/ })).toBeVisible();
+
+  // Taking back "needs nothing" puts the account back among those without documentation, here and across clients.
+  await docs.getByRole('button', { name: /^Fjellbris Kafé AS:/ }).click();
+  await docs.getByRole('group', { name: 'Saldobalanse' }).getByRole('button', { name: 'Open' }).click();
+  await dialog.getByText(/^Needs nothing \(1\)/).click();
+  await dialog.getByRole('button', { name: 'Undo needs nothing: 2050' }).click();
+  await expect(dialog.getByText(/^3 of 4 accounts with a balance covered$/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await expect(docs.getByRole('group', { name: 'Saldobalanse' })).toContainText('1 account with a balance but nothing on the list');
+  await expect(page.getByRole('radio', { name: /^Accounts without documents 1$/ })).toBeVisible();
+});

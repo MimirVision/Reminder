@@ -8,6 +8,7 @@
 import { addDays, daysInMonth, diffDays, fromParts, isISODate, localISODate, parts, startOfWeek, type ISODate } from './dates';
 import { isHoliday, toBusinessDay, type HolidayCalendar } from './holidays';
 import { isOpen, type Client, type Occurrence, type Schedule, type TaskType } from './types';
+import { readTb, type TrialBalance } from './trialBalance';
 import { carryOver, DOCS_DAYS, docsDue, PROMPT_MAX, docsSummary, fromClient, readDocs, uid, type DocItem } from './yearEndDocs';
 
 // ── Company and profile ─────────────────────────────────────────────────────────
@@ -258,6 +259,8 @@ export interface YearEndData {
   docsDueBy: ISODate | null;
   /** The follow-up task that reminds you on that date. */
   docsTaskId: string | null;
+  /** The saldobalanse, checked against the document list (see trialBalance.ts). */
+  tb: TrialBalance | null;
   notes: string;
   /** Carried to next year's season: "husk til neste år". */
   nextYear: string;
@@ -330,6 +333,7 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
     docsRequestedOn: dateOrNull(r.docsRequestedOn),
     docsDueBy: dateOrNull(r.docsDueBy),
     docsTaskId: typeof r.docsTaskId === 'string' && r.docsTaskId.length <= 80 ? r.docsTaskId : null,
+    tb: readTb(r.tb),
     notes: str(r.notes),
     nextYear: str(r.nextYear),
     gf: { chair: str(gf.chair, 200), dividend: str(gf.dividend, 100), place: str(gf.place, 200), withoutMeeting: bool(gf.withoutMeeting) },
