@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Occurrence } from './types';
-import { newDoc, type DocItem } from './yearEndDocs';
+import { followUpTitle, newDoc, type DocItem } from './yearEndDocs';
 import {
   autoPlan, boardColumn, checklistFor, hoursLeft, stepsBefore, classifyTitle, deadlineSummary, defaultHours, dueFor, focusItems, guessProfile, MILESTONE, MILESTONES,
   milestonesFor, milestoneViews, missingTasks, newYearEnd, onDay, progressOf, readSeasonSettings, readYearEnd, riskOf,
@@ -59,10 +59,12 @@ describe('seasons and deadlines', () => {
   });
 
   it('reads season settings defensively', () => {
-    expect(readSeasonSettings(undefined)).toEqual({ capacity: 20, earliest: '01-15', targets: {} });
-    expect(readSeasonSettings({ capacity: 12, earliest: '02-01', targets: { closing: '03-10', taxReturn: '04-01', accounts: '13-01' } }))
-      .toEqual({ capacity: 12, earliest: '02-01', targets: { closing: '03-10' } });
+    expect(readSeasonSettings(undefined)).toEqual({ capacity: 20, earliest: '01-15', targets: {}, docsDays: 14, followUp: true });
+    expect(readSeasonSettings({ capacity: 12, earliest: '02-01', targets: { closing: '03-10', taxReturn: '04-01', accounts: '13-01' }, docsDays: 21, followUp: false }))
+      .toEqual({ capacity: 12, earliest: '02-01', targets: { closing: '03-10' }, docsDays: 21, followUp: false });
     expect(readSeasonSettings({ capacity: 0 }).capacity).toBe(20);
+    expect(readSeasonSettings({ docsDays: 0 }).docsDays).toBe(14);
+    expect(readSeasonSettings({ docsDays: 2.5 }).docsDays).toBe(14);
   });
 });
 
@@ -272,13 +274,28 @@ describe('the season', () => {
     expect(feb.map((f) => f.kind)).toEqual(['overdue', 'week', 'request', 'plan']);
   });
 
-  it('asks for the documents, then reminds ten days after the last time you asked', () => {
-    const asked = (on: string, reminded: string | null = null) => data({ docs: [doc('a', { requestedOn: on, remindedOn: reminded }), doc('b', { done: true, requestedOn: on })] });
-    const kinds = (d: YearEndData, today: string) => focusItems(season(today, [['x', d]]), 2026, today).filter((f) => f.kind === 'request' || f.kind === 'remind');
+  it('does not take the documents follow-up task for a step', () => {
+    expect(classifyTitle(followUpTitle('Nordvik Snekkeri AS'))).toBeNull();
+  });
+
+  it('asks for the documents, then reminds once the deadline has passed', () => {
+    const asked = (on: string, o: { reminded?: string; dueBy?: string } = {}) => data({
+      docs: [doc('a', { requestedOn: on, remindedOn: o.reminded ?? null }), doc('b', { done: true, requestedOn: on })], docsDueBy: o.dueBy ?? null,
+    });
+    const kinds = (d: YearEndData, today: string, days?: number) => focusItems(season(today, [['x', d]]), 2026, today, days).filter((f) => f.kind === 'request' || f.kind === 'remind');
     expect(kinds(data({ docs: [doc('a')] }), '2026-12-11')).toMatchObject([{ kind: 'request', clientIds: ['x'] }]);
-    expect(kinds(asked('2026-12-05'), '2026-12-11')).toEqual([]);
-    expect(kinds(asked('2026-12-01'), '2026-12-11')).toMatchObject([{ kind: 'remind', days: 10 }]);
-    expect(kinds(asked('2026-12-01', '2026-12-08'), '2026-12-11')).toEqual([]);
+    // Asked in January without a date: two weeks.
+    expect(kinds(asked('2027-01-04'), '2027-01-18')).toEqual([]);
+    expect(kinds(asked('2027-01-04'), '2027-01-21')).toMatchObject([{ kind: 'remind', days: 3 }]);
+    // Asked in December: two weeks into January, when the documents exist.
+    expect(kinds(asked('2026-12-01'), '2026-12-20')).toEqual([]);
+    expect(kinds(asked('2026-12-01'), '2027-01-16')).toMatchObject([{ kind: 'remind', days: 1 }]);
+    // A reminder starts the clock again; your own number of days counts.
+    expect(kinds(asked('2027-01-04', { reminded: '2027-01-20' }), '2027-01-25')).toEqual([]);
+    expect(kinds(asked('2027-01-04'), '2027-01-25', 30)).toEqual([]);
+    // A date given when asking wins.
+    expect(kinds(asked('2027-01-04', { dueBy: '2027-01-08' }), '2027-01-10')).toMatchObject([{ kind: 'remind', days: 2 }]);
+    expect(kinds(asked('2027-01-04', { dueBy: '2027-02-01' }), '2027-01-25')).toEqual([]);
   });
 
   it('asks for a GF date from April', () => {

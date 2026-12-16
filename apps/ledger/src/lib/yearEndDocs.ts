@@ -2,7 +2,7 @@
 // yourself, per area of the balance sheet, ticked off as it comes in. A list starts from a standard list (from the
 // client's profile), from last year's list, or from a list you paste in: from Tripletex's assistant, an email or a
 // spreadsheet. It is stored with the client's season (ledger_year_ends.data), so it needs no database change.
-import { diffDays, isISODate, type ISODate } from './dates';
+import { addDays, diffDays, isISODate, type ISODate } from './dates';
 import type { ClientDocument } from './types';
 import type { YearEndProfile } from './yearEnd';
 
@@ -277,6 +277,50 @@ export function docsSummary(items: DocItem[], today: ISODate): DocsSummary {
     sinceAsked: waiting.length ? Math.min(...waiting.map((d) => diffDays(today, lastAsked(d)!))) : null,
   };
 }
+
+// ── When the documents are due ─────────────────────────────────────────────────
+
+/** Days a client has to send the documents, unless you give another date: two weeks. */
+export const DOCS_DAYS = 14;
+
+/**
+ * The deadline a request gets unless you choose another: `days` after asking. Asked before the year has ended, the
+ * days count from 1 January, since the year's statements and balances only exist from then.
+ */
+export function defaultDocsDue(asked: ISODate, year: number, days = DOCS_DAYS): ISODate {
+  const from = asked > `${year}-12-31` ? asked : `${year + 1}-01-01`;
+  return addDays(from, days);
+}
+
+export interface DocsDue {
+  date: ISODate;
+  /** A date given when asking, or set by hand; false: worked out from when you asked. */
+  given: boolean;
+  /** Negative once it has passed. */
+  daysLeft: number;
+  overdue: boolean;
+  /** What the client still has to send. */
+  missing: number;
+  /** Anything of it asked for yet. */
+  asked: boolean;
+}
+
+/**
+ * When the client's documents are due and whether they are late: the date given when asking (or set by hand), else
+ * `days` after the last time you asked. Null when nothing is awaited from the client, or there is no date yet.
+ */
+export function docsDue(items: DocItem[], dueBy: ISODate | null, today: ISODate, year: number, days = DOCS_DAYS): DocsDue | null {
+  const missing = fromClient(items).filter((d) => !d.done);
+  if (!missing.length) return null;
+  const asks = missing.map(lastAsked).filter((d): d is ISODate => !!d).sort();
+  const date = dueBy ?? (asks.length ? defaultDocsDue(asks[asks.length - 1], year, days) : null);
+  if (!date) return null;
+  const daysLeft = diffDays(date, today);
+  return { date, given: !!dueBy, daysLeft, overdue: daysLeft < 0, missing: missing.length, asked: asks.length > 0 };
+}
+
+/** The follow-up task's title. It names no year-end step, so the season doesn't take it for one. */
+export const followUpTitle = (clientName: string) => `Follow up: year-end documents from ${clientName}`.slice(0, 200);
 
 // ── Reading a pasted list ──────────────────────────────────────────────────────
 

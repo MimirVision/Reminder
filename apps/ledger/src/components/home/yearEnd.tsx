@@ -72,7 +72,7 @@ export function YearEndWidget() {
                   <Link to={to} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hover/70">
                     <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-md', FOCUS_TONE[l.tone])}><l.icon className="size-3.5" /></span>
                     <span className="min-w-0 flex-1 truncate text-[12.5px]">{l.title}</span>
-                    {(f.kind === 'overdue' || f.kind === 'due' || f.kind === 'remind') && <span className="num shrink-0 text-[11.5px] text-ink-3">{f.kind === 'overdue' ? `${f.days}d late` : f.kind === 'remind' ? `${f.days}d` : l.sub.replace(/^Due /, '')}</span>}
+                    {(f.kind === 'overdue' || f.kind === 'due' || f.kind === 'remind') && <span className="num shrink-0 text-[11.5px] text-ink-3">{f.kind === 'overdue' ? `${f.days}d late` : f.kind === 'remind' ? `${f.days}d late` : l.sub.replace(/^Due /, '')}</span>}
                   </Link>
                 </li>
               );

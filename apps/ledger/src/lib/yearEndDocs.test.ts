@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  defaultDocsDue, docsDue,
   addDocs, carryOver, docsSummary, groupDocs, guessGroup, newDoc, parseDocList, readDocs, seasonDocItems, standardDocs, type DocItem,
 } from './yearEndDocs';
 import type { YearEndProfile } from './yearEnd';
@@ -196,3 +197,23 @@ describe('a list over time', () => {
     expect(guessGroup('Varetelling')).toBe('Varelager og prosjekter');
   });
 });
+
+describe('when the documents are due', () => {
+  it('gives two weeks, counted from 1 January when asked before the year ends', () => {
+    expect(defaultDocsDue('2027-01-05', 2026)).toBe('2027-01-19');
+    expect(defaultDocsDue('2026-12-16', 2026)).toBe('2027-01-15');
+    expect(defaultDocsDue('2026-11-20', 2026, 21)).toBe('2027-01-22');
+  });
+
+  it('is the date given, else days after the last ask, and only while something is missing', () => {
+    const items = [doc({ text: 'Bank', requestedOn: '2027-01-04' }), doc({ text: 'Lån', requestedOn: '2027-01-04', remindedOn: '2027-01-10' }), doc({ text: 'Mine', from: 'me' })];
+    expect(docsDue(items, null, '2027-01-20', 2026)).toEqual({ date: '2027-01-24', given: false, daysLeft: 4, overdue: false, missing: 2, asked: true });
+    expect(docsDue(items, '2027-01-15', '2027-01-20', 2026)).toMatchObject({ date: '2027-01-15', given: true, daysLeft: -5, overdue: true });
+    // A date set by hand before asking counts too; with no date and nothing asked there is none.
+    expect(docsDue([doc({ text: 'Bank' })], '2027-01-31', '2027-01-20', 2026)).toMatchObject({ daysLeft: 11, asked: false });
+    expect(docsDue([doc({ text: 'Bank' })], null, '2027-01-20', 2026)).toBeNull();
+    // Everything in (or not needed): nothing is due.
+    expect(docsDue([doc({ text: 'Bank', done: true }), doc({ text: 'Lån', na: true })], '2027-01-15', '2027-01-20', 2026)).toBeNull();
+  });
+});
+

@@ -3,38 +3,87 @@
 // the client's profile, from last year's list, from another client's, or from a list you paste in, such as the answer
 // from Tripletex's assistant. Ledger only reads what you paste: nothing is sent anywhere.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import { BellRing, CalendarClock, Check, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Plus, Sparkles, Trash2, Users } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { diffDays, type ISODate } from '../../lib/dates';
+import { diffDays, isISODate, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import { cellText } from '../../lib/importTasks';
 import { readSheet } from '../../lib/sheet';
-import type { Client } from '../../lib/types';
+import { isOpen, type Client } from '../../lib/types';
 import {
-  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsSummary, groupDocs, guessGroup, lastAsked, MAX_DOCS, newDoc, OTHER_GROUP,
-  parseDocList, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type ParsedDoc,
+  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsDue, docsSummary, followUpTitle, fromClient, groupDocs, guessGroup, lastAsked, MAX_DOCS, newDoc, OTHER_GROUP,
+  parseDocList, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type DocsDue, type ParsedDoc,
 } from '../../lib/yearEndDocs';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
 import { Input, Segmented, Textarea } from '../../ui/field';
 import { Dialog, Menu, MenuItem, MenuSeparator } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
+import { useUI } from '../ui-state';
 import { Bar } from './bits';
 import type { Season } from './useSeason';
 
 export const WHO_LABEL: Record<DocFrom, string> = { client: 'Client', me: 'You' };
+/** Without a deadline to go by: an item asked about this many days ago is shown as late. */
+const DOCS_LATE = 14;
+
+/**
+ * The follow-up task for a client's documents: due on the deadline, so it reminds you like any other task (a
+ * notification on the day, the morning summary, My Tasks), and done by itself once everything has come in.
+ */
+export function useFollowUp(season: Season) {
+  const { snap, run, patchOccurrence } = useStore();
+  const taskOf = useCallback((client: Client) => {
+    const id = season.current(client).docsTaskId;
+    return id ? snap.occurrences.find((o) => o.id === id) ?? null : null;
+  }, [season, snap.occurrences]);
+
+  /** An open follow-up task due on `due`: the one there is, moved, or a new one. */
+  const schedule = useCallback(async (client: Client, due: ISODate, missing: DocItem[]) => {
+    const description = [
+      `Årsoppgjør ${season.year}: what ${client.name} is to send by ${formatDate(due)}.`, '',
+      ...missing.map((d) => `• ${d.text}`), '', 'Done by itself once everything has come in.',
+    ].join('\n').slice(0, 9000);
+    const task = taskOf(client);
+    if (task && isOpen(task.status)) {
+      if (task.dueDate === due && task.description === description) return true;
+      return patchOccurrence(task.id, { dueDate: due, description });
+    }
+    const created = await run((r) => r.createOccurrence({
+      clientId: client.id, scheduleId: null, title: followUpTitle(client.name), description, taskType: 'follow_up',
+      periodKey: null, periodStart: null, periodEnd: null, dueDate: due, scheduledDueDate: null, status: 'todo', priority: 'normal', tags: ['documents'],
+    }));
+    return !!created && season.update(client, (d) => ({ ...d, docsTaskId: created.id }));
+  }, [season, taskOf, run, patchOccurrence]);
+
+  /** Marks the follow-up task done: everything is in. */
+  const close = useCallback((client: Client) => {
+    const task = taskOf(client);
+    if (task && isOpen(task.status)) void patchOccurrence(task.id, { status: 'done' }, `Everything is in from ${client.name}. Its follow-up task is done.`);
+  }, [taskOf, patchOccurrence]);
+
+  return { taskOf, schedule, close };
+}
 
 /** Changes a client's list. A list made before (among the client's documents) moves into the season on the first change. */
 export function useDocWriter(season: Season) {
   const { run } = useStore();
+  const follow = useFollowUp(season);
   return useCallback(async (client: Client, fn: (items: DocItem[]) => DocItem[]) => {
     const legacy = season.current(client).docIds;
-    const ok = await season.update(client, (d) => ({ ...d, docs: fn(seasonDocItems(d, client.documents)).slice(0, MAX_DOCS), docIds: [] }));
+    let after: DocItem[] = [];
+    const ok = await season.update(client, (d) => {
+      after = fn(seasonDocItems(d, client.documents)).slice(0, MAX_DOCS);
+      return { ...d, docs: after, docIds: [] };
+    });
     if (ok && legacy.length && (client.documents ?? []).some((x) => legacy.includes(x.id))) {
       await run((r) => r.updateClient(client.id, { documents: (client.documents ?? []).filter((x) => !legacy.includes(x.id)) }), { quiet: true });
     }
+    // The last thing the client was to send has come in: nothing to follow up any more.
+    const own = fromClient(after);
+    if (ok && own.length && own.every((d) => d.done)) follow.close(client);
     return ok;
-  }, [season, run]);
+  }, [season, run, follow]);
 }
 
 /** The ready-made lists for a client: the standard one for its profile, and last year's. */
@@ -47,7 +96,7 @@ export function useListSources(season: Season, client: Client) {
 }
 
 /** The status line for an item: in, not needed, asked (and reminded), or not asked yet. */
-export function DocStatus({ d, today, className }: { d: DocItem; today: ISODate; className?: string }) {
+export function DocStatus({ d, today, late, className }: { d: DocItem; today: ISODate; late?: boolean; className?: string }) {
   let text: ReactNode = null, tone = 'text-ink-3', title: string | undefined;
   if (d.na) text = 'not needed';
   else if (d.done) { text = d.doneOn ? `${d.from === 'client' ? 'in' : 'done'} ${formatDate(d.doneOn)}` : d.from === 'client' ? 'in' : 'done'; tone = 'text-ok'; }
@@ -55,7 +104,7 @@ export function DocStatus({ d, today, className }: { d: DocItem; today: ISODate;
     const since = diffDays(today, lastAsked(d)!);
     text = `${d.remindedOn ? 'reminded' : 'asked'} ${formatDate(lastAsked(d)!)}`;
     title = `Asked ${formatDate(d.requestedOn)}${d.remindedOn ? `, reminded ${formatDate(d.remindedOn)}` : ''} · ${diffDays(today, d.requestedOn)} days waiting`;
-    if (since >= 10) tone = 'text-warn';
+    if (late ?? since >= DOCS_LATE) tone = 'text-warn';
   } else if (d.from === 'client') text = 'not asked';
   return text ? <span className={cn('num shrink-0 text-[11.5px]', tone, className)} title={title}>{text}</span> : null;
 }
@@ -88,6 +137,61 @@ function WhoToggle({ from, onChange, disabled }: { from: DocFrom; onChange?: (f:
   );
 }
 
+/** Gives a client's documents a deadline by hand; the follow-up task moves to it (or is added, when follow-ups are on). */
+export function useSetDeadline(season: Season) {
+  const follow = useFollowUp(season);
+  return useCallback(async (client: Client, due: ISODate, items: DocItem[]) => {
+    const ok = await season.update(client, (d) => ({ ...d, docsDueBy: due }));
+    const missing = fromClient(items).filter((d) => !d.done);
+    const task = follow.taskOf(client);
+    if (ok && missing.length && (season.settings.followUp || (task && isOpen(task.status)))) await follow.schedule(client, due, missing);
+    return ok;
+  }, [season, follow]);
+}
+
+/** "Due 15 Jan · in 30 days", or how late it is, with the follow-up task and a way to give another date. */
+function DocDeadline({ season, client, due, items }: { season: Season; client: Client; due: DocsDue | null; items: DocItem[] }) {
+  const { today } = useStore();
+  const ui = useUI();
+  const toast = useToast();
+  const follow = useFollowUp(season);
+  const setDeadline = useSetDeadline(season);
+  const [draft, setDraft] = useState<string | null>(null);
+  const task = follow.taskOf(client);
+  const reminder = task && isOpen(task.status) ? task : null;
+  if (!fromClient(items).some((d) => !d.done)) return null;
+  const save = () => {
+    if (!draft || !isISODate(draft)) return;
+    setDraft(null);
+    void setDeadline(client, draft, items).then((ok) => ok && toast.show(`${client.name}: documents due ${formatDate(draft)}`));
+  };
+  const text = !due ? 'No deadline yet'
+    : due.overdue ? `${-due.daysLeft} day${due.daysLeft === -1 ? '' : 's'} past the deadline (${formatDate(due.date)})`
+      : due.daysLeft === 0 ? `Due today (${formatDate(due.date)})` : `Due ${formatDate(due.date)} · in ${due.daysLeft} day${due.daysLeft === 1 ? '' : 's'}`;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" role="group" aria-label="Deadline for the documents">
+      <span className={cn('inline-flex items-center gap-1.5 font-medium', !due ? 'text-ink-3' : due.overdue ? 'text-danger' : due.daysLeft <= 3 ? 'text-warn' : 'text-ink-2')}>
+        <CalendarClock className="size-3.5" />{text}
+      </span>
+      {due && !due.given && <span className="text-ink-3">{season.settings.docsDays} days after you asked</span>}
+      {reminder && (
+        <button onClick={() => ui.openTask(reminder.id)} className="inline-flex items-center gap-1 text-ink-3 hover:text-accent" title="The follow-up task reminds you on this day, and is done by itself once everything is in">
+          <BellRing className="size-3.5" /> Reminder {reminder.dueDate === today ? 'today' : formatDate(reminder.dueDate)}
+        </button>
+      )}
+      {draft === null ? (
+        <button onClick={() => setDraft(due?.date ?? today)} className="font-medium text-accent hover:underline">{due ? 'Change' : 'Set a deadline'}</button>
+      ) : (
+        <span className="flex items-center gap-1.5">
+          <Input type="date" aria-label="Deadline" value={draft} min={today} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} className="num h-7 w-36" autoFocus />
+          <Button size="sm" variant="primary" onClick={save} disabled={!isISODate(draft)}>Save</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** One client's list: the progress, the items by area, and ways to add to it. */
 export function DocChecklist({ season, client, items, onAsk, onImport }: {
   season: Season; client: Client; items: DocItem[]; onAsk?: () => void; onImport: (tab?: ImportTab) => void;
@@ -99,6 +203,7 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
   const [show, setShow] = useState<'all' | 'open'>('all');
   const [editing, setEditing] = useState<string | null>(null);
   const sum = docsSummary(items, today);
+  const due = docsDue(items, season.current(client).docsDueBy, today, season.year, season.settings.docsDays);
 
   const patch = (id: string, p: Partial<DocItem>) => write(client, (list) => list.map((d) => (d.id === id ? { ...d, ...p } : d)));
   const toggle = (d: DocItem) => void patch(d.id, d.done ? { done: false, doneOn: null } : { done: true, doneOn: today, na: false });
@@ -154,6 +259,8 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
         )}
       </div>
 
+      <DocDeadline season={season} client={client} due={due} items={items} />
+
       {groups.length ? groups.map((g) => {
         const live = g.items.filter((d) => !d.na);
         return (
@@ -174,11 +281,11 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
                       {d.note && <span className="block text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{d.note}</span>}
                     </button>
                     <span className="flex shrink-0 items-center gap-2">
-                      <DocStatus d={d} today={today} className="hidden sm:inline" />
+                      <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="hidden sm:inline" />
                       <WhoToggle from={d.from} onChange={(from) => void patch(d.id, { from })} />
                     </span>
                   </div>
-                  <DocStatus d={d} today={today} className="-mt-1 mb-1 block pl-7 sm:hidden" />
+                  <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="-mt-1 mb-1 block pl-7 sm:hidden" />
                   {editing === d.id && (
                     <DocEditor d={d} groups={groupNames(items)} onCancel={() => setEditing(null)} onRemove={() => { setEditing(null); remove(d); }}
                       onSave={(p) => { setEditing(null); void patch(d.id, p); }} />
