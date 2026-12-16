@@ -59,9 +59,12 @@ describe('seasons and deadlines', () => {
   });
 
   it('reads season settings defensively', () => {
-    expect(readSeasonSettings(undefined)).toEqual({ capacity: 20, earliest: '01-15', targets: {}, docsDays: 14, followUp: true });
+    expect(readSeasonSettings(undefined)).toEqual({ capacity: 20, earliest: '01-15', targets: {}, docsDays: 14, followUp: true, docsPrompt: '' });
     expect(readSeasonSettings({ capacity: 12, earliest: '02-01', targets: { closing: '03-10', taxReturn: '04-01', accounts: '13-01' }, docsDays: 21, followUp: false }))
-      .toEqual({ capacity: 12, earliest: '02-01', targets: { closing: '03-10' }, docsDays: 21, followUp: false });
+      .toEqual({ capacity: 12, earliest: '02-01', targets: { closing: '03-10' }, docsDays: 21, followUp: false, docsPrompt: '' });
+    expect(readSeasonSettings({ docsPrompt: '  Lag en liste for {år}  ' }).docsPrompt).toBe('Lag en liste for {år}');
+    expect(readSeasonSettings({ docsPrompt: 42 }).docsPrompt).toBe('');
+    expect(readSeasonSettings({ docsPrompt: 'x'.repeat(5000) }).docsPrompt).toHaveLength(3000);
     expect(readSeasonSettings({ capacity: 0 }).capacity).toBe(20);
     expect(readSeasonSettings({ docsDays: 0 }).docsDays).toBe(14);
     expect(readSeasonSettings({ docsDays: 2.5 }).docsDays).toBe(14);

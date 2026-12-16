@@ -121,10 +121,12 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
   await expect(docs.getByRole('checkbox', { name: /^Mark as not in: Kontoutskrift eller saldobekreftelse/ })).toBeVisible();
   await expect(docs.getByText(/^1 of \d+ in place/)).toBeVisible();
 
-  // A list pasted from Tripletex's assistant: a table with account, name, documentation and who.
+  // What to ask for, from Tripletex's assistant: your own work in its answer is left out unless you tick it, and a
+  // line can be reworded before it goes on the list.
   await docs.getByRole('button', { name: 'Add documents' }).click();
-  await page.getByRole('menuitem', { name: /Paste or import a list/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add documents for Åsgard Helse AS' });
+  await page.getByRole('menuitem', { name: /From Tripletex’s assistant/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'What to ask Åsgard Helse AS for' });
+  await expect(dialog.getByLabel('The question')).toContainText(/Jeg skal gjøre årsoppgjøret for \d{4}/);
   await dialog.getByLabel('The list').fill([
     'Her er dokumentasjonen du trenger for årsoppgjøret:',
     '',
@@ -132,17 +134,27 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
     '|---|---|---|---|---|',
     '| 2050 | Annen egenkapital | Avstemming av egenkapitalen | Regnskapsfører | Egenkapital |',
     '| 7140 | Reisekostnad | Reiseregninger for desember | Kunde | |',
+    '| 1920 | Bankinnskudd | Be kunden om kontoutskrift per 31.12 (saldo 245 310,00) | | |',
   ].join('\n'));
-  await expect(dialog.getByText(/^2 of 2 to add/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add 2 documents' }).click();
-  // The account name and the documentation are read together.
+  await expect(dialog.getByText(/^2 to ask for$/)).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Document 2' })).toHaveValue('Bankinnskudd: Kontoutskrift per 31.12');
+  await dialog.getByRole('textbox', { name: 'Document 2' }).fill('Kontoutskrift for driftskontoen per 31.12');
+  await dialog.getByText(/^Left out: 1 that looks like your own work/).click();
+  await dialog.getByRole('checkbox', { name: 'Include: Annen egenkapital: Avstemming av egenkapitalen' }).check();
+  await expect(dialog.getByText(/^2 to ask for · 1 of your own$/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add 3' }).click();
+  // The account name and the documentation are read together; your own work is kept as yours.
   await expect(docs.getByText('Reisekostnad: Reiseregninger for desember')).toBeVisible();
+  await expect(docs.getByText('Kontoutskrift for driftskontoen per 31.12')).toBeVisible();
+  await expect(docs.getByText('Saldo 245 310,00')).toBeVisible();
+  await expect(docs.getByText('Annen egenkapital: Avstemming av egenkapitalen')).toBeVisible();
 
   // Asked for by email: the client's part of the list goes in the email, and each item is marked as asked.
   await docs.getByRole('button', { name: 'Ask by email' }).click();
   const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
   await expect(wizard.getByLabel('Subject')).toHaveValue(/Årsoppgjøret for \d{4} – Åsgard Helse AS/);
   await expect(wizard.getByLabel('Email')).toHaveValue(/Reiseregninger for desember/);
+  await expect(wizard.getByLabel('Email')).toHaveValue(/Kontoutskrift for driftskontoen per 31\.12/);
   await expect(wizard.getByLabel('Email')).not.toHaveValue(/Avstemming av egenkapitalen/);
   await wizard.getByRole('button', { name: /^Open email/ }).click();
   await expect(wizard.getByText('Asked 1 client')).toBeVisible();
@@ -182,12 +194,12 @@ test('a document deadline: two weeks or a date of your own, a follow-up task tha
   await page.getByRole('tab', { name: /^Documents/ }).click();
   const docs = page.getByRole('region', { name: 'Documents' });
   await docs.getByRole('button', { name: /^Kystlys Regnskapsdata AS:/ }).click();
-  await docs.getByRole('button', { name: /^Paste a list/ }).click();
-  await page.getByRole('dialog').getByLabel('The list').fill('- Kontoutskrift per 31.12\n- Saldo på lånet per 31.12');
-  await page.getByRole('dialog').getByRole('button', { name: 'Add 2 documents' }).click();
+  await docs.getByRole('button', { name: /^From Tripletex’s assistant/ }).click();
+  const importer = page.getByRole('dialog', { name: 'What to ask Kystlys Regnskapsdata AS for' });
+  await importer.getByLabel('The list').fill('- Kontoutskrift per 31.12\n- Saldo på lånet per 31.12');
+  await importer.getByRole('button', { name: 'Add and ask by email' }).click();
 
   // Asking: two weeks by default (from 1 January when asked before the year ends), or a date of your own.
-  await docs.getByRole('button', { name: 'Ask by email' }).click();
   const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
   const deadline = wizard.getByLabel('Deadline');
   expect(await deadline.inputValue()).toMatch(new RegExp(`^${year + 1}-`));

@@ -8,7 +8,7 @@
 import { addDays, daysInMonth, diffDays, fromParts, isISODate, localISODate, parts, startOfWeek, type ISODate } from './dates';
 import { isHoliday, toBusinessDay, type HolidayCalendar } from './holidays';
 import { isOpen, type Client, type Occurrence, type Schedule, type TaskType } from './types';
-import { carryOver, DOCS_DAYS, docsDue, docsSummary, fromClient, readDocs, uid, type DocItem } from './yearEndDocs';
+import { carryOver, DOCS_DAYS, docsDue, PROMPT_MAX, docsSummary, fromClient, readDocs, uid, type DocItem } from './yearEndDocs';
 
 // ── Company and profile ─────────────────────────────────────────────────────────
 
@@ -186,6 +186,8 @@ export interface SeasonSettings {
   docsDays: number;
   /** Asking adds a follow-up task due on the deadline: it reminds you, and closes itself when everything is in. */
   followUp: boolean;
+  /** Your own question for Tripletex's assistant, with {år} for the year; empty for Ledger's. */
+  docsPrompt: string;
 }
 const MD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const isMonthDay = (s: unknown): s is string => typeof s === 'string' && MD.test(s);
@@ -206,6 +208,7 @@ export function readSeasonSettings(raw: unknown): SeasonSettings {
     targets,
     docsDays: r.docsDays != null && Number.isInteger(docsDays) && docsDays >= 1 && docsDays <= 90 ? docsDays : DOCS_DAYS,
     followUp: bool(r.followUp, true),
+    docsPrompt: typeof r.docsPrompt === 'string' ? r.docsPrompt.trim().slice(0, PROMPT_MAX) : '',
   };
 }
 

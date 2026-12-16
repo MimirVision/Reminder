@@ -147,7 +147,8 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
           ? <ByClient season={season} rows={shown} open={open} setOpen={setOpen} onRequest={onRequest} onOpen={onOpen} onImport={(id, tab) => setImporting({ id, tab })} />
           : <Missing season={season} rows={shown} needle={needle} onOpen={onOpen} />}
       </Panel>
-      <ImportDocsDialog season={season} client={importRow?.client ?? null} items={importRow?.docItems ?? []} tab={importing?.tab ?? null} onOpenChange={(o) => !o && setImporting(null)} />
+      <ImportDocsDialog season={season} client={importRow?.client ?? null} items={importRow?.docItems ?? []} tab={importing?.tab ?? null} onOpenChange={(o) => !o && setImporting(null)}
+        onAsk={importRow ? () => onRequest([importRow.client.id]) : undefined} />
     </div>
   );
 }

@@ -201,7 +201,7 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
         </Button>
       </div>
       <RequestWizard season={season} clientIds={[client.id]} open={asking} onOpenChange={setAsking} />
-      <ImportDocsDialog season={season} client={client} items={row.docItems} tab={importing} onOpenChange={(o) => !o && setImporting(null)} />
+      <ImportDocsDialog season={season} client={client} items={row.docItems} tab={importing} onOpenChange={(o) => !o && setImporting(null)} onAsk={() => setAsking(true)} />
     </div>
   );
 }
