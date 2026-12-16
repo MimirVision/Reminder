@@ -121,8 +121,8 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
   await expect(docs.getByRole('checkbox', { name: /^Mark as not in: Kontoutskrift eller saldobekreftelse/ })).toBeVisible();
   await expect(docs.getByText(/^1 of \d+ in place/)).toBeVisible();
 
-  // What to ask for, from Tripletex's assistant: your own work in its answer is left out unless you tick it, and a
-  // line can be reworded before it goes on the list.
+  // What to ask for, from Tripletex's assistant: its list becomes the client's list. Your own work in its answer is
+  // left out unless you tick it, and a line can be reworded before it goes on the list.
   await docs.getByRole('button', { name: 'Add documents' }).click();
   await page.getByRole('menuitem', { name: /From Tripletex’s assistant/ }).click();
   const dialog = page.getByRole('dialog', { name: 'What to ask Åsgard Helse AS for' });
@@ -142,19 +142,32 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
   await dialog.getByText(/^Left out: 1 that looks like your own work/).click();
   await dialog.getByRole('checkbox', { name: 'Include: Annen egenkapital: Avstemming av egenkapitalen' }).check();
   await expect(dialog.getByText(/^2 to ask for · 1 of your own$/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add 3' }).click();
+  // It takes the place of the standard list: the bank statement stands for the ticked-off one, and keeps its tick;
+  // the rest of the standard list is taken off, unless you keep it.
+  await expect(dialog.getByRole('radio', { name: 'Replace it' })).toBeChecked();
+  await expect(dialog.getByText(/^Replaces “Kontoutskrift eller saldobekreftelse for alle bankkontoer per 31\.12\.\d{4}”, ticked off as in$/)).toBeVisible();
+  await dialog.getByText(/^Not in the new list: \d+, all taken off$/).click();
+  await dialog.getByRole('checkbox', { name: /^Keep: Protokoller fra styremøter/ }).check();
+  await expect(dialog.getByText(/^2 to ask for · 1 of your own · 1 kept$/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Replace the list' }).click();
+  await expect(page.getByText('Åsgard Helse AS’s list is now these 3 documents, and 1 kept from before')).toBeVisible();
   // The account name and the documentation are read together; your own work is kept as yours.
   await expect(docs.getByText('Reisekostnad: Reiseregninger for desember')).toBeVisible();
-  await expect(docs.getByText('Kontoutskrift for driftskontoen per 31.12')).toBeVisible();
+  await expect(docs.getByRole('checkbox', { name: 'Mark as not in: Kontoutskrift for driftskontoen per 31.12' })).toBeVisible();
   await expect(docs.getByText('Saldo 245 310,00')).toBeVisible();
   await expect(docs.getByText('Annen egenkapital: Avstemming av egenkapitalen')).toBeVisible();
+  await expect(docs.getByText(/^Protokoller fra styremøter/)).toBeVisible();
+  await expect(docs.getByText(/^Kontoutskrift eller saldobekreftelse/)).toHaveCount(0);
+  await expect(docs.getByText(/^Kundereskontro/)).toHaveCount(0);
+  await expect(docs.getByText(/^1 of 4 in place/)).toBeVisible();
 
   // Asked for by email: the client's part of the list goes in the email, and each item is marked as asked.
   await docs.getByRole('button', { name: 'Ask by email' }).click();
   const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
   await expect(wizard.getByLabel('Subject')).toHaveValue(/Årsoppgjøret for \d{4} – Åsgard Helse AS/);
   await expect(wizard.getByLabel('Email')).toHaveValue(/Reiseregninger for desember/);
-  await expect(wizard.getByLabel('Email')).toHaveValue(/Kontoutskrift for driftskontoen per 31\.12/);
+  await expect(wizard.getByLabel('Email')).toHaveValue(/Protokoller fra styremøter/);
+  await expect(wizard.getByLabel('Email')).not.toHaveValue(/Kontoutskrift for driftskontoen/);
   await expect(wizard.getByLabel('Email')).not.toHaveValue(/Avstemming av egenkapitalen/);
   await wizard.getByRole('button', { name: /^Open email/ }).click();
   await expect(wizard.getByText('Asked 1 client')).toBeVisible();

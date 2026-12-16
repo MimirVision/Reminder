@@ -3,7 +3,7 @@
 // the client's profile, from last year's list, from another client's, or from a list you paste in, such as the answer
 // from Tripletex's assistant. Ledger only reads what you paste: nothing is sent anywhere.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Pencil, Plus, Scale, Sparkles, Trash2, Users } from 'lucide-react';
+import { ArrowLeftRight, BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Pencil, Plus, Scale, Sparkles, Trash2, Users } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { diffDays, isISODate, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
@@ -11,8 +11,8 @@ import { cellText } from '../../lib/importTasks';
 import { readSheet } from '../../lib/sheet';
 import { isOpen, type Client } from '../../lib/types';
 import {
-  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsDue, docsSummary, followUpTitle, fromClient, groupDocs, guessGroup, lastAsked, MAX_DOCS, newDoc, OTHER_GROUP,
-  parseDocList, promptToKeep, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type DocsDue, type ParsedDoc,
+  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsDue, docsSummary, followUpTitle, fromClient, groupDocs, guessGroup, lastAsked, matchDocs, MAX_DOCS, newDoc, OTHER_GROUP,
+  parseDocList, promptToKeep, replaceDocs, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type DocMatch, type DocsDue, type ParsedDoc,
 } from '../../lib/yearEndDocs';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
@@ -468,9 +468,21 @@ function Question({ season, short, onCopied }: { season: Season; short: boolean;
 /** Some browsers (Firefox) don't let a page read the clipboard; there the box takes Ctrl+V. */
 const canReadClipboard = () => typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
 
-type Row = { i: number; p: ParsedDoc; own: boolean; dup: boolean; text: string; on: boolean };
+type Row = { i: number; p: ParsedDoc; own: boolean; dup: boolean; text: string; on: boolean; match: DocMatch | null };
+type Mode = 'replace' | 'add';
 
-function ReviewRow({ r, n, onPick, onEdit }: { r: Row; n: number; onPick: (on: boolean) => void; onEdit: (text: string) => void }) {
+/** What a line does to the list now: which item it takes the place of, and what it carries over from it. */
+function rowHint(r: Row, replacing: boolean): string {
+  const old = r.match?.item;
+  if (!old) return '';
+  if (!replacing) return r.match?.how === 'account' ? `Looks like “${old.text}”, already on the list` : '';
+  if (!r.on || !r.text.trim()) return '';
+  const status = old.done ? 'ticked off as in' : old.requestedOn ? `asked ${formatDate(old.requestedOn)}` : '';
+  if (docKey(old.text) === docKey(r.text)) return status ? `On the list, ${status}` : '';
+  return `Replaces “${old.text}”${status ? `, ${status}` : ''}`;
+}
+
+function ReviewRow({ r, n, hint, onPick, onEdit }: { r: Row; n: number; hint: string; onPick: (on: boolean) => void; onEdit: (text: string) => void }) {
   return (
     <li className="flex items-start gap-2 px-2.5 py-0.5">
       <input type="checkbox" className="mt-[7px] size-4 shrink-0 accent-[var(--c-accent)]" checked={r.on} aria-label={`Include: ${r.text}`} onChange={(e) => onPick(e.target.checked)} />
@@ -479,8 +491,38 @@ function ReviewRow({ r, n, onPick, onEdit }: { r: Row; n: number; onPick: (on: b
         <input value={r.text} onChange={(e) => onEdit(e.target.value)} aria-label={`Document ${n}`} maxLength={300}
           className={cn('h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-[12.5px] hover:border-line focus:border-accent focus:bg-surface focus:outline-none', !r.on && 'text-ink-3')} />
         {r.p.note && <p className="-mt-0.5 mb-1 px-1.5 text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{r.p.note}</p>}
+        {hint && <p className="-mt-0.5 mb-1 flex items-start gap-1 px-1.5 text-[11.5px] text-ink-3 [overflow-wrap:anywhere]"><ArrowLeftRight className="mt-[2px] size-3 shrink-0" aria-hidden />{hint}</p>}
       </div>
     </li>
+  );
+}
+
+/** What is on the list now but not in the new one: taken off when the list is replaced, unless kept. */
+function Leftovers({ off, keep, today, onKeep }: { off: DocItem[]; keep: (d: DocItem) => boolean; today: ISODate; onKeep: (ds: DocItem[], on: boolean) => void }) {
+  const kept = off.filter(keep).length;
+  const ownLeft = off.filter((d) => d.from === 'me' && !keep(d));
+  return (
+    <details className="group rounded-lg border border-dashed border-line-strong">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12.5px] text-ink-2 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
+        <span className="flex-1">Not in the new list: {off.length}, {kept ? `${kept} kept` : 'all taken off'}</span>
+      </summary>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1">
+        <p className="mr-auto text-[11.5px] text-ink-3">Taken off when you replace the list. What is ticked off as in stays; tick any other to keep it.</p>
+        {ownLeft.length > 0 && <button onClick={() => onKeep(ownLeft, true)} className="text-[11.5px] font-medium text-accent hover:underline">Keep your own work ({ownLeft.length})</button>}
+      </div>
+      <ul aria-label="Not in the new list" className="max-h-[24vh] overflow-y-auto pb-1">
+        {off.map((d) => (
+          <li key={d.id} className="flex items-center gap-2 px-2.5 py-1">
+            <input type="checkbox" className="size-4 shrink-0 accent-[var(--c-accent)]" checked={keep(d)} aria-label={`Keep: ${d.text}`} onChange={(e) => onKeep([d], e.target.checked)} />
+            <AccountChip account={d.account} />
+            <span className={cn('min-w-0 flex-1 truncate text-[12.5px]', !keep(d) && 'text-ink-3 line-through decoration-ink-3/50')} title={d.text}>{d.text}</span>
+            <span className="shrink-0 text-[11px] text-ink-3">{d.from === 'me' ? 'Yours' : 'Client'}</span>
+            <DocStatus d={d} today={today} className="hidden shrink-0 sm:inline" />
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -488,6 +530,7 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
   season: Season; client: Client; items: DocItem[]; initial: ImportTab; onDone: () => void; onAsk?: () => void;
 }) {
   const toast = useToast();
+  const { today } = useStore();
   const write = useDocWriter(season);
   const [tab, setTab] = useState<ImportTab>(initial);
   const [text, setText] = useState('');
@@ -495,10 +538,14 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
   const [copied, setCopied] = useState(false);
   const [picked, setPicked] = useState<Map<number, boolean>>(new Map());
   const [edits, setEdits] = useState<Map<number, string>>(new Map());
+  // The list you bring in is the client's whole list: it takes the place of the one there, unless you add to it.
+  const [mode, setMode] = useState<Mode>('replace');
+  const [keeps, setKeeps] = useState<Map<string, boolean>>(new Map());
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const others = season.rows.filter((r) => r.client.id !== client.id && r.docItems.length);
   const copying = tab === 'client';
+  const replacing = mode === 'replace' && items.length > 0;
 
   const parsed: ParsedDoc[] = useMemo(() => {
     if (tab === 'paste') return parseDocList(text);
@@ -506,17 +553,34 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
     // Notes stay with their client: they can hold its balances.
     return src.map((d) => ({ text: d.text, account: d.account, group: d.group, from: d.from, note: '' }));
   }, [tab, text, other, others]);
-  const have = useMemo(() => new Set(items.map((d) => docKey(d.text))), [items]);
   // Your own work is left out of a pasted list unless you tick it; a list copied from a client comes whole.
-  const rows: Row[] = parsed.map((p, i) => {
-    const own = p.from === 'me', dup = have.has(docKey(p.text));
-    return { i, p, own, dup, text: edits.get(i) ?? p.text, on: !dup && (picked.get(i) ?? (!own || copying)) };
-  });
+  const base = parsed.map((p, i) => ({ i, p, own: p.from === 'me', text: edits.get(i) ?? p.text }));
+  const asDoc = (b: (typeof base)[number]) => ({ text: b.p.text, account: b.p.account, from: (b.own ? 'me' : 'client') as DocFrom });
+  const rows: Row[] = (() => {
+    if (replacing) {
+      // Each line you keep takes over the item it stands for, with what is ticked off or asked for.
+      const on = base.map((b) => picked.get(b.i) ?? (!b.own || copying));
+      const live = base.filter((b, k) => on[k] && b.text.trim());
+      const m = matchDocs(items, live.map(asDoc));
+      const of = new Map(live.map((b, k) => [b.i, m[k]]));
+      return base.map((b, k) => ({ ...b, dup: false, on: on[k], match: of.get(b.i) ?? null }));
+    }
+    // Added to the list: what is on it already is left out, and what looks like it is left unticked.
+    const m = matchDocs(items, base.map(asDoc));
+    return base.map((b, k) => {
+      const match = m[k], dup = match?.how === 'same';
+      return { ...b, dup, match, on: !dup && (picked.get(b.i) ?? ((!b.own || copying) && !match)) };
+    });
+  })();
   const asks = rows.filter((r) => !r.dup && !r.own);
   const mine = rows.filter((r) => !r.dup && r.own);
   const dups = rows.length - asks.length - mine.length;
   const chosen = rows.filter((r) => r.on && r.text.trim());
-  const room = MAX_DOCS - items.length;
+  const taken = new Set(chosen.flatMap((r) => (r.match ? [r.match.item.id] : [])));
+  const off = replacing ? items.filter((d) => !taken.has(d.id)) : [];
+  const keep = (d: DocItem) => keeps.get(d.id) ?? d.done;
+  const kept = off.filter(keep);
+  const room = MAX_DOCS - (replacing ? kept.length : items.length);
   const reset = () => { setPicked(new Map()); setEdits(new Map()); };
   const pick = (i: number) => (on: boolean) => setPicked((m) => new Map(m).set(i, on));
   const edit = (i: number) => (t: string) => setEdits((m) => new Map(m).set(i, t));
@@ -538,23 +602,40 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
     setBusy(true);
     const incoming = chosen.slice(0, room).map((r) => {
       const t = r.text.trim();
-      return newDoc(uid(), { text: t, account: r.p.account, group: areaFor({ ...r.p, text: t }), from: r.own ? 'me' : 'client', note: r.p.note });
+      return { d: newDoc(uid(), { text: t, account: r.p.account, group: areaFor({ ...r.p, text: t }), from: r.own ? 'me' : 'client', note: r.p.note }), was: r.match?.item.id ?? null };
     });
-    const ok = await write(client, (list) => addDocs(list, incoming).list);
+    const before = items;
+    const stay = new Set(kept.map((d) => d.id));
+    const ok = await write(client, (list) => (replacing ? replaceDocs(list, incoming, stay) : addDocs(list, incoming.map((x) => x.d)).list));
     setBusy(false);
     if (!ok) return;
-    const n = incoming.length;
-    toast.show(`Added ${n} document${n === 1 ? '' : 's'} for ${client.name}`);
+    const n = incoming.length, s = (k: number) => (k === 1 ? '' : 's');
+    const undo = () => { void write(client, () => before); };
+    toast.show(replacing
+      ? `${client.name}’s list is now these ${n} document${s(n)}${kept.length ? `, and ${kept.length} kept from before` : ''}`
+      : `Added ${n} document${s(n)} for ${client.name}`, { undo });
     onDone();
     if (ask) onAsk?.();
   };
   const toAsk = chosen.filter((r) => !r.own).length;
+  const verb = replacing ? 'Replace' : 'Add';
 
   const review = rows.length > 0 && (
     <div className="flex flex-col gap-2">
+      {items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-sunken/70 px-3 py-2">
+          <p className="mr-auto min-w-0 flex-1 basis-56 text-[12.5px] text-ink-2">
+            {replacing
+              ? <>This becomes {client.name}’s list, in place of the one there now. <span className="text-ink-3">What is ticked off or asked for carries over.</span></>
+              : <>Added to the list there now. <span className="text-ink-3">What is on it already is left out.</span></>}
+          </p>
+          <Segmented label="What to do with the current list" value={mode} onChange={(m) => { setMode(m); setPicked(new Map()); }}
+            options={[{ value: 'replace', label: 'Replace it' }, { value: 'add', label: 'Add to it' }]} />
+        </div>
+      )}
       {asks.length > 0 && (
         <ul aria-label="To ask for" className="max-h-[38vh] overflow-y-auto rounded-lg border border-line py-1">
-          {asks.map((r, k) => <ReviewRow key={r.i} r={r} n={k + 1} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
+          {asks.map((r, k) => <ReviewRow key={r.i} r={r} n={k + 1} hint={rowHint(r, replacing)} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
         </ul>
       )}
       {mine.length > 0 && (
@@ -566,12 +647,13 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
           </summary>
           <p className="px-3 pb-1 text-[11.5px] text-ink-3">{copying ? 'Kept on the list as yours, not asked for.' : 'Tick any you want on the list; they are kept as yours, not asked for.'}</p>
           <ul aria-label="Your own work" className="max-h-[24vh] overflow-y-auto pb-1">
-            {mine.map((r, k) => <ReviewRow key={r.i} r={r} n={asks.length + k + 1} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
+            {mine.map((r, k) => <ReviewRow key={r.i} r={r} n={asks.length + k + 1} hint={rowHint(r, replacing)} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
           </ul>
         </details>
       )}
       {dups > 0 && <p className="text-[12px] text-ink-3">{dups} already on the list, left out.</p>}
-      {chosen.length > room && <p className="text-[12px] text-warn">A list holds up to {MAX_DOCS} documents: the first {room} will be added.</p>}
+      {off.length > 0 && <Leftovers off={off} keep={keep} today={today} onKeep={(ds, on) => setKeeps((m) => { const n = new Map(m); ds.forEach((d) => n.set(d.id, on)); return n; })} />}
+      {chosen.length > room && <p className="text-[12px] text-warn">A list holds up to {MAX_DOCS} documents: only the first {room} of these fit.</p>}
     </div>
   );
 
@@ -619,15 +701,18 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
 
       <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-5 py-3">
         <p className="mr-auto text-[12.5px] text-ink-2" aria-live="polite">
-          {rows.length > 0 && <><span className="num font-semibold text-ink">{toAsk}</span> to ask for{chosen.length > toAsk && <span className="text-ink-3"> · {chosen.length - toAsk} of your own</span>}</>}
+          {rows.length > 0 && <><span className="num font-semibold text-ink">{toAsk}</span> to ask for{chosen.length > toAsk && <span className="text-ink-3"> · {chosen.length - toAsk} of your own</span>}
+            {kept.length > 0 && <span className="text-ink-3"> · {kept.length} kept</span>}</>}
         </p>
         <Button variant="ghost" onClick={onDone}>Cancel</Button>
         {onAsk && toAsk > 0
           ? <>
-            <Button loading={busy} disabled={room <= 0} onClick={() => void add(false)}>Add {chosen.length}</Button>
-            <Button variant="primary" loading={busy} disabled={room <= 0} onClick={() => void add(true)}><Mail /> Add and ask by email</Button>
+            <Button loading={busy} disabled={room <= 0} onClick={() => void add(false)}>{replacing ? 'Replace the list' : `Add ${chosen.length}`}</Button>
+            <Button variant="primary" loading={busy} disabled={room <= 0} onClick={() => void add(true)}><Mail /> {verb} and ask by email</Button>
           </>
-          : <Button variant="primary" loading={busy} disabled={!chosen.length || room <= 0} onClick={() => void add(false)}><Copy /> Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</Button>}
+          : <Button variant="primary" loading={busy} disabled={!chosen.length || room <= 0} onClick={() => void add(false)}>
+            {replacing ? <><ArrowLeftRight /> Replace the list</> : <><Copy /> Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</>}
+          </Button>}
       </div>
     </div>
   );

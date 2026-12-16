@@ -3,7 +3,7 @@
 // pasted from Tripletex (the table, or its export to Excel or CSV). Ledger only reads it, and keeps the balance-sheet
 // accounts with the client's season (ledger_year_ends.data): nothing is sent anywhere.
 import { isISODate, type ISODate } from './dates';
-import type { DocFrom, DocItem } from './yearEndDocs';
+import { accountIn, type DocFrom, type DocItem } from './yearEndDocs';
 
 export interface TbAccount { account: string; name: string; balance: number }
 export interface TrialBalance {
@@ -141,17 +141,6 @@ export function readTrialBalance(text: string): TbRead {
 }
 
 // ── Checked against the document list ──────────────────────────────────────────
-
-/** Whether an item's account ("1920", "1500–1599", "27xx", "150x") takes in an account number. */
-export function accountIn(pattern: string | null, account: string): boolean {
-  if (!pattern) return false;
-  const p = pattern.toLowerCase().replace(/\s/g, '');
-  const range = p.match(/^(\d{4})[–-](\d{4})$/);
-  if (range) return account >= range[1] && account <= range[2];
-  const wild = p.match(/^(\d{2,3})x+$/);
-  if (wild) return account.startsWith(wild[1]);
-  return p === account;
-}
 
 /** The items that document an account: by their account, or the number in their text ("… på konto 1920"). */
 export function docsFor(account: string, items: DocItem[]): DocItem[] {

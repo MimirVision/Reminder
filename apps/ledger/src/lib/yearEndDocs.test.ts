@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assistantPrompt, defaultDocsDue, DEFAULT_PROMPT, docsDue, promptToKeep, YEAR_MARK,
-  addDocs, carryOver, docsSummary, groupDocs, guessGroup, newDoc, parseDocList, readDocs, seasonDocItems, standardDocs, type DocItem,
+  addDocs, carryOver, docsSummary, groupDocs, guessGroup, matchDocs, newDoc, parseDocList, readDocs, replaceDocs, seasonDocItems, standardDocs, type DocItem,
 } from './yearEndDocs';
 import type { YearEndProfile } from './yearEnd';
 
@@ -207,6 +207,48 @@ describe('a list over time', () => {
     const { list: next, added } = addDocs(list, [doc({ text: 'kontoutskrift' }), doc({ text: 'Other text', key: 'bank' }), doc({ text: 'Årsoppgave lån' })]);
     expect(added).toBe(1);
     expect(next.map((d) => d.text)).toEqual(['Kontoutskrift per 31.12.2026', 'Årsoppgave lån']);
+  });
+
+  it('pairs a new list with the old one: the same wording first, then the same account, then one in a range, by the same party, each once', () => {
+    const list = [
+      doc({ text: 'Kontoutskrift eller saldobekreftelse for alle bankkontoer per 31.12.2026', account: '1920–1949', key: 'bank' }),
+      doc({ text: 'Kundereskontro (åpne poster) per 31.12.2026', account: '1500', from: 'me', key: 'ar' }),
+      doc({ text: 'Oppgjørskonto for MVA per 31.12.2026', account: '2740', from: 'me' }),
+      doc({ text: 'MVA-meldingene avstemt', account: '27xx', from: 'me' }),
+      doc({ text: 'Protokoll fra generalforsamlingen' }),
+    ];
+    const m = matchDocs(list, [
+      { text: 'Kontoutskrift for driftskontoen', account: '1920', from: 'client' },
+      { text: 'Kontoutskrift for sparekontoen', account: '1930', from: 'client' },
+      { text: 'Kundeliste med åpne poster', account: '1500', from: 'client' },
+      { text: 'MVA avstemming', account: '27xx', from: 'me' },
+      { text: 'Avstemming av oppgjørskonto', account: '2740', from: 'me' },
+      { text: 'protokoll fra generalforsamlingen.', account: null, from: 'client' },
+    ]);
+    expect(m.map((x) => x && [x.how, x.item.text.slice(0, 20)])).toEqual([
+      ['account', 'Kontoutskrift eller '],
+      null, // the bank item is taken by the first statement
+      null, // the client's list of open items is not your own reconciliation
+      ['account', 'MVA-meldingene avste'], // the same class, exactly, before 2740 within it
+      ['account', 'Oppgjørskonto for MV'],
+      ['same', 'Protokoll fra genera'],
+    ]);
+  });
+
+  it('makes the list over as the new one, keeping what was received or asked for, and only the leftovers chosen', () => {
+    const bank = doc({ text: 'Kontoutskrift for alle bankkontoer', account: '1920–1949', key: 'bank', done: true, doneOn: '2026-12-10', requestedOn: '2026-12-01', note: 'DNB' });
+    const minutes = doc({ text: 'Protokoll', requestedOn: '2026-12-01' });
+    const stock = doc({ text: 'Varetelling', done: true, doneOn: '2026-12-12' });
+    const loans = doc({ text: 'Årsoppgave for lån' });
+    const incoming = [doc({ text: 'Kontoutskrift DNB 1920', account: '1920' }), doc({ text: 'Reiseregninger', note: 'desember' })];
+    const next = replaceDocs([bank, minutes, stock, loans], [{ d: incoming[0], was: bank.id }, { d: incoming[1], was: null }], new Set([stock.id]));
+    expect(next.map((d) => [d.id, d.text, d.done, d.doneOn, d.requestedOn, d.note, d.key])).toEqual([
+      [bank.id, 'Kontoutskrift DNB 1920', true, '2026-12-10', '2026-12-01', 'DNB', 'bank'],
+      [incoming[1].id, 'Reiseregninger', false, null, null, 'desember', undefined],
+      [stock.id, 'Varetelling', true, '2026-12-12', null, '', undefined],
+    ]);
+    // An item that is gone from the list stands for nothing.
+    expect(replaceDocs([loans], [{ d: incoming[1], was: 'gone' }], new Set()).map((d) => d.id)).toEqual([incoming[1].id]);
   });
 
   it('carries last year over with the years moved on, nothing ticked, and not-applicable kept', () => {
