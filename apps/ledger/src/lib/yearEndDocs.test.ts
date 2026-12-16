@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assistantPrompt, defaultDocsDue, DEFAULT_PROMPT, docsDue, promptToKeep, YEAR_MARK,
   addDocs, carryOver, docsSummary, groupDocs, guessGroup, newDoc, parseDocList, readDocs, seasonDocItems, standardDocs, type DocItem,
 } from './yearEndDocs';
 import type { YearEndProfile } from './yearEnd';
@@ -54,12 +55,12 @@ describe('reading a pasted list', () => {
       { text: 'Skattetrekkskonto – saldobekreftelse', account: '1950', group: 'Bank og kontanter', from: null, note: '' },
       { text: 'Kundereskontro per 31.12 avstemt mot 1500', account: null, group: 'Kundefordringer', from: 'me', note: '' },
       { text: 'Vurdering av tap på fordringer', account: '1580', group: 'Kundefordringer', from: null, note: '' },
-      { text: 'Avstemming av MVA-meldinger mot hovedbok', account: '27xx', group: 'Merverdiavgift', from: null, note: '' },
+      { text: 'Avstemming av MVA-meldinger mot hovedbok', account: '27xx', group: 'Merverdiavgift', from: 'me', note: '' },
       { text: 'Oppgjørskonto MVA 2740', account: null, group: 'Merverdiavgift', from: null, note: '' },
     ]);
   });
 
-  it('takes a numbered heading with items indented under it, and its account', () => {
+  it('takes a numbered heading with items indented under it, its account, and its name so two accounts’ documents stay apart', () => {
     const list = parseDocList([
       '1. **Konto 1920 – Bankinnskudd**',
       '   - Kontoutskrift per 31.12',
@@ -68,9 +69,9 @@ describe('reading a pasted list', () => {
       '   - Årsoppgave fra banken',
     ].join('\n'));
     expect(list.map((d) => [d.group, d.account, d.text])).toEqual([
-      ['Bankinnskudd', '1920', 'Kontoutskrift per 31.12'],
-      ['Bankinnskudd', '1920', 'Bekreftelse på renter'],
-      ['Lån', '2220', 'Årsoppgave fra banken'],
+      ['Bankinnskudd', '1920', 'Bankinnskudd: Kontoutskrift per 31.12'],
+      ['Bankinnskudd', '1920', 'Bankinnskudd: Bekreftelse på renter'],
+      ['Lån', '2220', 'Lån: Årsoppgave fra banken'],
     ]);
   });
 
@@ -109,9 +110,94 @@ describe('reading a pasted list', () => {
   it('leaves out an introduction and keeps an account mentioned in a sentence in the text', () => {
     const list = parseDocList('Her er listen:\n- Avstemming av saldo på konto 1920\n- [ ] Varetelling (kunden må telle)');
     expect(list).toEqual([
-      { text: 'Avstemming av saldo på konto 1920', account: '1920', group: null, from: null, note: '' },
+      { text: 'Avstemming av saldo på konto 1920', account: '1920', group: null, from: 'me', note: '' },
       { text: 'Varetelling (kunden må telle)', account: null, group: null, from: 'client', note: '' },
     ]);
+  });
+});
+
+describe('a list of what to ask the client for', () => {
+  it('reads the answer to Ledger’s question as it is asked for: one request a line, account first', () => {
+    const answer = [
+      '- 1920 Kontoutskrift per 31.12.2026',
+      '- 1950 Kontoutskrift for skattetrekkskontoen per 31.12.2026',
+      '- 2220 Årsoppgave for lånet i DNB',
+      '- 1460 Varetelling per 31.12.2026 med antall og innkjøpspris',
+      '- 6300 Bilag som mangler vedlegg: husleie for oktober og november',
+      '- Protokoll fra generalforsamlingen',
+    ].join('\n');
+    expect(parseDocList(answer).map((d) => [d.account, d.text, d.from])).toEqual([
+      ['1920', 'Kontoutskrift per 31.12.2026', null],
+      ['1950', 'Kontoutskrift for skattetrekkskontoen per 31.12.2026', null],
+      ['2220', 'Årsoppgave for lånet i DNB', null],
+      ['1460', 'Varetelling per 31.12.2026 med antall og innkjøpspris', null],
+      ['6300', 'Bilag som mangler vedlegg: husleie for oktober og november', null],
+      [null, 'Protokoll fra generalforsamlingen', null],
+    ]);
+  });
+
+  it('keeps the request, and moves a balance or why it is needed to the note', () => {
+    const list = parseDocList([
+      'Her er dokumentasjonen du bør be kunden om:',
+      '',
+      '1. **Bankinnskudd (1920):** Be kunden om å sende kontoutskrift per 31.12.2026 (saldo kr 245 310,00).',
+      '2. Saldobekreftelse for lånet (konto 2220) – for å bekrefte restgjelden.',
+      '3. Etterspør varetelling per 31.12, saldo 118 400',
+      '4. Leasingavtale for bilen. Dette trengs for å vurdere om leasingen skal balanseføres.',
+      '5. Kvitteringer for reiser i desember, f.eks. fly og hotell.',
+      '',
+      '**Merknader:**',
+      '- Saldoene er hentet fra hovedboken per i dag.',
+      '',
+      'Gi beskjed hvis du vil at jeg lager en e-post til kunden.',
+    ].join('\n'));
+    expect(list.map(({ text, account, from, note }) => ({ text, account, from, note }))).toEqual([
+      { text: 'Bankinnskudd: kontoutskrift per 31.12.2026', account: '1920', from: 'client', note: 'Saldo kr 245 310,00' },
+      { text: 'Saldobekreftelse for lånet', account: '2220', from: null, note: 'For å bekrefte restgjelden' },
+      { text: 'Varetelling per 31.12', account: null, from: 'client', note: 'Saldo 118 400' },
+      { text: 'Leasingavtale for bilen', account: null, from: null, note: 'Dette trengs for å vurdere om leasingen skal balanseføres' },
+      { text: 'Kvitteringer for reiser i desember, f.eks. fly og hotell', account: null, from: null, note: '' },
+    ]);
+  });
+
+  it('tells your own work from what the client sends, unless the line says who', () => {
+    const who = (line: string) => parseDocList(`- ${line}`)[0]?.from;
+    expect(who('Avstem bankkontoen mot kontoutskriften')).toBe('me');
+    expect(who('Bokfør avskrivninger for 2026')).toBe('me');
+    expect(who('Kontroller at MVA er riktig')).toBe('me');
+    expect(who('Kundereskontro avstemt mot hovedboken')).toBe('me');
+    expect(who('Skattekontoen fra Altinn')).toBe('me');
+    expect(who('Saldobalanse fra Tripletex')).toBe('me');
+    expect(who('Kjørebok for 2026')).toBe(null);
+    expect(who('Registreringsbevis for nye biler')).toBe(null);
+    expect(who('Vurdering av tap på kundefordringer')).toBe(null);
+    expect(who('Avstemming av kassen (kunden)')).toBe('client');
+    expect(who('Be kunden om å avstemme kassen')).toBe('client');
+  });
+
+  it('takes an account in brackets anywhere, but not a year', () => {
+    expect(parseDocList('- Lån fra Sparebanken (2220): årsoppgave').map((d) => [d.account, d.text])).toEqual([['2220', 'Lån fra Sparebanken: årsoppgave']]);
+    expect(parseDocList('- Fakturaer for driftsmidler (2026)').map((d) => [d.account, d.text])).toEqual([[null, 'Fakturaer for driftsmidler (2026)']]);
+  });
+});
+
+describe('the question for Tripletex’s assistant', () => {
+  it('asks for what the client must send, as a list, and holds nothing but the year', () => {
+    const q = assistantPrompt(2026);
+    expect(q).toContain('årsoppgjøret for 2026');
+    expect(q).toContain('be kunden om');
+    expect(q).toContain('én linje per dokument');
+    expect(q).toContain('Ikke ta med noe jeg kan hente, avstemme eller beregne selv');
+    expect(q).not.toContain(YEAR_MARK);
+    expect(q).toBe(DEFAULT_PROMPT.replaceAll(YEAR_MARK, '2026'));
+  });
+
+  it('uses your own question, kept with the year as {år} so it works next year', () => {
+    const mine = promptToKeep('Lag en liste for 2026 over det kunden må sende, per 31.12.2026.\r\n', 2026);
+    expect(mine).toBe('Lag en liste for {år} over det kunden må sende, per 31.12.{år}.');
+    expect(assistantPrompt(2027, mine)).toBe('Lag en liste for 2027 over det kunden må sende, per 31.12.2027.');
+    expect(promptToKeep(assistantPrompt(2026), 2026)).toBe('');
+    expect(assistantPrompt(2026, '   ')).toBe(assistantPrompt(2026));
   });
 });
 
@@ -196,3 +282,23 @@ describe('a list over time', () => {
     expect(guessGroup('Varetelling')).toBe('Varelager og prosjekter');
   });
 });
+
+describe('when the documents are due', () => {
+  it('gives two weeks, counted from 1 January when asked before the year ends', () => {
+    expect(defaultDocsDue('2027-01-05', 2026)).toBe('2027-01-19');
+    expect(defaultDocsDue('2026-12-16', 2026)).toBe('2027-01-15');
+    expect(defaultDocsDue('2026-11-20', 2026, 21)).toBe('2027-01-22');
+  });
+
+  it('is the date given, else days after the last ask, and only while something is missing', () => {
+    const items = [doc({ text: 'Bank', requestedOn: '2027-01-04' }), doc({ text: 'Lån', requestedOn: '2027-01-04', remindedOn: '2027-01-10' }), doc({ text: 'Mine', from: 'me' })];
+    expect(docsDue(items, null, '2027-01-20', 2026)).toEqual({ date: '2027-01-24', given: false, daysLeft: 4, overdue: false, missing: 2, asked: true });
+    expect(docsDue(items, '2027-01-15', '2027-01-20', 2026)).toMatchObject({ date: '2027-01-15', given: true, daysLeft: -5, overdue: true });
+    // A date set by hand before asking counts too; with no date and nothing asked there is none.
+    expect(docsDue([doc({ text: 'Bank' })], '2027-01-31', '2027-01-20', 2026)).toMatchObject({ daysLeft: 11, asked: false });
+    expect(docsDue([doc({ text: 'Bank' })], null, '2027-01-20', 2026)).toBeNull();
+    // Everything in (or not needed): nothing is due.
+    expect(docsDue([doc({ text: 'Bank', done: true }), doc({ text: 'Lån', na: true })], '2027-01-15', '2027-01-20', 2026)).toBeNull();
+  });
+});
+

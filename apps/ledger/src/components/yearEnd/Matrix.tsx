@@ -295,7 +295,7 @@ export function describeFocus(f: FocusItem, clientName: (id: string) => string):
     case 'overdue': return { tone: 'danger', icon: FileWarning, title: `${step}: ${name}`, sub: `${f.days} day${f.days === 1 ? '' : 's'} past ${MILESTONE[f.key!].kind === 'deadline' ? 'the deadline' : 'your target'}`, action: 'Open' };
     case 'due': return { tone: f.days <= 7 ? 'warn' : 'neutral', icon: Hourglass, title: `${step}: ${name}`, sub: `Due ${daysText(f.days)}`, action: 'Open' };
     case 'request': return { tone: 'accent', icon: FileWarning, title: f.clientIds.length === 1 ? `Ask ${name} for the year-end documents` : `Ask ${f.clientIds.length} clients for their year-end documents`, sub: 'A list for each client, from its profile', action: 'Request' };
-    case 'remind': return { tone: 'warn', icon: Hourglass, title: `Documents from ${name}`, sub: `Waiting ${f.days} days`, action: 'Remind' };
+    case 'remind': return { tone: 'warn', icon: Hourglass, title: `Documents from ${name}`, sub: `${f.days} day${f.days === 1 ? '' : 's'} past the deadline`, action: 'Remind' };
     case 'week': return { tone: 'accent', icon: CalendarCheck2, title: `${name} is planned for this week`, sub: 'Closing the books', action: 'Open' };
     case 'gf': return { tone: 'neutral', icon: Users, title: `Set the general meeting for ${name}`, sub: `Approval due ${daysText(f.days)}`, action: 'Open' };
     case 'plan': return { tone: 'neutral', icon: CalendarCheck2, title: `${f.clientIds.length} client${f.clientIds.length === 1 ? ' has' : 's have'} no week planned`, sub: 'Ledger can spread them over the weeks you have', action: 'Plan' };

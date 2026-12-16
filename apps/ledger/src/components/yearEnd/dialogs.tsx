@@ -72,7 +72,7 @@ export function SeasonSettingsDialog({ season, open, onOpenChange }: { season: S
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange} title="Season settings" width="max-w-lg"
-        description="How much time you have, when you start, and your own targets. Statutory deadlines can’t be changed here; set an own date on a client’s step for an extension."
+        description="How much time you have, when you start, how long clients have to send documents, and your own targets. Statutory deadlines can’t be changed here; set an own date on a client’s step for an extension."
         footer={<>
           <Button variant="ghost" className="mr-auto text-danger" onClick={() => setRemove(true)}>Remove the {year} season…</Button>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
@@ -86,6 +86,18 @@ export function SeasonSettingsDialog({ season, open, onOpenChange }: { season: S
             <label className="flex flex-col gap-1 text-[12.5px] font-medium text-ink-2">Start closing books from
               <Input type="date" value={onDay(year + 1, s.earliest)} onChange={(e) => isISODate(e.target.value) && setS({ ...s, earliest: md(e.target.value) })} className="num" />
             </label>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <p className="text-[12.5px] font-medium text-ink-2">Documents from clients</p>
+            <label className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-2">
+              Clients get
+              <Input type="number" min={1} max={90} aria-label="Days to send the documents" value={s.docsDays} className="num h-7 w-16"
+                onChange={(e) => setS({ ...s, docsDays: Math.max(1, Math.min(90, Math.round(Number(e.target.value) || 1))) })} />
+              days to send them, unless you give another date when you ask.
+            </label>
+            <p className="-mt-1 text-[11.5px] text-ink-3">Asked before the year ends, the days count from 1 January: the year’s statements and balances only exist from then.</p>
+            <Checkbox checked={s.followUp} onChange={(v) => setS({ ...s, followUp: v })} label="Remind me on the deadline"
+              description="Asking adds a follow-up task due that day: a notification and the morning summary remind you. It is done by itself once everything has come in." />
           </div>
           <div>
             <p className="mb-2 text-[12.5px] font-medium text-ink-2">Your targets</p>

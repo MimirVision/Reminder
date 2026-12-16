@@ -3,38 +3,87 @@
 // the client's profile, from last year's list, from another client's, or from a list you paste in, such as the answer
 // from Tripletex's assistant. Ledger only reads what you paste: nothing is sent anywhere.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import { BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { diffDays, type ISODate } from '../../lib/dates';
+import { diffDays, isISODate, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import { cellText } from '../../lib/importTasks';
 import { readSheet } from '../../lib/sheet';
-import type { Client } from '../../lib/types';
+import { isOpen, type Client } from '../../lib/types';
 import {
-  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsSummary, groupDocs, guessGroup, lastAsked, MAX_DOCS, newDoc, OTHER_GROUP,
-  parseDocList, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type ParsedDoc,
+  addDocs, assistantPrompt, carryOver, DOC_GROUPS, docKey, docsDue, docsSummary, followUpTitle, fromClient, groupDocs, guessGroup, lastAsked, MAX_DOCS, newDoc, OTHER_GROUP,
+  parseDocList, promptToKeep, seasonDocItems, standardDocs, uid, type DocFrom, type DocItem, type DocsDue, type ParsedDoc,
 } from '../../lib/yearEndDocs';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
 import { Input, Segmented, Textarea } from '../../ui/field';
 import { Dialog, Menu, MenuItem, MenuSeparator } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
+import { useUI } from '../ui-state';
 import { Bar } from './bits';
 import type { Season } from './useSeason';
 
 export const WHO_LABEL: Record<DocFrom, string> = { client: 'Client', me: 'You' };
+/** Without a deadline to go by: an item asked about this many days ago is shown as late. */
+const DOCS_LATE = 14;
+
+/**
+ * The follow-up task for a client's documents: due on the deadline, so it reminds you like any other task (a
+ * notification on the day, the morning summary, My Tasks), and done by itself once everything has come in.
+ */
+export function useFollowUp(season: Season) {
+  const { snap, run, patchOccurrence } = useStore();
+  const taskOf = useCallback((client: Client) => {
+    const id = season.current(client).docsTaskId;
+    return id ? snap.occurrences.find((o) => o.id === id) ?? null : null;
+  }, [season, snap.occurrences]);
+
+  /** An open follow-up task due on `due`: the one there is, moved, or a new one. */
+  const schedule = useCallback(async (client: Client, due: ISODate, missing: DocItem[]) => {
+    const description = [
+      `Årsoppgjør ${season.year}: what ${client.name} is to send by ${formatDate(due)}.`, '',
+      ...missing.map((d) => `• ${d.text}`), '', 'Done by itself once everything has come in.',
+    ].join('\n').slice(0, 9000);
+    const task = taskOf(client);
+    if (task && isOpen(task.status)) {
+      if (task.dueDate === due && task.description === description) return true;
+      return patchOccurrence(task.id, { dueDate: due, description });
+    }
+    const created = await run((r) => r.createOccurrence({
+      clientId: client.id, scheduleId: null, title: followUpTitle(client.name), description, taskType: 'follow_up',
+      periodKey: null, periodStart: null, periodEnd: null, dueDate: due, scheduledDueDate: null, status: 'todo', priority: 'normal', tags: ['documents'],
+    }));
+    return !!created && season.update(client, (d) => ({ ...d, docsTaskId: created.id }));
+  }, [season, taskOf, run, patchOccurrence]);
+
+  /** Marks the follow-up task done: everything is in. */
+  const close = useCallback((client: Client) => {
+    const task = taskOf(client);
+    if (task && isOpen(task.status)) void patchOccurrence(task.id, { status: 'done' }, `Everything is in from ${client.name}. Its follow-up task is done.`);
+  }, [taskOf, patchOccurrence]);
+
+  return { taskOf, schedule, close };
+}
 
 /** Changes a client's list. A list made before (among the client's documents) moves into the season on the first change. */
 export function useDocWriter(season: Season) {
   const { run } = useStore();
+  const follow = useFollowUp(season);
   return useCallback(async (client: Client, fn: (items: DocItem[]) => DocItem[]) => {
     const legacy = season.current(client).docIds;
-    const ok = await season.update(client, (d) => ({ ...d, docs: fn(seasonDocItems(d, client.documents)).slice(0, MAX_DOCS), docIds: [] }));
+    let after: DocItem[] = [];
+    const ok = await season.update(client, (d) => {
+      after = fn(seasonDocItems(d, client.documents)).slice(0, MAX_DOCS);
+      return { ...d, docs: after, docIds: [] };
+    });
     if (ok && legacy.length && (client.documents ?? []).some((x) => legacy.includes(x.id))) {
       await run((r) => r.updateClient(client.id, { documents: (client.documents ?? []).filter((x) => !legacy.includes(x.id)) }), { quiet: true });
     }
+    // The last thing the client was to send has come in: nothing to follow up any more.
+    const own = fromClient(after);
+    if (ok && own.length && own.every((d) => d.done)) follow.close(client);
     return ok;
-  }, [season, run]);
+  }, [season, run, follow]);
 }
 
 /** The ready-made lists for a client: the standard one for its profile, and last year's. */
@@ -47,7 +96,7 @@ export function useListSources(season: Season, client: Client) {
 }
 
 /** The status line for an item: in, not needed, asked (and reminded), or not asked yet. */
-export function DocStatus({ d, today, className }: { d: DocItem; today: ISODate; className?: string }) {
+export function DocStatus({ d, today, late, className }: { d: DocItem; today: ISODate; late?: boolean; className?: string }) {
   let text: ReactNode = null, tone = 'text-ink-3', title: string | undefined;
   if (d.na) text = 'not needed';
   else if (d.done) { text = d.doneOn ? `${d.from === 'client' ? 'in' : 'done'} ${formatDate(d.doneOn)}` : d.from === 'client' ? 'in' : 'done'; tone = 'text-ok'; }
@@ -55,7 +104,7 @@ export function DocStatus({ d, today, className }: { d: DocItem; today: ISODate;
     const since = diffDays(today, lastAsked(d)!);
     text = `${d.remindedOn ? 'reminded' : 'asked'} ${formatDate(lastAsked(d)!)}`;
     title = `Asked ${formatDate(d.requestedOn)}${d.remindedOn ? `, reminded ${formatDate(d.remindedOn)}` : ''} · ${diffDays(today, d.requestedOn)} days waiting`;
-    if (since >= 10) tone = 'text-warn';
+    if (late ?? since >= DOCS_LATE) tone = 'text-warn';
   } else if (d.from === 'client') text = 'not asked';
   return text ? <span className={cn('num shrink-0 text-[11.5px]', tone, className)} title={title}>{text}</span> : null;
 }
@@ -88,6 +137,61 @@ function WhoToggle({ from, onChange, disabled }: { from: DocFrom; onChange?: (f:
   );
 }
 
+/** Gives a client's documents a deadline by hand; the follow-up task moves to it (or is added, when follow-ups are on). */
+export function useSetDeadline(season: Season) {
+  const follow = useFollowUp(season);
+  return useCallback(async (client: Client, due: ISODate, items: DocItem[]) => {
+    const ok = await season.update(client, (d) => ({ ...d, docsDueBy: due }));
+    const missing = fromClient(items).filter((d) => !d.done);
+    const task = follow.taskOf(client);
+    if (ok && missing.length && (season.settings.followUp || (task && isOpen(task.status)))) await follow.schedule(client, due, missing);
+    return ok;
+  }, [season, follow]);
+}
+
+/** "Due 15 Jan · in 30 days", or how late it is, with the follow-up task and a way to give another date. */
+function DocDeadline({ season, client, due, items }: { season: Season; client: Client; due: DocsDue | null; items: DocItem[] }) {
+  const { today } = useStore();
+  const ui = useUI();
+  const toast = useToast();
+  const follow = useFollowUp(season);
+  const setDeadline = useSetDeadline(season);
+  const [draft, setDraft] = useState<string | null>(null);
+  const task = follow.taskOf(client);
+  const reminder = task && isOpen(task.status) ? task : null;
+  if (!fromClient(items).some((d) => !d.done)) return null;
+  const save = () => {
+    if (!draft || !isISODate(draft)) return;
+    setDraft(null);
+    void setDeadline(client, draft, items).then((ok) => ok && toast.show(`${client.name}: documents due ${formatDate(draft)}`));
+  };
+  const text = !due ? 'No deadline yet'
+    : due.overdue ? `${-due.daysLeft} day${due.daysLeft === -1 ? '' : 's'} past the deadline (${formatDate(due.date)})`
+      : due.daysLeft === 0 ? `Due today (${formatDate(due.date)})` : `Due ${formatDate(due.date)} · in ${due.daysLeft} day${due.daysLeft === 1 ? '' : 's'}`;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" role="group" aria-label="Deadline for the documents">
+      <span className={cn('inline-flex items-center gap-1.5 font-medium', !due ? 'text-ink-3' : due.overdue ? 'text-danger' : due.daysLeft <= 3 ? 'text-warn' : 'text-ink-2')}>
+        <CalendarClock className="size-3.5" />{text}
+      </span>
+      {due && !due.given && <span className="text-ink-3">{season.settings.docsDays} days after you asked</span>}
+      {reminder && (
+        <button onClick={() => ui.openTask(reminder.id)} className="inline-flex items-center gap-1 text-ink-3 hover:text-accent" title="The follow-up task reminds you on this day, and is done by itself once everything is in">
+          <BellRing className="size-3.5" /> Reminder {reminder.dueDate === today ? 'today' : formatDate(reminder.dueDate)}
+        </button>
+      )}
+      {draft === null ? (
+        <button onClick={() => setDraft(due?.date ?? today)} className="font-medium text-accent hover:underline">{due ? 'Change' : 'Set a deadline'}</button>
+      ) : (
+        <span className="flex items-center gap-1.5">
+          <Input type="date" aria-label="Deadline" value={draft} min={today} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} className="num h-7 w-36" autoFocus />
+          <Button size="sm" variant="primary" onClick={save} disabled={!isISODate(draft)}>Save</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** One client's list: the progress, the items by area, and ways to add to it. */
 export function DocChecklist({ season, client, items, onAsk, onImport }: {
   season: Season; client: Client; items: DocItem[]; onAsk?: () => void; onImport: (tab?: ImportTab) => void;
@@ -99,6 +203,7 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
   const [show, setShow] = useState<'all' | 'open'>('all');
   const [editing, setEditing] = useState<string | null>(null);
   const sum = docsSummary(items, today);
+  const due = docsDue(items, season.current(client).docsDueBy, today, season.year, season.settings.docsDays);
 
   const patch = (id: string, p: Partial<DocItem>) => write(client, (list) => list.map((d) => (d.id === id ? { ...d, ...p } : d)));
   const toggle = (d: DocItem) => void patch(d.id, d.done ? { done: false, doneOn: null } : { done: true, doneOn: today, na: false });
@@ -117,14 +222,13 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
     return (
       <div className="rounded-xl border border-dashed border-line-strong px-4 py-4">
         <p className="text-[13px] font-medium">No document list yet</p>
-        <p className="mt-0.5 text-[12.5px] text-ink-3">Start from a list, then tick each document off as it comes in. Nothing is asked for until you send the email.</p>
+        <p className="mt-0.5 text-[12.5px] text-ink-3">Ask Tripletex’s assistant what to ask {client.name} for and paste its answer, or start from a list. Tick each document off as it comes in; nothing is asked for until you send the email.</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {lastYear.length > 0 && <Button size="sm" variant="primary" onClick={() => addFrom(lastYear, 'last year’s list')}><History /> Last year’s list ({lastYear.length})</Button>}
-          <Button size="sm" variant={lastYear.length ? 'secondary' : 'primary'} onClick={() => addFrom(standard, 'the standard list')}><ListPlus /> Standard list ({standard.length})</Button>
-          <Button size="sm" onClick={() => onImport('paste')}><ClipboardPaste /> Paste a list…</Button>
+          <Button size="sm" variant="primary" onClick={() => onImport('paste')}><Sparkles /> From Tripletex’s assistant…</Button>
+          {lastYear.length > 0 && <Button size="sm" onClick={() => addFrom(lastYear, 'last year’s list')}><History /> Last year’s list ({lastYear.length})</Button>}
+          <Button size="sm" onClick={() => addFrom(standard, 'the standard list')}><ListPlus /> Standard list ({standard.length})</Button>
           <Button size="sm" variant="ghost" onClick={() => onImport('client')}><Users /> Copy from a client…</Button>
         </div>
-        <AssistantTip year={season.year} className="mt-3" />
       </div>
     );
   }
@@ -146,13 +250,15 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
           <MenuItem onSelect={() => addFrom(standard, 'the standard list')} disabled={!newFrom(standard)}><ListPlus /> From the standard list{newFrom(standard) ? ` (${newFrom(standard)} new)` : ''}</MenuItem>
           {lastYear.length > 0 && <MenuItem onSelect={() => addFrom(lastYear, 'last year’s list')} disabled={!newFrom(lastYear)}><History /> From last year’s list{newFrom(lastYear) ? ` (${newFrom(lastYear)} new)` : ''}</MenuItem>}
           <MenuSeparator />
-          <MenuItem onSelect={() => onImport('paste')}><ClipboardPaste /> Paste or import a list…</MenuItem>
+          <MenuItem onSelect={() => onImport('paste')}><Sparkles /> From Tripletex’s assistant or a pasted list…</MenuItem>
           <MenuItem onSelect={() => onImport('client')}><Users /> Copy from another client…</MenuItem>
         </Menu>
         {onAsk && sum.client.total > sum.client.done && (
           <Button size="sm" variant={sum.client.notAsked ? 'primary' : 'secondary'} onClick={onAsk}><Mail /> {sum.client.notAsked ? 'Ask by email' : 'Remind by email'}</Button>
         )}
       </div>
+
+      <DocDeadline season={season} client={client} due={due} items={items} />
 
       {groups.length ? groups.map((g) => {
         const live = g.items.filter((d) => !d.na);
@@ -174,11 +280,11 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
                       {d.note && <span className="block text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{d.note}</span>}
                     </button>
                     <span className="flex shrink-0 items-center gap-2">
-                      <DocStatus d={d} today={today} className="hidden sm:inline" />
+                      <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="hidden sm:inline" />
                       <WhoToggle from={d.from} onChange={(from) => void patch(d.id, { from })} />
                     </span>
                   </div>
-                  <DocStatus d={d} today={today} className="-mt-1 mb-1 block pl-7 sm:hidden" />
+                  <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="-mt-1 mb-1 block pl-7 sm:hidden" />
                   {editing === d.id && (
                     <DocEditor d={d} groups={groupNames(items)} onCancel={() => setEditing(null)} onRemove={() => { setEditing(null); remove(d); }}
                       onSave={(p) => { setEditing(null); void patch(d.id, p); }} />
@@ -260,19 +366,6 @@ function AddLine({ onAdd, disabled }: { onAdd: (d: DocItem) => void; disabled?: 
   );
 }
 
-function AssistantTip({ year, className }: { year: number; className?: string }) {
-  const toast = useToast();
-  const copy = () => navigator.clipboard.writeText(assistantPrompt(year)).then(
-    () => toast.show('Copied. Paste it into Tripletex’s assistant, then paste its answer here.'), () => toast.show('Your browser didn’t allow copying.', { tone: 'error' }));
-  return (
-    <p className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-ink-3', className)}>
-      <Sparkles className="size-3.5 text-accent" />
-      Tripletex’s assistant knows the accounts: ask it for the documentation per account, and paste its answer.
-      <button onClick={() => void copy()} className="inline-flex items-center gap-1 font-medium text-accent hover:underline"><ClipboardCopy className="size-3.5" /> Copy the question</button>
-    </p>
-  );
-}
-
 // ── Importing a list ───────────────────────────────────────────────────────────
 
 export type ImportTab = 'paste' | 'client';
@@ -286,137 +379,246 @@ export function areaFor(p: Pick<ParsedDoc, 'text' | 'account' | 'group'>): strin
   return guessGroup(p.text, p.account);
 }
 
-export function ImportDocsDialog({ season, client, items, tab, onOpenChange }: {
+export function ImportDocsDialog({ season, client, items, tab, onOpenChange, onAsk }: {
   season: Season; client: Client | null; items: DocItem[]; tab: ImportTab | null; onOpenChange: (o: boolean) => void;
+  /** Opens the email to the client, for "Add and ask by email". */
+  onAsk?: () => void;
 }) {
   return (
-    <Dialog open={!!tab && !!client} onOpenChange={onOpenChange} width="max-w-3xl" title={client ? `Add documents for ${client.name}` : 'Add documents'}
-      description="Paste a list from Tripletex’s assistant, an email or a spreadsheet, or copy another client’s. Ledger only reads what you paste; nothing is sent anywhere.">
-      {tab && client && <Importer key={`${client.id}-${tab}`} season={season} client={client} items={items} initial={tab} onDone={() => onOpenChange(false)} />}
+    <Dialog open={!!tab && !!client} onOpenChange={onOpenChange} width="max-w-2xl" title={client ? `What to ask ${client.name} for` : 'What to ask for'}
+      description="Ask Tripletex’s assistant, paste its answer, and check the list. Ledger only reads what you paste; nothing is sent anywhere.">
+      {tab && client && <Importer key={`${client.id}-${tab}`} season={season} client={client} items={items} initial={tab} onAsk={onAsk} onDone={() => onOpenChange(false)} />}
     </Dialog>
   );
 }
 
-const EXAMPLE = `For example:
+const PLACEHOLDER = `- 1920 Kontoutskrift per 31.12
+- 2220 Årsoppgave for lånet
+- Protokoll fra generalforsamlingen
+…`;
 
-## Bank
-- 1920 Bankinnskudd: kontoutskrift per 31.12 (kunde)
-- 1950 Skattetrekkskonto: saldobekreftelse
+function Step({ n, title, done, aside, children }: { n: number; title: string; done?: boolean; aside?: ReactNode; children?: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex gap-3">
+      <span className={cn('num mt-px grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold transition-colors', done ? 'bg-accent text-on-accent' : 'bg-sunken text-ink-2')}>
+        {done ? <Check className="size-3" aria-label="Done" /> : n}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="text-[13px] font-semibold">{title}</h3>
+          {aside}
+        </div>
+        {children && <div className="mt-2">{children}</div>}
+      </div>
+    </section>
+  );
+}
 
-| Konto | Dokumentasjon | Hvem |
-| 2400 | Leverandørreskontro avstemt | Regnskapsfører |`;
+/** The question for Tripletex's assistant: copied in one click, and yours to change; yours is kept for every client. */
+function Question({ season, short, onCopied }: { season: Season; short: boolean; onCopied: () => void }) {
+  const toast = useToast();
+  const { saveSettings } = useStore();
+  const own = season.settings.docsPrompt;
+  const question = assistantPrompt(season.year, own);
+  const [draft, setDraft] = useState<string | null>(null);
+  const copy = () => navigator.clipboard.writeText(question).then(
+    () => { onCopied(); toast.show('Copied. Paste it into Tripletex’s assistant, then paste its answer here.'); },
+    () => toast.show('Your browser didn’t allow copying. Select the question and copy it instead.', { tone: 'error' }));
+  const keep = (text: string, done: string) => void saveSettings({ yearEnd: { ...season.settings, docsPrompt: promptToKeep(text, season.year) } })
+    .then((ok) => { if (ok) { setDraft(null); toast.show(done); } });
 
-function Importer({ season, client, items, initial, onDone }: { season: Season; client: Client; items: DocItem[]; initial: ImportTab; onDone: () => void }) {
+  if (draft !== null) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Textarea aria-label="Your question for Tripletex’s assistant" rows={9} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-[12.5px] leading-relaxed" />
+        <p className="text-[11.5px] text-ink-3">It is kept for every client, and {season.year} moves on with the season. Keep client details out of it: the assistant already has the company open.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => keep(draft, 'Saved. Ledger copies your question from now on.')}>Save the question</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
+          {own && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => keep('', 'Back to Ledger’s question.')}>Use Ledger’s question</Button>}
+        </div>
+      </div>
+    );
+  }
+  if (short) {
+    return <button onClick={() => void copy()} className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"><ClipboardCopy className="size-3.5" /> Copy the question again</button>;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[12.5px] text-ink-2">Open the client in Tripletex, ask its assistant this, and copy the answer. It asks only for what the client has to send, one line each.</p>
+      <pre aria-label="The question" tabIndex={0} className="max-h-36 overflow-y-auto rounded-lg border border-line bg-sunken px-3 py-2 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-ink-2">{question}</pre>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="primary" onClick={() => void copy()}><ClipboardCopy /> Copy the question</Button>
+        <Button size="sm" variant="ghost" onClick={() => setDraft(question)}><Pencil /> Change it</Button>
+        {own && <span className="text-[11.5px] text-ink-3">Your own question</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Some browsers (Firefox) don't let a page read the clipboard; there the box takes Ctrl+V. */
+const canReadClipboard = () => typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
+
+type Row = { i: number; p: ParsedDoc; own: boolean; dup: boolean; text: string; on: boolean };
+
+function ReviewRow({ r, n, onPick, onEdit }: { r: Row; n: number; onPick: (on: boolean) => void; onEdit: (text: string) => void }) {
+  return (
+    <li className="flex items-start gap-2 px-2.5 py-0.5">
+      <input type="checkbox" className="mt-[7px] size-4 shrink-0 accent-[var(--c-accent)]" checked={r.on} aria-label={`Include: ${r.text}`} onChange={(e) => onPick(e.target.checked)} />
+      <AccountChip account={r.p.account} className="mt-[5px]" />
+      <div className="min-w-0 flex-1">
+        <input value={r.text} onChange={(e) => onEdit(e.target.value)} aria-label={`Document ${n}`} maxLength={300}
+          className={cn('h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-[12.5px] hover:border-line focus:border-accent focus:bg-surface focus:outline-none', !r.on && 'text-ink-3')} />
+        {r.p.note && <p className="-mt-0.5 mb-1 px-1.5 text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{r.p.note}</p>}
+      </div>
+    </li>
+  );
+}
+
+function Importer({ season, client, items, initial, onDone, onAsk }: {
+  season: Season; client: Client; items: DocItem[]; initial: ImportTab; onDone: () => void; onAsk?: () => void;
+}) {
   const toast = useToast();
   const write = useDocWriter(season);
   const [tab, setTab] = useState<ImportTab>(initial);
   const [text, setText] = useState('');
   const [other, setOther] = useState('');
-  const [fallback, setFallback] = useState<DocFrom>('client');
-  const [skip, setSkip] = useState<Set<number>>(new Set());
-  const [who, setWho] = useState<Map<number, DocFrom>>(new Map());
+  const [copied, setCopied] = useState(false);
+  const [picked, setPicked] = useState<Map<number, boolean>>(new Map());
+  const [edits, setEdits] = useState<Map<number, string>>(new Map());
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const others = season.rows.filter((r) => r.client.id !== client.id && r.docItems.length);
+  const copying = tab === 'client';
 
   const parsed: ParsedDoc[] = useMemo(() => {
     if (tab === 'paste') return parseDocList(text);
     const src = others.find((r) => r.client.id === other)?.docItems ?? [];
+    // Notes stay with their client: they can hold its balances.
     return src.map((d) => ({ text: d.text, account: d.account, group: d.group, from: d.from, note: '' }));
   }, [tab, text, other, others]);
   const have = useMemo(() => new Set(items.map((d) => docKey(d.text))), [items]);
-  const rows = parsed.map((p, i) => ({ i, p, group: areaFor(p), from: who.get(i) ?? p.from ?? fallback, dup: have.has(docKey(p.text)) }));
-  const chosen = rows.filter((r) => !r.dup && !skip.has(r.i));
+  // Your own work is left out of a pasted list unless you tick it; a list copied from a client comes whole.
+  const rows: Row[] = parsed.map((p, i) => {
+    const own = p.from === 'me', dup = have.has(docKey(p.text));
+    return { i, p, own, dup, text: edits.get(i) ?? p.text, on: !dup && (picked.get(i) ?? (!own || copying)) };
+  });
+  const asks = rows.filter((r) => !r.dup && !r.own);
+  const mine = rows.filter((r) => !r.dup && r.own);
+  const dups = rows.length - asks.length - mine.length;
+  const chosen = rows.filter((r) => r.on && r.text.trim());
   const room = MAX_DOCS - items.length;
-  const reset = () => { setSkip(new Set()); setWho(new Map()); };
+  const reset = () => { setPicked(new Map()); setEdits(new Map()); };
+  const pick = (i: number) => (on: boolean) => setPicked((m) => new Map(m).set(i, on));
+  const edit = (i: number) => (t: string) => setEdits((m) => new Map(m).set(i, t));
+  const take = (t: string) => { setText(t); reset(); };
 
+  const pasteClip = () => navigator.clipboard.readText().then(
+    (t) => (t.trim() ? take(t) : toast.show('The clipboard is empty. Copy the assistant’s answer first.')),
+    () => toast.show('Your browser didn’t allow reading the clipboard. Click in the box and paste with Ctrl+V (⌘V) instead.', { tone: 'error' }));
   const readFile = async (f: File) => {
     try {
-      if (/\.(txt|md|markdown)$/i.test(f.name) || f.type.startsWith('text/plain')) setText(await f.text());
-      else setText((await readSheet(f)).rows.map((r) => r.map((c) => cellText(c ?? null)).join('\t')).join('\n'));
-      reset();
+      if (/\.(txt|md|markdown)$/i.test(f.name) || f.type.startsWith('text/plain')) take(await f.text());
+      else take((await readSheet(f)).rows.map((r) => r.map((c) => cellText(c ?? null)).join('\t')).join('\n'));
     } catch (e) {
       toast.show(e instanceof Error ? e.message : 'That file couldn’t be read.', { tone: 'error' });
     }
   };
-  const add = async () => {
+  const add = async (ask: boolean) => {
     if (!chosen.length) return;
     setBusy(true);
-    const incoming = chosen.slice(0, room).map((r) => newDoc(uid(), { text: r.p.text, account: r.p.account, group: r.group, from: r.from, note: r.p.note }));
+    const incoming = chosen.slice(0, room).map((r) => {
+      const t = r.text.trim();
+      return newDoc(uid(), { text: t, account: r.p.account, group: areaFor({ ...r.p, text: t }), from: r.own ? 'me' : 'client', note: r.p.note });
+    });
     const ok = await write(client, (list) => addDocs(list, incoming).list);
     setBusy(false);
     if (!ok) return;
-    toast.show(`Added ${incoming.length} document${incoming.length === 1 ? '' : 's'} for ${client.name}`);
+    const n = incoming.length;
+    toast.show(`Added ${n} document${n === 1 ? '' : 's'} for ${client.name}`);
     onDone();
+    if (ask) onAsk?.();
   };
+  const toAsk = chosen.filter((r) => !r.own).length;
+
+  const review = rows.length > 0 && (
+    <div className="flex flex-col gap-2">
+      {asks.length > 0 && (
+        <ul aria-label="To ask for" className="max-h-[38vh] overflow-y-auto rounded-lg border border-line py-1">
+          {asks.map((r, k) => <ReviewRow key={r.i} r={r} n={k + 1} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
+        </ul>
+      )}
+      {mine.length > 0 && (
+        <details open={copying || !asks.length} className="group rounded-lg border border-dashed border-line-strong">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12.5px] text-ink-2 [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
+            <span className="flex-1">{copying ? `Your own work (${mine.length})` : `Left out: ${mine.length} that look${mine.length === 1 ? 's' : ''} like your own work`}</span>
+            {!copying && <span className="hidden text-[11.5px] text-ink-3 sm:inline">avstemming, kontroll, from Tripletex or Altinn</span>}
+          </summary>
+          <p className="px-3 pb-1 text-[11.5px] text-ink-3">{copying ? 'Kept on the list as yours, not asked for.' : 'Tick any you want on the list; they are kept as yours, not asked for.'}</p>
+          <ul aria-label="Your own work" className="max-h-[24vh] overflow-y-auto pb-1">
+            {mine.map((r, k) => <ReviewRow key={r.i} r={r} n={asks.length + k + 1} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
+          </ul>
+        </details>
+      )}
+      {dups > 0 && <p className="text-[12px] text-ink-3">{dups} already on the list, left out.</p>}
+      {chosen.length > room && <p className="text-[12px] text-warn">A list holds up to {MAX_DOCS} documents: the first {room} will be added.</p>}
+    </div>
+  );
 
   return (
-    <div className="flex flex-col gap-4">
-      <Segmented label="Source" value={tab} onChange={(t) => { setTab(t); reset(); }} options={[{ value: 'paste', label: 'Paste or file' }, { value: 'client', label: 'Another client' }]} />
+    <div className="flex flex-col gap-5">
+      <Segmented label="Source" value={tab} onChange={(t) => { setTab(t); reset(); }}
+        options={[{ value: 'paste', label: 'Tripletex or a pasted list' }, { value: 'client', label: 'Another client' }]} />
+
       {tab === 'paste' ? (
-        <div className="flex flex-col gap-2">
-          <Textarea aria-label="The list" rows={7} value={text} placeholder={EXAMPLE} onChange={(e) => { setText(e.target.value); reset(); }} className="text-[12.5px]" />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Button size="sm" variant="ghost" onClick={() => file.current?.click()}><FileUp /> Choose a file…</Button>
-            <input ref={file} type="file" hidden accept=".txt,.md,.csv,.xlsx,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(f); }} />
-            <span className="text-[11.5px] text-ink-3">Text, CSV or Excel (.xlsx)</span>
-          </div>
-          <AssistantTip year={season.year} />
-        </div>
-      ) : (
-        <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Copy the list from
-          <select value={other} onChange={(e) => { setOther(e.target.value); reset(); }} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-[13px]">
-            <option value="">Choose a client…</option>
-            {others.map((r) => <option key={r.client.id} value={r.client.id}>{r.client.name} ({r.docItems.length})</option>)}
-          </select>
-          {!others.length && <span className="text-[11.5px] font-normal text-ink-3">No other client in the season has a list yet.</span>}
-        </label>
-      )}
-
-      {rows.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="flex-1 text-[12.5px] text-ink-2"><span className="num font-semibold text-ink">{chosen.length}</span> of {rows.length} to add
-              {rows.some((r) => r.dup) && <span className="text-ink-3"> · {rows.filter((r) => r.dup).length} already on the list</span>}</p>
-            {tab === 'paste' && (
-              <span className="flex items-center gap-2 text-[12px] text-ink-3">Unmarked ones come from
-                <Segmented label="Unmarked ones come from" value={fallback} onChange={setFallback} options={[{ value: 'client', label: 'Client' }, { value: 'me', label: 'You' }]} />
-              </span>
-            )}
-          </div>
-          <div className="max-h-[40vh] overflow-y-auto rounded-lg border border-line">
-            {groupDocs(rows.map((r) => ({ ...r, account: r.p.account }))).map((g) => (
-              <div key={g.group}>
-                <p className="sticky top-0 border-b border-line/70 bg-surface/95 px-3 py-1 text-[11.5px] font-semibold text-ink-2 backdrop-blur">{g.group}</p>
-                <ul>
-                  {g.items.map((r) => {
-                    const on = !r.dup && !skip.has(r.i);
-                    return (
-                      <li key={r.i} className="flex items-start gap-2.5 px-3 py-1.5">
-                        <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--c-accent)]" checked={on} disabled={r.dup} aria-label={r.p.text}
-                          onChange={(e) => setSkip((s) => { const n = new Set(s); if (e.target.checked) n.delete(r.i); else n.add(r.i); return n; })} />
-                        <AccountChip account={r.p.account} className="mt-px" />
-                        <span className={cn('min-w-0 flex-1 text-[12.5px] [overflow-wrap:anywhere]', !on && 'text-ink-3', r.dup && 'line-through')}>
-                          {r.p.text}{r.p.note && <span className="block text-[11.5px] text-ink-3">{r.p.note}</span>}
-                        </span>
-                        {r.dup ? <span className="shrink-0 text-[11px] text-ink-3">on the list</span>
-                          : <WhoToggle from={r.from} onChange={(f) => setWho((m) => new Map(m).set(r.i, f))} disabled={!on} />}
-                      </li>
-                    );
-                  })}
-                </ul>
+        <>
+          <Step n={1} title="Ask Tripletex’s assistant" done={copied || !!text.trim()} aside={text.trim() ? <Question season={season} short onCopied={() => setCopied(true)} /> : undefined}>
+            {!text.trim() && <Question season={season} short={false} onCopied={() => setCopied(true)} />}
+          </Step>
+          <Step n={2} title="Paste its answer" done={rows.length > 0}>
+            <div className="flex flex-col gap-2">
+              <Textarea aria-label="The list" rows={text.trim() ? 4 : 5} value={text} placeholder={PLACEHOLDER} onChange={(e) => take(e.target.value)} className="text-[12.5px]" />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+                {canReadClipboard() && <Button size="sm" onClick={() => void pasteClip()}><ClipboardPaste /> Paste from the clipboard</Button>}
+                <Button size="sm" variant="ghost" onClick={() => file.current?.click()}><FileUp /> Choose a file…</Button>
+                <input ref={file} type="file" hidden accept=".txt,.md,.csv,.xlsx,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(f); }} />
+                <span className="text-[11.5px] text-ink-3">Or a list from an email or a spreadsheet (text, CSV or .xlsx).</span>
               </div>
-            ))}
-          </div>
-          {chosen.length > room && <p className="text-[12px] text-warn">A list holds up to {MAX_DOCS} documents: the first {room} will be added.</p>}
-        </div>
+              {text.trim() && !rows.length && <p className="text-[12.5px] text-ink-3">No documents found in that. One per line, a bullet list or a table works.</p>}
+            </div>
+          </Step>
+          {rows.length > 0 && (
+            <Step n={3} title="Check what to ask for" aside={<span className="text-[12px] text-ink-3">Click a line to change its wording; it goes in the email as it reads here.</span>}>
+              {review}
+            </Step>
+          )}
+        </>
+      ) : (
+        <>
+          <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Copy the list from
+            <select value={other} onChange={(e) => { setOther(e.target.value); reset(); }} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-[13px]">
+              <option value="">Choose a client…</option>
+              {others.map((r) => <option key={r.client.id} value={r.client.id}>{r.client.name} ({r.docItems.length})</option>)}
+            </select>
+            {!others.length && <span className="text-[11.5px] font-normal text-ink-3">No other client in the season has a list yet.</span>}
+          </label>
+          {review}
+        </>
       )}
-      {tab === 'paste' && text.trim() && !rows.length && <p className="text-[12.5px] text-ink-3">No documents found in that text. One per line, a bullet list or a table works.</p>}
 
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+      <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-5 py-3">
+        <p className="mr-auto text-[12.5px] text-ink-2" aria-live="polite">
+          {rows.length > 0 && <><span className="num font-semibold text-ink">{toAsk}</span> to ask for{chosen.length > toAsk && <span className="text-ink-3"> · {chosen.length - toAsk} of your own</span>}</>}
+        </p>
         <Button variant="ghost" onClick={onDone}>Cancel</Button>
-        <Button variant="primary" loading={busy} disabled={!chosen.length || room <= 0} onClick={() => void add()}><Copy /> Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</Button>
+        {onAsk && toAsk > 0
+          ? <>
+            <Button loading={busy} disabled={room <= 0} onClick={() => void add(false)}>Add {chosen.length}</Button>
+            <Button variant="primary" loading={busy} disabled={room <= 0} onClick={() => void add(true)}><Mail /> Add and ask by email</Button>
+          </>
+          : <Button variant="primary" loading={busy} disabled={!chosen.length || room <= 0} onClick={() => void add(false)}><Copy /> Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</Button>}
       </div>
     </div>
   );

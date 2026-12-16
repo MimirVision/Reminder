@@ -121,10 +121,12 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
   await expect(docs.getByRole('checkbox', { name: /^Mark as not in: Kontoutskrift eller saldobekreftelse/ })).toBeVisible();
   await expect(docs.getByText(/^1 of \d+ in place/)).toBeVisible();
 
-  // A list pasted from Tripletex's assistant: a table with account, name, documentation and who.
+  // What to ask for, from Tripletex's assistant: your own work in its answer is left out unless you tick it, and a
+  // line can be reworded before it goes on the list.
   await docs.getByRole('button', { name: 'Add documents' }).click();
-  await page.getByRole('menuitem', { name: /Paste or import a list/ }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add documents for Åsgard Helse AS' });
+  await page.getByRole('menuitem', { name: /From Tripletex’s assistant/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'What to ask Åsgard Helse AS for' });
+  await expect(dialog.getByLabel('The question')).toContainText(/Jeg skal gjøre årsoppgjøret for \d{4}/);
   await dialog.getByLabel('The list').fill([
     'Her er dokumentasjonen du trenger for årsoppgjøret:',
     '',
@@ -132,23 +134,33 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
     '|---|---|---|---|---|',
     '| 2050 | Annen egenkapital | Avstemming av egenkapitalen | Regnskapsfører | Egenkapital |',
     '| 7140 | Reisekostnad | Reiseregninger for desember | Kunde | |',
+    '| 1920 | Bankinnskudd | Be kunden om kontoutskrift per 31.12 (saldo 245 310,00) | | |',
   ].join('\n'));
-  await expect(dialog.getByText(/^2 of 2 to add/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Add 2 documents' }).click();
-  // The account name and the documentation are read together.
+  await expect(dialog.getByText(/^2 to ask for$/)).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Document 2' })).toHaveValue('Bankinnskudd: Kontoutskrift per 31.12');
+  await dialog.getByRole('textbox', { name: 'Document 2' }).fill('Kontoutskrift for driftskontoen per 31.12');
+  await dialog.getByText(/^Left out: 1 that looks like your own work/).click();
+  await dialog.getByRole('checkbox', { name: 'Include: Annen egenkapital: Avstemming av egenkapitalen' }).check();
+  await expect(dialog.getByText(/^2 to ask for · 1 of your own$/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add 3' }).click();
+  // The account name and the documentation are read together; your own work is kept as yours.
   await expect(docs.getByText('Reisekostnad: Reiseregninger for desember')).toBeVisible();
+  await expect(docs.getByText('Kontoutskrift for driftskontoen per 31.12')).toBeVisible();
+  await expect(docs.getByText('Saldo 245 310,00')).toBeVisible();
+  await expect(docs.getByText('Annen egenkapital: Avstemming av egenkapitalen')).toBeVisible();
 
   // Asked for by email: the client's part of the list goes in the email, and each item is marked as asked.
   await docs.getByRole('button', { name: 'Ask by email' }).click();
   const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
   await expect(wizard.getByLabel('Subject')).toHaveValue(/Årsoppgjøret for \d{4} – Åsgard Helse AS/);
   await expect(wizard.getByLabel('Email')).toHaveValue(/Reiseregninger for desember/);
+  await expect(wizard.getByLabel('Email')).toHaveValue(/Kontoutskrift for driftskontoen per 31\.12/);
   await expect(wizard.getByLabel('Email')).not.toHaveValue(/Avstemming av egenkapitalen/);
   await wizard.getByRole('button', { name: /^Open email/ }).click();
   await expect(wizard.getByText('Asked 1 client')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { mail: string }).mail)).toMatch(/^mailto:.*Reiseregninger/);
   await wizard.getByText('Close', { exact: true }).click();
-  await expect(docs.getByText(/^Waiting for \d+ · 0 days$/)).toBeVisible();
+  await expect(docs.getByText(/^Waiting for \d+ · due \d+ Jan \d{4}$/)).toBeVisible();
 
   // Every client without a list gets one in one go.
   await page.getByRole('button', { name: /^Make \d+ lists$/ }).click();
@@ -166,3 +178,58 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
   await docs.getByRole('button', { name: /^Åsgard Helse AS: 2 of \d+ in$/ }).click();
   await expect(docs.getByRole('checkbox', { name: 'Mark as not in: Reisekostnad: Reiseregninger for desember' })).toBeVisible();
 });
+
+test('a document deadline: two weeks or a date of your own, a follow-up task that reminds you, moves with the date and is done by itself', async ({ page }) => {
+  await page.addInitScript(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { if (!this.href.startsWith('mailto:')) click.call(this); };
+  });
+  type Snap = { clients: { id: string; name: string }[]; occurrences: { title: string; dueDate: string; status: string; clientId: string }[]; yearEnds: { clientId: string; year: number; data: { docsDueBy?: string; docsTaskId?: string } }[] };
+  const snap = () => page.evaluate(() => JSON.parse(localStorage.getItem('ledger-demo-v1')!) as Snap);
+  const task = async () => (await snap()).occurrences.find((o) => o.title === 'Follow up: year-end documents from Kystlys Regnskapsdata AS');
+
+  await page.goto('/year-end');
+  await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
+  const year = Number((await page.getByRole('heading', { name: /^Årsoppgjør \d{4}$/ }).textContent())!.slice(-4));
+  await page.getByRole('tab', { name: /^Documents/ }).click();
+  const docs = page.getByRole('region', { name: 'Documents' });
+  await docs.getByRole('button', { name: /^Kystlys Regnskapsdata AS:/ }).click();
+  await docs.getByRole('button', { name: /^From Tripletex’s assistant/ }).click();
+  const importer = page.getByRole('dialog', { name: 'What to ask Kystlys Regnskapsdata AS for' });
+  await importer.getByLabel('The list').fill('- Kontoutskrift per 31.12\n- Saldo på lånet per 31.12');
+  await importer.getByRole('button', { name: 'Add and ask by email' }).click();
+
+  // Asking: two weeks by default (from 1 January when asked before the year ends), or a date of your own.
+  const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
+  const deadline = wizard.getByLabel('Deadline');
+  expect(await deadline.inputValue()).toMatch(new RegExp(`^${year + 1}-`));
+  await deadline.fill(`${year + 1}-01-20`);
+  await expect(wizard.getByRole('checkbox', { name: /^Remind me on 20 Jan \d{4} if anything is still missing/ })).toBeChecked();
+  await expect(wizard.getByLabel('Email')).toHaveValue(/20\. januar/);
+  await wizard.getByRole('button', { name: /^Open email/ }).click();
+  await wizard.getByText('Close', { exact: true }).click();
+
+  const due = docs.getByRole('group', { name: 'Deadline for the documents' });
+  await expect(due).toContainText(`Due 20 Jan ${year + 1}`);
+  await expect(due.getByRole('button', { name: /^Reminder/ })).toBeVisible();
+  await expect.poll(async () => (await task())?.dueDate).toBe(`${year + 1}-01-20`);
+  await expect(docs.getByText(/^Waiting for 2 · due 20 Jan/)).toBeVisible();
+
+  // A new date moves the reminder with it.
+  await due.getByRole('button', { name: 'Change' }).click();
+  await due.getByLabel('Deadline').fill(`${year + 1}-01-27`);
+  await due.getByRole('button', { name: 'Save' }).click();
+  await expect(due).toContainText(`Due 27 Jan ${year + 1}`);
+  await expect.poll(async () => (await task())?.dueDate).toBe(`${year + 1}-01-27`);
+
+  // The reminder is a task like any other, and is done by itself once everything has come in.
+  await due.getByRole('button', { name: /^Reminder/ }).click();
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Title' })).toHaveValue('Follow up: year-end documents from Kystlys Regnskapsdata AS');
+  await page.keyboard.press('Escape');
+  await docs.getByRole('checkbox', { name: 'Mark as in: Kontoutskrift per 31.12' }).click();
+  await docs.getByRole('checkbox', { name: 'Mark as in: Saldo på lånet per 31.12' }).click();
+  await expect(page.getByText('Everything is in from Kystlys Regnskapsdata AS. Its follow-up task is done.')).toBeVisible();
+  await expect.poll(async () => (await task())?.status).toBe('done');
+  await expect(docs.getByRole('group', { name: 'Deadline for the documents' })).toHaveCount(0);
+});
+

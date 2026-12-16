@@ -4,31 +4,32 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check, ChevronRight, ClipboardList, Copy, FileCheck2, FileText, Hourglass, ListPlus, Mail, Search, SkipForward, UserRound } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { addDays, diffDays, maxDate, type ISODate } from '../../lib/dates';
+import { diffDays, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import type { Lang } from '../../lib/documentRequest';
 import type { Client } from '../../lib/types';
 import {
-  addDocs, carryOver, docKey, docsSummary, fromClient, groupDocs, lastAsked, MAX_DOCS, newDoc, standardDocs, uid, type DocItem,
+  addDocs, carryOver, defaultDocsDue, docKey, docsSummary, fromClient, groupDocs, lastAsked, MAX_DOCS, newDoc, standardDocs, uid, type DocItem,
 } from '../../lib/yearEndDocs';
 import { yearEndRequestEmail } from '../../lib/yearEndTexts';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
-import { Input, Segmented, Textarea } from '../../ui/field';
+import { Checkbox, Input, Segmented, Textarea } from '../../ui/field';
 import { Dialog } from '../../ui/overlay';
 import { EmptyState } from '../../ui/states';
 import { useToast } from '../../ui/toast';
 import { Bar, FormPill, Panel } from './bits';
-import { AccountChip, DocBar, DocChecklist, ImportDocsDialog, TickBox, useDocWriter, WHO_LABEL, type ImportTab } from './DocList';
+import { AccountChip, DocBar, DocChecklist, ImportDocsDialog, TickBox, useDocWriter, useFollowUp, WHO_LABEL, type ImportTab } from './DocList';
 import type { Season, SeasonRow } from './useSeason';
 
-type Filter = 'all' | 'waiting' | 'notAsked' | 'mine' | 'noList' | 'complete';
+type Filter = 'all' | 'overdue' | 'waiting' | 'notAsked' | 'mine' | 'noList' | 'complete';
 type View = 'clients' | 'missing';
 const VIEW_KEY = 'ledger-year-end-docs-view';
 
 const matches = (f: Filter, r: SeasonRow) => {
   const s = r.docs;
   switch (f) {
+    case 'overdue': return !!r.docsDue?.overdue;
     case 'waiting': return s.client.requested > 0 && s.client.done < s.client.total && s.waitingDays !== null;
     case 'notAsked': return s.client.notAsked > 0;
     case 'mine': return s.mine.done < s.mine.total;
@@ -64,11 +65,12 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
       s,
       waitingDocs: items.filter((d) => !d.na && !d.done && d.from === 'client' && d.requestedOn).length,
       waitingClients: waitingRows.length,
-      longest: Math.max(0, ...waitingRows.map((r) => r.docs.waitingDays ?? 0)),
+      overdue: rows.filter((r) => r.docsDue?.overdue),
+      nextDue: waitingRows.map((r) => r.docsDue?.date).filter((d): d is ISODate => !!d).sort()[0] ?? null,
       notAskedClients: rows.filter((r) => matches('notAsked', r)).length,
       noList: rows.filter((r) => !r.docItems.length),
       toAsk: rows.filter((r) => r.docs.client.requested === 0 && r.views.some((v) => v.key === 'docs' && (v.state === 'todo' || v.state === 'doing'))),
-      toRemind: rows.filter((r) => r.docs.sinceAsked !== null && r.docs.sinceAsked >= 7),
+      toRemind: rows.filter((r) => r.docsDue?.overdue && r.docsDue.asked),
     };
   }, [rows, today]);
 
@@ -85,6 +87,7 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
   if (!rows.length) return <EmptyState icon={FileText} title="No clients in the season" />;
   const FILTERS: { id: Filter; label: string; n: number }[] = [
     { id: 'all', label: 'All', n: rows.length },
+    { id: 'overdue', label: 'Past the deadline', n: totals.overdue.length },
     { id: 'waiting', label: 'Waiting on client', n: totals.waitingClients },
     { id: 'notAsked', label: 'Not asked', n: totals.notAskedClients },
     { id: 'mine', label: 'Your part open', n: rows.filter((r) => matches('mine', r)).length },
@@ -99,9 +102,10 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
           sub={totals.s.total ? `${Math.round((totals.s.done / totals.s.total) * 100)} % of the season’s documentation` : 'No lists yet'}>
           <Bar done={totals.s.done} total={totals.s.total} className="mt-2" />
         </Tile>
-        <Tile icon={Hourglass} label="Waiting on clients" tone={totals.longest >= 21 ? 'warn' : undefined}
+        <Tile icon={Hourglass} label="Waiting on clients" tone={totals.overdue.length ? 'warn' : undefined}
           value={<span className="num">{totals.waitingDocs}</span>}
-          sub={totals.waitingClients ? `from ${totals.waitingClients} client${totals.waitingClients === 1 ? '' : 's'} · longest ${totals.longest} days` : 'Nothing awaited'}
+          sub={!totals.waitingClients ? 'Nothing awaited' : [`from ${totals.waitingClients} client${totals.waitingClients === 1 ? '' : 's'}`,
+            totals.overdue.length ? `${totals.overdue.length} past the deadline` : totals.nextDue ? `first due ${formatDate(totals.nextDue)}` : ''].filter(Boolean).join(' · ')}
           action={totals.toRemind.length > 0 && <Button size="sm" onClick={() => onRequest(totals.toRemind.map((r) => r.client.id))}><Mail /> Remind {totals.toRemind.length}</Button>} />
         <Tile icon={Mail} label="Not asked for yet" value={<span className="num">{totals.s.client.notAsked}</span>}
           sub={totals.notAskedClients || totals.noList.length ? [totals.notAskedClients && `${totals.notAskedClients} client${totals.notAskedClients === 1 ? '' : 's'}`, totals.noList.length && `${totals.noList.length} without a list`].filter(Boolean).join(' · ') : 'Every client has been asked'}
@@ -143,7 +147,8 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
           ? <ByClient season={season} rows={shown} open={open} setOpen={setOpen} onRequest={onRequest} onOpen={onOpen} onImport={(id, tab) => setImporting({ id, tab })} />
           : <Missing season={season} rows={shown} needle={needle} onOpen={onOpen} />}
       </Panel>
-      <ImportDocsDialog season={season} client={importRow?.client ?? null} items={importRow?.docItems ?? []} tab={importing?.tab ?? null} onOpenChange={(o) => !o && setImporting(null)} />
+      <ImportDocsDialog season={season} client={importRow?.client ?? null} items={importRow?.docItems ?? []} tab={importing?.tab ?? null} onOpenChange={(o) => !o && setImporting(null)}
+        onAsk={importRow ? () => onRequest([importRow.client.id]) : undefined} />
     </div>
   );
 }
@@ -176,9 +181,11 @@ function statusLine(r: SeasonRow): { text: string; tone: string } {
     return { text: `All in${last ? ` ${formatDate(last)}` : ''}`, tone: 'text-ok' };
   }
   const waiting = s.client.total - s.client.done - s.client.notAsked;
+  const due = r.docsDue;
+  if (due?.overdue) return { text: `${due.missing} missing · ${-due.daysLeft} day${due.daysLeft === -1 ? '' : 's'} late`, tone: 'text-danger' };
   if (waiting > 0) {
-    const since = s.sinceAsked ?? 0;
-    return { text: `Waiting for ${waiting} · ${s.waitingDays} days`, tone: since >= 10 ? 'text-warn' : 'text-ink-2' };
+    if (!due) return { text: `Waiting for ${waiting}`, tone: 'text-ink-2' };
+    return { text: `Waiting for ${waiting} · ${due.daysLeft === 0 ? 'due today' : `due ${formatDate(due.date)}`}`, tone: due.daysLeft <= 3 ? 'text-warn' : 'text-ink-2' };
   }
   if (s.client.notAsked > 0) return { text: `${s.client.notAsked} not asked for`, tone: 'text-ink-2' };
   return { text: `Your part: ${s.mine.total - s.mine.done} left`, tone: 'text-ink-2' };
@@ -215,7 +222,7 @@ function ByClient({ season, rows, open, setOpen, onRequest, onOpen, onImport }: 
               </span>
               <span className="ml-auto flex items-center gap-1.5">
                 <Button size="sm" variant="ghost" onClick={() => onOpen(r)}>Year-end</Button>
-                {(s.client.total > s.client.done || !r.docItems.length) && <Button size="sm" onClick={() => onRequest([r.client.id])}><Mail /> {ask ? 'Ask' : 'Remind'}</Button>}
+                {(s.client.total > s.client.done || !r.docItems.length) && <Button size="sm" variant={r.docsDue?.overdue ? 'primary' : 'secondary'} onClick={() => onRequest([r.client.id])}><Mail /> {ask ? 'Ask' : 'Remind'}</Button>}
               </span>
             </div>
             {isOpen && (
@@ -308,10 +315,13 @@ function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: stri
   const { snap, today, clientById, saveSettings } = useStore();
   const toast = useToast();
   const write = useDocWriter(season);
+  const follow = useFollowUp(season);
+  const [remind, setRemind] = useState(season.settings.followUp);
   const [i, setI] = useState(0);
   const [asked, setAsked] = useState(0);
   const [lang, setLang] = useState<Lang>((snap.workspace.settings.documentRequestLang as Lang) ?? 'nb');
-  const [by, setBy] = useState<ISODate>(() => maxDate(addDays(today, 14), `${season.year + 1}-01-20`));
+  // Two weeks (the season's setting), counted from 1 January when asked before the year ends.
+  const [by, setBy] = useState<ISODate>(() => defaultDocsDue(today, season.year, season.settings.docsDays));
   const clients = useMemo(() => clientIds.map((id) => clientById.get(id)).filter((c): c is Client => !!c), [clientIds, clientById]);
   const client = clients[i];
   const row = season.rows.find((r) => r.client.id === client?.id);
@@ -339,7 +349,7 @@ function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: stri
       <div className="flex flex-col items-center gap-3 py-8 text-center">
         <span className="flex size-11 items-center justify-center rounded-full bg-ok-soft text-ok"><Check className="size-5" /></span>
         <p className="text-[14px] font-semibold">{asked ? `Asked ${asked} client${asked === 1 ? '' : 's'}` : 'Nothing was sent'}</p>
-        <p className="max-w-sm text-[12.5px] text-ink-3">The Documents tab shows what has arrived, and reminds you of anyone still waiting after ten days.</p>
+        <p className="max-w-sm text-[12.5px] text-ink-3">Tick the documents off as they arrive. {remind ? `On ${formatDate(by)} a follow-up task reminds you of anything still missing.` : `Clients still missing something after ${formatDate(by)} show as past the deadline.`}</p>
         <Button onClick={onDone}>Close</Button>
       </div>
     );
@@ -359,8 +369,13 @@ function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: stri
       const base = plan.fresh.length && !list.length ? addDocs(list, plan.fresh).list : list;
       return base.map((d) => (ids.has(d.id) ? (d.requestedOn ? { ...d, remindedOn: today } : { ...d, requestedOn: today }) : d));
     }).then((ok) => ok && season.update(client, (d) => ({
-      ...d, docsRequestedOn: d.docsRequestedOn ?? today, checklist: { ...d.checklist, 'plan-docs': { done: true, on: today } },
-    })));
+      ...d, docsRequestedOn: d.docsRequestedOn ?? today, docsDueBy: by, checklist: { ...d.checklist, 'plan-docs': { done: true, on: today } },
+    }))).then(async (ok) => {
+      // The follow-up task reminds you on the deadline; a reminder email moves it to the new date.
+      const task = follow.taskOf(client);
+      if (ok && (remind || (task && task.status !== 'done' && task.status !== 'cancelled'))) await follow.schedule(client, by, plan.ask);
+      return ok;
+    });
   };
   const send = async () => {
     if (!chosen.length) return;
@@ -411,11 +426,13 @@ function Wizard({ season, clientIds, onDone }: { season: Season; clientIds: stri
             <Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="client@example.no" />
           </label>
           <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Would like them by
+            <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Deadline
               <Input type="date" value={by} min={today} onChange={(e) => e.target.value && setBy(e.target.value)} className="num w-40" />
             </label>
             <Segmented label="Language" value={lang} onChange={(v) => { setLang(v); setEdited(null); }} options={[{ value: 'nb', label: 'Norsk' }, { value: 'en', label: 'English' }]} />
           </div>
+          <Checkbox checked={remind} onChange={setRemind} label={`Remind me on ${formatDate(by)} if anything is still missing`}
+            description="A follow-up task, due that day. It is done by itself once everything has come in." />
         </div>
         <div className="flex flex-col gap-2">
           <Input aria-label="Subject" value={mail.subject} onChange={(e) => setEdited({ ...mail, subject: e.target.value })} className="font-medium" />

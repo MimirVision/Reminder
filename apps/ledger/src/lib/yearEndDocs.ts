@@ -2,7 +2,7 @@
 // yourself, per area of the balance sheet, ticked off as it comes in. A list starts from a standard list (from the
 // client's profile), from last year's list, or from a list you paste in: from Tripletex's assistant, an email or a
 // spreadsheet. It is stored with the client's season (ledger_year_ends.data), so it needs no database change.
-import { diffDays, isISODate, type ISODate } from './dates';
+import { addDays, diffDays, isISODate, type ISODate } from './dates';
 import type { ClientDocument } from './types';
 import type { YearEndProfile } from './yearEnd';
 
@@ -278,6 +278,50 @@ export function docsSummary(items: DocItem[], today: ISODate): DocsSummary {
   };
 }
 
+// ── When the documents are due ─────────────────────────────────────────────────
+
+/** Days a client has to send the documents, unless you give another date: two weeks. */
+export const DOCS_DAYS = 14;
+
+/**
+ * The deadline a request gets unless you choose another: `days` after asking. Asked before the year has ended, the
+ * days count from 1 January, since the year's statements and balances only exist from then.
+ */
+export function defaultDocsDue(asked: ISODate, year: number, days = DOCS_DAYS): ISODate {
+  const from = asked > `${year}-12-31` ? asked : `${year + 1}-01-01`;
+  return addDays(from, days);
+}
+
+export interface DocsDue {
+  date: ISODate;
+  /** A date given when asking, or set by hand; false: worked out from when you asked. */
+  given: boolean;
+  /** Negative once it has passed. */
+  daysLeft: number;
+  overdue: boolean;
+  /** What the client still has to send. */
+  missing: number;
+  /** Anything of it asked for yet. */
+  asked: boolean;
+}
+
+/**
+ * When the client's documents are due and whether they are late: the date given when asking (or set by hand), else
+ * `days` after the last time you asked. Null when nothing is awaited from the client, or there is no date yet.
+ */
+export function docsDue(items: DocItem[], dueBy: ISODate | null, today: ISODate, year: number, days = DOCS_DAYS): DocsDue | null {
+  const missing = fromClient(items).filter((d) => !d.done);
+  if (!missing.length) return null;
+  const asks = missing.map(lastAsked).filter((d): d is ISODate => !!d).sort();
+  const date = dueBy ?? (asks.length ? defaultDocsDue(asks[asks.length - 1], year, days) : null);
+  if (!date) return null;
+  const daysLeft = diffDays(date, today);
+  return { date, given: !!dueBy, daysLeft, overdue: daysLeft < 0, missing: missing.length, asked: asks.length > 0 };
+}
+
+/** The follow-up task's title. It names no year-end step, so the season doesn't take it for one. */
+export const followUpTitle = (clientName: string) => `Follow up: year-end documents from ${clientName}`.slice(0, 200);
+
 // ── Reading a pasted list ──────────────────────────────────────────────────────
 
 export interface ParsedDoc { text: string; account: string | null; group: string | null; from: DocFrom | null; note: string }
@@ -287,8 +331,27 @@ const CHECKBOX = /^\[[ xX✓]?\]\s*/;
 const ACCOUNT = String.raw`(?:\d{4}(?:\s*[-–]\s*\d{4})?|\d{2}xx|\d{3}x)`;
 const LEADING_ACCOUNT = new RegExp(String.raw`^(?:konto(?:nr\.?)?\s*|kto\.?\s*)?(${ACCOUNT})(?=[\s:.\-–—)]|$)[\s:.\-–—)]*`, 'i');
 const INLINE_ACCOUNT = new RegExp(String.raw`\s*[([]?\b(?:konto(?:nr\.?)?|kto\.?|account)\s*(${ACCOUNT})\b[)\]]?`, 'i');
-const TRAILING_ACCOUNT = new RegExp(String.raw`\s*\((${ACCOUNT})\)\s*$`, 'i');
+const BRACKET_ACCOUNT = new RegExp(String.raw`\s*\((${ACCOUNT})\)`, 'gi');
+/** "(2026)" in brackets is a year, not an account. */
+const yearLike = (a: string) => /^20[1-3]\d$/.test(a);
 const WHO_MARK = /\s*[([](kunde(?:n)?|klient(?:en)?|client|regnskapsfører(?:en)?|byrået|oss|vi|meg|intern)[)\]]\s*/i;
+/** "Be kunden om …", "Etterspør …": a request, worded to you. The document is what follows. */
+const ASK = /^(?:vennligst\s+|kan du\s+)?(?:be (?:kunden|klienten|dem) om(?: å (?:sende|få|levere))?|etterspør|innhent(?:e)?|hent inn|få (?:tak i|inn)|kunden må (?:sende|levere)(?: inn)?|kunden sender|send(?:e)? (?:oss|meg|inn)|vi trenger|jeg trenger|trenger)\s*:?\s+/i;
+/** A balance or an amount: it goes in the note, so the line reads as a request. */
+const PAREN_BALANCE = /\s*\(([^()]*\b(?:saldo|kr\.?|nok)\s*(?:per 31\.12(?:\.\d{4})?)?\s*[:=]?\s*-?\d[^()]*)\)/i;
+const BALANCE = /\s*(?:[,;]|\s[–—-])?\s*\b((?:bokført\s+)?saldo(?:\s+per\s+31\.12(?:\.\d{4})?)?\s*(?:er|:|=)?\s*(?:kr\.?|nok)?\s*-?\d[\d  .]*(?:,\d{1,2})?(?:\s*(?:kr|nok)\b)?)/i;
+/** Why it is needed: the note, not the request. */
+const WHY = /\s*(?:\s[–—-]\s*|[:;,]\s*|\(\s*|\.\s+)(?=(?:for å|slik at|så (?:vi|jeg)|som (?:dokumenterer|bekrefter|viser|underlag|grunnlag)|brukes (?:til|for|som)|trengs (?:for|til)|dette (?:er|gjelder|trengs|brukes)|for (?:avstemming|dokumentasjon|kontroll)|til (?:avstemming|dokumentasjon|kontroll)|nødvendig for|begrunnelse)(?![\p{L}\d]))/iu;
+const SENTENCE = /(?<=[\p{L}\d)])\.\s+(?=\p{Lu})/u;
+const ABBREV = /\b(?:ca|f\.eks|inkl|evt|bl\.a|mv|osv|nr|jf|ift|mht|kr|stk)$/i;
+/** Work you do yourself rather than ask the client for: reconciling, checking, booking, or fetching from Tripletex or Altinn. */
+const OWN_START = /^(?:avstem(?:me|ming|t)?|kontroller(?:e|t)?|kontroll av|bokfør(?:e|ing)?|beregn(?:e|ing)?|periodiser(?:e|ing)?|sammenlign(?:e|ing)?|påse|utarbeid(?:e|else)?|registrer(?:e|ing)?|oppdater(?:e|ing)?|eksporter(?:e)?|ta ut|skriv ut|hent ut)(?![\p{L}\d])/iu;
+const OWN_ANY = /\bavstem(?:t|te|ming|mingen|mes)\b|\b(?:fra|i) (?:tripletex|altinn|regnskapssystemet|regnskapet|hovedboken|hovedbok)\b|\bfra skatteetaten\b|\bmot (?:hovedbok(?:en)?|a-melding(?:ene)?|reskontro(?:en)?)\b/i;
+/** Lines around a list that aren't documents: notes, offers of more help. */
+const ASIDE = /^(?:merk|merknad|nb|obs|tips|note|husk|kilde|forutsetning(?:er)?)\s*[:!.]|^(?:gi (?:meg )?beskjed|si (?:i)?fra|ta kontakt|ønsker du|vil du|jeg kan|lykke til|håper|trenger du)\b/i;
+/** Headings whose lines are about the list, not in it. */
+const ASIDE_HEADING = /^(?:merk(?:nad|nader)?|notat(?:er)?|kommentar(?:er)?|forutsetning(?:er)?|tips|om listen|kilder?|oppsummering)\b/i;
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase('nb') + s.slice(1);
 
 const clean = (s: string) => s
   .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -307,27 +370,59 @@ export function readWho(s: string): DocFrom | null {
   return null;
 }
 
-/** Account, who and the text, from one line of a list. */
-function readItem(raw: string): { text: string; account: string | null; from: DocFrom | null } {
+const cut = (t: string, i: number, len: number, put = '') => (t.slice(0, i) + put + t.slice(i + len)).trim();
+const tidy = (t: string) => t.replace(/^[\s:.\-–—,;]+/, '').replace(/[\s:;,]+$/, '').replace(/\s+[-–—]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+
+/**
+ * Account, who, the request and a note, from one line of a list. The request is what goes in the email: a
+ * balance, or why it is needed, moves to the note, and "Be kunden om …" is taken off the front.
+ */
+function readItem(raw: string): { text: string; account: string | null; from: DocFrom | null; note: string } {
   let t = clean(raw);
   let account: string | null = null;
   let from: DocFrom | null = null;
+  const notes: string[] = [];
   const lead = t.match(LEADING_ACCOUNT);
   // "1920 Bankinnskudd …", "Konto 1500–1599: …", "27xx MVA …"; a lone number with nothing after it is not a document.
   if (lead && t.slice(lead[0].length).trim()) { account = normAccount(lead[1]); t = t.slice(lead[0].length); }
   if (!account) {
-    // "(konto 1920)" or "(1920)" comes out of the text; "på konto 1920" in a sentence stays in it.
-    const inl = t.match(INLINE_ACCOUNT) ?? t.match(TRAILING_ACCOUNT);
+    // "(konto 1920)" or "Bankinnskudd (1920):" comes out of the text; "på konto 1920" in a sentence stays in it.
+    const inl = t.match(INLINE_ACCOUNT);
     if (inl) {
       account = normAccount(inl[1]);
-      if (/[([]/.test(inl[0])) t = (t.slice(0, inl.index) + t.slice(inl.index! + inl[0].length)).trim();
+      if (/[([]/.test(inl[0])) t = cut(t, inl.index!, inl[0].length);
+    } else {
+      const br = [...t.matchAll(BRACKET_ACCOUNT)].find((m) => !yearLike(m[1]));
+      if (br) { account = normAccount(br[1]); t = cut(t, br.index!, br[0].length); }
     }
   }
   const who = t.match(WHO_MARK);
-  if (who) { from = readWho(who[1]); t = (t.slice(0, who.index) + ' ' + t.slice(who.index! + who[0].length)).trim(); }
+  if (who) { from = readWho(who[1]); t = cut(t, who.index!, who[0].length, ' '); }
   if (!from && /\b(fra|av) kunden\b|\bkunden (må|sender|skal)/i.test(t)) from = 'client';
-  t = t.replace(/^[\s:.\-–—]+/, '').replace(/\s+[-–—]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
-  return { text: t.slice(0, LIMITS.text), account, from };
+  t = tidy(t);
+  // "Be kunden om …", also after a label: "Bankinnskudd: be kunden om å sende kontoutskrift".
+  const label = t.match(/^[^:]{1,60}:\s+/)?.[0] ?? '';
+  for (const pre of label ? ['', label] : ['']) {
+    const ask = t.slice(pre.length).match(ASK);
+    if (ask && t.slice(pre.length + ask[0].length).trim()) { t = pre + t.slice(pre.length + ask[0].length); from ??= 'client'; break; }
+  }
+
+  const pb = t.match(PAREN_BALANCE);
+  if (pb) { notes.push(capital(tidy(pb[1]))); t = cut(t, pb.index!, pb[0].length); }
+  const bal = t.match(BALANCE);
+  if (bal && bal.index! > 0) { notes.push(capital(tidy(bal[1].replace(/[.\s]+$/, '')))); t = cut(t, bal.index!, bal[0].length); }
+  const why = t.match(WHY);
+  if (why && why.index! > 0 && /\p{L}/u.test(t.slice(0, why.index))) {
+    notes.push(capital(tidy(t.slice(why.index! + why[0].length).replace(/\)\s*$/, ''))));
+    t = t.slice(0, why.index);
+  } else {
+    const s = t.match(SENTENCE);
+    if (s && !ABBREV.test(t.slice(0, s.index))) { notes.push(tidy(t.slice(s.index! + s[0].length))); t = t.slice(0, s.index! + 1); }
+  }
+  t = tidy(t);
+  if (t.endsWith('.') && !/(?:^|\s)(?:mv|osv|m\.m|etc|inkl|evt|ca|mm)\.$/i.test(t)) t = t.slice(0, -1);
+  if (!from && (OWN_START.test(t) || OWN_ANY.test(t))) from = 'me';
+  return { text: capital(t).slice(0, LIMITS.text), account, from, note: notes.map((n) => n.replace(/\.$/, '')).filter(Boolean).join(' · ') };
 }
 
 type Role = 'account' | 'name' | 'text' | 'group' | 'from' | 'note' | 'balance';
@@ -377,7 +472,7 @@ function readTable(rows: string[][], group: string | null, account: string | nul
     if (!text) return [];
     const who = col('from') !== undefined ? readWho(cells[col('from')!] ?? '') : null;
     const bal = col('balance') !== undefined ? clean(cells[col('balance')!] ?? '') : '';
-    const note = [bal && `Saldo ${bal}`, col('note') !== undefined ? clean(cells[col('note')!] ?? '') : ''].filter(Boolean).join(' · ');
+    const note = [bal && `Saldo ${bal}`, col('note') !== undefined ? clean(cells[col('note')!] ?? '') : '', item.note].filter(Boolean).join(' · ');
     const g = col('group') !== undefined ? clean(cells[col('group')!] ?? '') : '';
     const a = clean(acct).match(new RegExp(`^${ACCOUNT}`, 'i'))?.[0];
     return [{ text: text.slice(0, LIMITS.text), account: a ? normAccount(a) : item.account ?? account, group: g || group, from: who ?? item.from, note: note.slice(0, LIMITS.note) }];
@@ -417,12 +512,21 @@ export function parseDocList(input: string): ParsedDoc[] {
   const out: ParsedDoc[] = [];
   let group: string | null = null;
   let groupAccount: string | null = null;
+  let aside = false;
   const heading = (text: string) => {
-    // "Her er listen:" introduces the list; it isn't an area.
-    if (INTRO.test(clean(text))) { group = null; groupAccount = null; return; }
+    // "Her er listen:" introduces the list; it isn't an area. "Merknader:" heads notes about the list, not documents.
+    aside = ASIDE_HEADING.test(clean(text).replace(/^\d{1,2}[.)]\s*/, ''));
+    if (INTRO.test(clean(text)) || aside) { group = null; groupAccount = null; return; }
     const it = readItem(text.replace(/:$/, ''));
     group = (it.text.replace(/^\d{1,2}[.)]\s*/, '').replace(/:$/, '').trim() || null)?.slice(0, LIMITS.group) ?? null;
     groupAccount = it.account;
+  };
+  // Under an account's heading ("1920 Bankinnskudd"), an item says which account it is for, so that two banks'
+  // statements don't read as the same document, in the list or in the email.
+  const push = (it: ReturnType<typeof readItem>) => {
+    if (!it.text || aside) return;
+    const named = !it.account && groupAccount && group && !it.text.toLowerCase().includes(group.toLowerCase());
+    out.push({ text: (named ? `${group}: ${it.text}` : it.text).slice(0, LIMITS.text), account: it.account ?? groupAccount, group, from: it.from, note: it.note });
   };
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
@@ -431,7 +535,7 @@ export function parseDocList(input: string): ParsedDoc[] {
       const block: string[][] = [];
       while (i < lines.length && lines[i].kind === 'table') { block.push(splitRow(lines[i].raw)); i++; }
       i--;
-      out.push(...readTable(block, group, groupAccount));
+      if (!aside) out.push(...readTable(block, group, groupAccount));
       continue;
     }
     if (l.kind === 'heading') { heading(l.text); continue; }
@@ -440,17 +544,15 @@ export function parseDocList(input: string): ParsedDoc[] {
     if (l.kind === 'list') {
       // A list line with lines indented under it is their heading.
       if (n && n.kind === 'list' && n.indent > l.indent) { heading(l.text); continue; }
-      const it = readItem(l.text);
-      if (it.text) out.push({ text: it.text, account: it.account ?? groupAccount, group, from: it.from, note: '' });
+      if (!ASIDE.test(clean(l.text))) push(readItem(l.text));
       continue;
     }
     // A plain line: a heading when it ends with a colon or introduces a list, prose around a list, or an item.
     const t = clean(l.text);
     if (t.endsWith(':')) { if (words(t) <= 8) heading(t); continue; }
     if (leadsList && words(t) <= 10) { heading(t); continue; }
-    if (listy) continue;
-    const it = readItem(t);
-    if (it.text) out.push({ text: it.text, account: it.account, group, from: it.from, note: '' });
+    if (listy || ASIDE.test(t)) continue;
+    push(readItem(t));
   }
   const seen = new Set<string>();
   return out.filter((d) => {
@@ -461,11 +563,36 @@ export function parseDocList(input: string): ParsedDoc[] {
   }).slice(0, MAX_DOCS);
 }
 
-/** What to ask Tripletex's assistant (or any other) for, so the answer pastes straight in. Holds nothing about the client. */
-export function assistantPrompt(year: number): string {
-  return [
-    `Lag en liste over dokumentasjonen jeg trenger for årsoppgjøret ${year} for dette selskapet, basert på kontoene og saldoene per 31.12.${year}.`,
-    'Ta med hver balansekonto med saldo, og det som trengs for å dokumentere og avstemme den.',
-    'Svar som en tabell med kolonnene: Konto | Kontonavn | Dokumentasjon | Hvem (Kunde eller Regnskapsfører) | Område.',
-  ].join(' ');
+// ── The question for Tripletex's assistant ─────────────────────────────────────
+
+/** Stands for the season's year in a question you keep, so it works for next year too. */
+export const YEAR_MARK = '{år}';
+export const PROMPT_MAX = 3000;
+
+/**
+ * Ledger's question. It asks only for what the client has to send, one line each with the account first, worded
+ * so a line can go straight into the email. It holds nothing about the client: Tripletex's assistant already has
+ * the company open.
+ */
+export const DEFAULT_PROMPT = [
+  `Jeg skal gjøre årsoppgjøret for ${YEAR_MARK} for dette selskapet. Gå gjennom balansekontoene med saldo per 31.12.${YEAR_MARK} og bokføringen i ${YEAR_MARK}, og lag en liste over dokumentasjonen jeg må be kunden om.`,
+  '',
+  'Ta bare med det kunden selv må sende meg, for eksempel årsoppgaver og saldobekreftelser fra bank, lån og leasing, varetelling, fakturaer for større kjøp, nye avtaler og protokoller. '
+    + `Ta også med bilag i ${YEAR_MARK} som mangler vedlegg, samlet på én linje per konto. Ikke ta med noe jeg kan hente, avstemme eller beregne selv i Tripletex eller Altinn.`,
+  '',
+  'Svar bare med listen, uten innledning, overskrifter eller forklaringer:',
+  '- én linje per dokument, som begynner med «- »',
+  `- kontonummeret først når det gjelder en bestemt konto, for eksempel «- 1920 Kontoutskrift per 31.12.${YEAR_MARK}»`,
+  '- kort, og skrevet slik at linjen kan stå rett i en e-post til kunden',
+].join('\n');
+
+/** The question to copy: yours when you have saved one, else Ledger's, with the season's year filled in. */
+export function assistantPrompt(year: number, own = ''): string {
+  return (own.trim() || DEFAULT_PROMPT).replaceAll(YEAR_MARK, String(year));
+}
+
+/** A question as you edited it, to keep: the season's year stands for any year; Ledger's own question is kept as none. */
+export function promptToKeep(text: string, year: number): string {
+  const t = text.replace(/\r\n?/g, '\n').trim().replaceAll(String(year), YEAR_MARK).slice(0, PROMPT_MAX);
+  return t === DEFAULT_PROMPT ? '' : t;
 }

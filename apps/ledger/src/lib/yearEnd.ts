@@ -8,7 +8,7 @@
 import { addDays, daysInMonth, diffDays, fromParts, isISODate, localISODate, parts, startOfWeek, type ISODate } from './dates';
 import { isHoliday, toBusinessDay, type HolidayCalendar } from './holidays';
 import { isOpen, type Client, type Occurrence, type Schedule, type TaskType } from './types';
-import { carryOver, docsSummary, fromClient, lastAsked, readDocs, uid, type DocItem } from './yearEndDocs';
+import { carryOver, DOCS_DAYS, docsDue, PROMPT_MAX, docsSummary, fromClient, readDocs, uid, type DocItem } from './yearEndDocs';
 
 // ── Company and profile ─────────────────────────────────────────────────────────
 
@@ -182,6 +182,12 @@ export interface SeasonSettings {
   earliest: string;
   /** Your own targets ("MM-DD"), replacing the defaults. */
   targets: Partial<Record<MilestoneKey, string>>;
+  /** Days a client has to send the documents after you ask (counted from 1 January when asked before the year ends). */
+  docsDays: number;
+  /** Asking adds a follow-up task due on the deadline: it reminds you, and closes itself when everything is in. */
+  followUp: boolean;
+  /** Your own question for Tripletex's assistant, with {år} for the year; empty for Ledger's. */
+  docsPrompt: string;
 }
 const MD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const isMonthDay = (s: unknown): s is string => typeof s === 'string' && MD.test(s);
@@ -195,10 +201,14 @@ export function readSeasonSettings(raw: unknown): SeasonSettings {
     }
   }
   const capacity = Number(r.capacity);
+  const docsDays = Number(r.docsDays);
   return {
     capacity: r.capacity != null && Number.isFinite(capacity) && capacity >= 1 && capacity <= 80 ? Math.round(capacity) : 20,
     earliest: isMonthDay(r.earliest) ? r.earliest : '01-15',
     targets,
+    docsDays: r.docsDays != null && Number.isInteger(docsDays) && docsDays >= 1 && docsDays <= 90 ? docsDays : DOCS_DAYS,
+    followUp: bool(r.followUp, true),
+    docsPrompt: typeof r.docsPrompt === 'string' ? r.docsPrompt.trim().slice(0, PROMPT_MAX) : '',
   };
 }
 
@@ -244,6 +254,10 @@ export interface YearEndData {
   /** Lists made before: ids of the client's documents that belonged to this year-end. They move into `docs` when changed. */
   docIds: string[];
   docsRequestedOn: ISODate | null;
+  /** When the client is to have sent the documents: the date given when asking, or set by hand. */
+  docsDueBy: ISODate | null;
+  /** The follow-up task that reminds you on that date. */
+  docsTaskId: string | null;
   notes: string;
   /** Carried to next year's season: "husk til neste år". */
   nextYear: string;
@@ -314,6 +328,8 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
     docs: readDocs(r.docs),
     docIds: Array.isArray(r.docIds) ? [...new Set(r.docIds.filter((x): x is string => typeof x === 'string'))].slice(0, 100) : [],
     docsRequestedOn: dateOrNull(r.docsRequestedOn),
+    docsDueBy: dateOrNull(r.docsDueBy),
+    docsTaskId: typeof r.docsTaskId === 'string' && r.docsTaskId.length <= 80 ? r.docsTaskId : null,
     notes: str(r.notes),
     nextYear: str(r.nextYear),
     gf: { chair: str(gf.chair, 200), dividend: str(gf.dividend, 100), place: str(gf.place, 200), withoutMeeting: bool(gf.withoutMeeting) },
@@ -604,8 +620,8 @@ export interface FocusItem {
   score: number;
 }
 
-/** What needs you next across the season, most urgent first. */
-export function focusItems(clients: SeasonClient[], year: number, today: ISODate): FocusItem[] {
+/** What needs you next across the season, most urgent first. `docsDays`: the days clients have to send documents. */
+export function focusItems(clients: SeasonClient[], year: number, today: ISODate, docsDays = DOCS_DAYS): FocusItem[] {
   const out: FocusItem[] = [];
   const thisWeek = startOfWeek(today);
   const toRequest: string[] = [], unplanned: string[] = [];
@@ -619,12 +635,12 @@ export function focusItems(clients: SeasonClient[], year: number, today: ISODate
     const docsView = c.views.find((v) => v.key === 'docs');
     if (docsView && isLive(docsView.state)) {
       const own = fromClient(c.docs);
-      const waiting = own.filter((d) => !d.done && d.requestedOn);
-      // Nothing asked for yet (or no list): ask. Something awaited and not asked about for ten days: remind.
+      // Nothing asked for yet (or no list): ask. Past the deadline with something still missing: remind (days late).
       if (!own.some((d) => d.done || d.requestedOn)) { if (today >= `${year}-11-15`) toRequest.push(c.clientId); }
-      else if (waiting.length) {
-        const since = Math.min(...waiting.map((d) => diffDays(today, lastAsked(d)!)));
-        if (since >= 10) out.push({ kind: 'remind', clientIds: [c.clientId], days: since, score: 30 - Math.min(25, since) });
+      else {
+        const due = docsDue(c.docs, c.data.docsDueBy, today, year, docsDays);
+        // Ahead of steps that aren't close yet: a client who is late holds up everything after it, and a reminder takes a minute.
+        if (due?.overdue) out.push({ kind: 'remind', clientIds: [c.clientId], days: -due.daysLeft, score: 10 - Math.min(8, -due.daysLeft) });
       }
     }
     const closing = c.views.find((v) => v.key === 'closing');

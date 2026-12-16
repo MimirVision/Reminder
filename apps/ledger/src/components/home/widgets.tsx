@@ -2,15 +2,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CalendarCheck, FileText, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Pin, Sun, Users } from 'lucide-react';
 import { useStore } from '../../data/store';
-import { addDays, addMonths, diffDays, isoWeek, localISODate, minutesNow, monthGrid, parts, startOfMonth, startOfWeek, type ISODate } from '../../lib/dates';
+import { addDays, addMonths, diffDays, isISODate, isoWeek, localISODate, minutesNow, monthGrid, parts, startOfMonth, startOfWeek, type ISODate } from '../../lib/dates';
 import { sortTasks } from '../../lib/filters';
 import { formatDate, formatDayLong, formatDue, formatMonth, formatWeekdayShort, greeting } from '../../lib/format';
 import { TYPE_LABEL } from '../../lib/labels';
 import { isOpen, TASK_TYPES, type Meeting, type Occurrence } from '../../lib/types';
 import { sortMeetings, toMinutes } from '../../lib/meetings';
 import { UPCOMING_CHOICES, type WidgetItem } from '../../lib/widgets';
-import { seasonFor } from '../../lib/yearEnd';
-import { readDocs } from '../../lib/yearEndDocs';
+import { readSeasonSettings, seasonFor } from '../../lib/yearEnd';
+import { docsDue, readDocs } from '../../lib/yearEndDocs';
 import { Link, useRoute } from '../../router';
 import { cn } from '../../ui/cn';
 import { MenuRadio, Menu } from '../../ui/overlay';
@@ -493,13 +493,19 @@ export function DocumentsWidget() {
     const byId = new Map(active.map((c) => [c.id, c]));
     // Documents asked for from a client's Documents tab, and those the clients owe on this season's year-end lists.
     const loose = active.flatMap((c) => (c.documents ?? []).filter((d) => !d.received)
-      .map((d) => ({ key: `${c.id}-${d.id}`, c, text: d.text, requestedOn: d.requestedOn, to: `/clients/${c.id}` })));
+      .map((d) => ({ key: `${c.id}-${d.id}`, c, text: d.text, requestedOn: d.requestedOn, late: null as number | null, to: `/clients/${c.id}` })));
     const year = seasonFor(today);
+    const { docsDays } = readSeasonSettings(snap.workspace.settings.yearEnd);
     const season = snap.yearEnds.filter((y) => y.year === year && byId.has(y.clientId) && (y.data as { inScope?: unknown } | null)?.inScope !== false)
-      .flatMap((y) => readDocs((y.data as { docs?: unknown } | null)?.docs).filter((d) => d.from === 'client' && !d.done && !d.na && d.requestedOn)
-        .map((d) => ({ key: `${y.clientId}-${d.id}`, c: byId.get(y.clientId)!, text: d.text, requestedOn: d.requestedOn, to: `/year-end?tab=documents&client=${y.clientId}` })));
-    return [...loose, ...season].sort((a, b) => (a.requestedOn ?? '9').localeCompare(b.requestedOn ?? '9'));
-  }, [snap.clients, snap.yearEnds, today]);
+      .flatMap((y) => {
+        const raw = (y.data ?? {}) as { docs?: unknown; docsDueBy?: unknown };
+        const items = readDocs(raw.docs);
+        const due = docsDue(items, isISODate(raw.docsDueBy) ? raw.docsDueBy : null, today, year, docsDays);
+        return items.filter((d) => d.from === 'client' && !d.done && !d.na && d.requestedOn)
+          .map((d) => ({ key: `${y.clientId}-${d.id}`, c: byId.get(y.clientId)!, text: d.text, requestedOn: d.requestedOn, late: due?.overdue ? -due.daysLeft : null, to: `/year-end?tab=documents&client=${y.clientId}` }));
+      });
+    return [...loose, ...season].sort((a, b) => (b.late ?? -1) - (a.late ?? -1) || (a.requestedOn ?? '9').localeCompare(b.requestedOn ?? '9'));
+  }, [snap.clients, snap.yearEnds, snap.workspace.settings.yearEnd, today]);
   return (
     <Frame title="Documents to collect" count={rows.length || undefined}>
       {!repo.current ? <QuietLine icon={FileText}>Available after the database update (Settings).</QuietLine>
@@ -511,7 +517,8 @@ export function DocumentsWidget() {
                 <li key={r.key}>
                   <Link to={r.to} className="flex items-center gap-3 px-[18px] py-2 hover:bg-hover/70">
                     <span className="min-w-0 flex-1 truncate text-[13px]">{r.text} <span className="text-ink-3">· {r.c.name}</span></span>
-                    {age !== null && <span className={cn('num shrink-0 text-[12px]', age >= 7 ? 'text-warn' : 'text-ink-3')} title={`Requested ${formatDate(r.requestedOn!)}`}>{age}d</span>}
+                    {r.late !== null ? <span className="num shrink-0 text-[12px] text-danger" title={`Past the deadline · requested ${formatDate(r.requestedOn!)}`}>{r.late}d late</span>
+                      : age !== null && <span className={cn('num shrink-0 text-[12px]', age >= 7 ? 'text-warn' : 'text-ink-3')} title={`Requested ${formatDate(r.requestedOn!)}`}>{age}d</span>}
                   </Link>
                 </li>
               );

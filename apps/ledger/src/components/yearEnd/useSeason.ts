@@ -9,7 +9,7 @@ import {
   readSeasonSettings, readYearEnd, riskOf, seasonFor, seasonTasks, strayTasks, type MilestoneView, type Risk, type SeasonSettings,
   type StrayTask, type YearEndData, type YearEndProfile,
 } from '../../lib/yearEnd';
-import { docsSummary, seasonDocItems, type DocItem, type DocsSummary } from '../../lib/yearEndDocs';
+import { docsDue, docsSummary, seasonDocItems, type DocItem, type DocsDue, type DocsSummary } from '../../lib/yearEndDocs';
 
 export interface SeasonRow {
   client: Client;
@@ -21,6 +21,8 @@ export interface SeasonRow {
   /** The season's documentation list, and where it stands. */
   docItems: DocItem[];
   docs: DocsSummary;
+  /** When the client's documents are due, while something is awaited. */
+  docsDue: DocsDue | null;
   checklist: { done: number; total: number };
   /** Last season, for "last year" dates and notes. */
   prev: { data: YearEndData; views: MilestoneView[] } | null;
@@ -75,17 +77,17 @@ export function useSeason(year: number) {
       const prevData = read(c, year - 1);
       rows.push({
         client: c, data, views, risk: riskOf(views, data, docItems, today), progress: progressOf(views), next: nextStep(views),
-        docItems, docs: docsSummary(docItems, today),
+        docItems, docs: docsSummary(docItems, today), docsDue: docsDue(docItems, data.docsDueBy, today, year, settings.docsDays),
         checklist: checklistProgress(checklistFor(data)),
         prev: prevData ? { data: prevData, views: viewsOf(c, year - 1, prevData) } : null,
         stray: strayTasks(data, tasks),
       });
     }
     return { rows, excluded };
-  }, [snap.clients, read, viewsOf, year, today, tasksByClient]);
+  }, [snap.clients, read, viewsOf, year, today, tasksByClient, settings.docsDays]);
 
   const seasonClients = useMemo(() => rows.map((r) => ({ clientId: r.client.id, data: r.data, views: r.views, docs: r.docItems })), [rows]);
-  const focus = useMemo(() => focusItems(seasonClients, year, today), [seasonClients, year, today]);
+  const focus = useMemo(() => focusItems(seasonClients, year, today, settings.docsDays), [seasonClients, year, today, settings.docsDays]);
   const summary = useMemo(() => deadlineSummary(seasonClients), [seasonClients]);
 
   /** A client's season as it stands now (changes still being saved included), or a new one. */
