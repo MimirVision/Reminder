@@ -26,6 +26,7 @@ import { RequestWizard } from './Documents';
 import { StepEditor } from './Matrix';
 import { StrayList } from './Stray';
 import { useSeason, type Season, type SeasonRow } from './useSeason';
+import { ReadyBanner } from './Queue';
 
 export function ClientSeasonSheet({ season, row, onOpenChange }: { season: Season; row: SeasonRow | null; onOpenChange: (o: boolean) => void }) {
   return (
@@ -86,6 +87,8 @@ export function ClientSeasonBody({ season, row }: { season: Season; row: SeasonR
           </div>
         </div>
       )}
+
+      <ReadyBanner season={season} row={row} />
 
       <div className="mb-1 flex items-center gap-4 py-2">
         <ProgressRing ratio={row.progress.ratio} size={64} stroke={7}>

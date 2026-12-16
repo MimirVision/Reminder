@@ -1,6 +1,6 @@
-// Årsoppgjør on Home: how far the season has come, the next statutory deadline counting down, and the few things that
-// need you now. Before the season is set up, it says when it starts and links to the page that sets it up.
-import { AlarmClock, ArrowRight, CalendarCheck } from 'lucide-react';
+// Årsoppgjør on Home: how far the season has come, the next statutory deadline counting down, the few things that
+// need you now, and how many clients are ready to start. Before the season is set up, it says when it starts and links to the page that sets it up.
+import { AlarmClock, ArrowRight, CalendarCheck, CirclePlay } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { diffDays } from '../../lib/dates';
 import { seasonFor } from '../../lib/yearEnd';
@@ -18,7 +18,8 @@ export function YearEndWidget() {
   const { today, clientById, repo } = useStore();
   const { navigate } = useRoute();
   const season = useSeason(seasonFor(today));
-  const { year, rows, summary, focus } = season;
+  const { year, rows, summary, focus, queue } = season;
+  const ready = queue.filter((q) => q.ready);
   const title = `Årsoppgjør ${year}`;
   if (!repo.yearEnd) return <Frame title={title}><QuietLine icon={CalendarCheck}>Available after the database update (Settings).</QuietLine></Frame>;
   if (!season.started) {
@@ -78,6 +79,12 @@ export function YearEndWidget() {
               );
             })}
           </ul>
+        )}
+        {ready.length > 0 && (
+          <Link to="/year-end" className="-mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hover/70">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink"><CirclePlay className="size-3.5" /></span>
+            <span className="min-w-0 flex-1 truncate text-[12.5px]">{ready.length} ready to start · next: {clientName(ready[0].clientId)}</span>
+          </Link>
         )}
       </div>
     </Frame>

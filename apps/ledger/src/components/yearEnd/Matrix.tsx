@@ -16,7 +16,7 @@ import { EmptyState } from '../../ui/states';
 import { ANY_PROFILE, Bar, dayMonth, daysText, DueLine, FormPill, pct, ProgressRing, RISK_LABEL, RiskDot, STATE_LABEL, StateMark, StepDot, urgency } from './bits';
 import type { Season, SeasonRow } from './useSeason';
 
-type Filter = 'all' | 'late' | 'watch' | 'todo' | 'done';
+type Filter = 'all' | 'late' | 'watch' | 'ready' | 'todo' | 'done';
 type Sort = 'risk' | 'name' | 'progress';
 type View = 'table' | 'cards';
 const VIEW_KEY = 'ledger-year-end-clients';
@@ -24,6 +24,7 @@ const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === '
 
 export function Matrix({ season, highlight, onOpen }: { season: Season; highlight: MilestoneKey | null; onOpen: (c: Client) => void }) {
   const { rows, summary } = season;
+  const ready = useMemo(() => new Set(season.queue.filter((x) => x.ready).map((x) => x.clientId)), [season.queue]);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('risk');
   const [q, setQ] = useState('');
@@ -31,7 +32,7 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* the choice just isn't remembered */ } };
   const keys = summary.map((s) => s.key);
   const counts: Record<Filter, number> = {
-    all: rows.length, late: rows.filter((r) => r.risk.level === 'late').length, watch: rows.filter((r) => r.risk.level === 'watch').length,
+    all: rows.length, late: rows.filter((r) => r.risk.level === 'late').length, watch: rows.filter((r) => r.risk.level === 'watch').length, ready: ready.size,
     todo: rows.filter((r) => r.progress.done === 0).length, done: rows.filter((r) => r.progress.total > 0 && r.progress.done === r.progress.total).length,
   };
   const shown = useMemo(() => {
@@ -40,6 +41,7 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
       if (q && !r.client.name.toLowerCase().includes(q.toLowerCase())) return false;
       if (filter === 'late') return r.risk.level === 'late';
       if (filter === 'watch') return r.risk.level === 'watch';
+      if (filter === 'ready') return ready.has(r.client.id);
       if (filter === 'todo') return r.progress.done === 0;
       if (filter === 'done') return r.progress.total > 0 && r.progress.done === r.progress.total;
       return true;
@@ -51,9 +53,9 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
     return list.sort((a, b) => (highlight ? byKey(a) - byKey(b) : 0)
       || (sort === 'risk' ? rank[a.risk.level] - rank[b.risk.level] || a.progress.ratio - b.progress.ratio : sort === 'progress' ? b.progress.ratio - a.progress.ratio : 0)
       || a.client.name.localeCompare(b.client.name));
-  }, [rows, filter, sort, q, highlight]);
+  }, [rows, filter, sort, q, highlight, ready]);
 
-  const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'late', label: 'Late' }, { id: 'watch', label: 'Watch' }, { id: 'todo', label: 'Not started' }, { id: 'done', label: 'Finished' }];
+  const FILTERS: { id: Filter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'late', label: 'Late' }, { id: 'watch', label: 'Watch' }, { id: 'ready', label: 'Ready to start' }, { id: 'todo', label: 'Not started' }, { id: 'done', label: 'Finished' }];
 
   return (
     <section className="overflow-clip rounded-2xl border border-line bg-surface" aria-label="Clients and steps">
@@ -209,6 +211,7 @@ const STATES: MilestoneState[] = ['todo', 'doing', 'done', 'na'];
 export function StepEditor({ season, client, view, prevOn, compact }: { season: Season; client: Client; view: MilestoneView; prevOn: ISODate | null; compact?: boolean }) {
   const ui = useUI();
   const { today } = season;
+  const startedOn = season.rows.find((r) => r.client.id === client.id)?.data.startedOn ?? null;
   const set = (patch: { state?: MilestoneState | null; on?: ISODate | null; due?: ISODate | null; note?: string }) => season.update(client, (d) => {
     const cur = { ...(d.milestones[view.key] ?? {}) };
     if (patch.state === null) { delete cur.state; delete cur.on; }
@@ -222,7 +225,9 @@ export function StepEditor({ season, client, view, prevOn, compact }: { season: 
     : view.source === 'documents' ? 'Follows the season’s documents'
       : view.source === 'checklist' ? 'Follows the reconciliation and entries checklist'
         : view.source === 'registry' ? 'Enhetsregisteret shows the accounts as filed'
-        : view.source === 'manual' ? 'Set by hand' : 'No task follows this step yet';
+        : view.source === 'manual' ? 'Set by hand'
+          : view.source === 'started' ? `Started ${startedOn ? formatDate(startedOn) : ''}; done when the reconciliation and entries checklist is`
+          : 'No task follows this step yet';
   return (
     <div className="flex flex-col gap-2.5">
       {!compact && (
@@ -247,6 +252,7 @@ export function StepEditor({ season, client, view, prevOn, compact }: { season: 
         <p className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px] text-ink-3">
           <span>{source}</span>
           {view.source === 'manual' && <button className="font-medium text-accent hover:underline" onClick={() => void set({ state: null })}>Follow tasks again</button>}
+          {view.source === 'started' && <button className="shrink-0 font-medium text-accent hover:underline" onClick={() => void season.update(client, (d) => ({ ...d, startedOn: null }))}>Not started after all</button>}
         </p>
       </div>
       {view.state === 'done' && (

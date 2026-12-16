@@ -243,6 +243,8 @@ export interface YearEndData {
   estHours: number | null;
   /** The Monday of the week the closing work is planned to start. */
   plannedWeek: ISODate | null;
+  /** When you started the closing work (from the queue of clients ready to start); the step is in progress from then. */
+  startedOn: ISODate | null;
   /** How many weeks it is spread over. */
   planWeeks: number;
   /** The generalforsamling or årsmøte. */
@@ -325,6 +327,7 @@ export function readYearEnd(raw: unknown, fallback: YearEndProfile): YearEndData
     profile: readProfile(r.profile, fallback),
     estHours: r.estHours === null || r.estHours === undefined || r.estHours === '' || !Number.isFinite(hours) ? null : Math.max(0, Math.min(500, Math.round(hours * 2) / 2)),
     plannedWeek: week ? startOfWeek(week) : null,
+    startedOn: dateOrNull(r.startedOn),
     planWeeks: Number.isInteger(planWeeks) && planWeeks >= 1 && planWeeks <= 8 ? planWeeks : 1,
     gfDate: dateOrNull(r.gfDate),
     milestones, checklist, custom,
@@ -488,8 +491,11 @@ export interface MilestoneView {
   overdue: boolean;
   /** Days until it is due (negative once passed). */
   daysLeft: number;
-  /** Where the state comes from: set by hand, the tasks, the documents, the checklist, Enhetsregisteret, or nothing yet. */
-  source: 'manual' | 'tasks' | 'documents' | 'checklist' | 'registry' | 'none';
+  /**
+   * Where the state comes from: set by hand, the tasks, the documents, the checklist, Enhetsregisteret, started from the
+   * queue (the closing work, until the checklist is done), or nothing yet.
+   */
+  source: 'manual' | 'tasks' | 'documents' | 'checklist' | 'registry' | 'started' | 'none';
   tasks: Occurrence[];
   doneOn: ISODate | null;
   note: string;
@@ -532,9 +538,10 @@ export function milestoneViews(a: {
         if (docs.every((d) => d.done)) { state = 'done'; doneOn = latest(docs.map((d) => d.doneOn)); }
         else if (docs.some((d) => d.done || d.requestedOn)) state = 'doing';
       }
-    } else if (def.key === 'closing' && books.some((c) => c.done)) {
-      source = 'checklist';
-      if (books.every((c) => c.done)) { state = 'done'; doneOn = latest(books.map((c) => c.on)); } else state = 'doing';
+    } else if (def.key === 'closing' && (books.some((c) => c.done) || data.startedOn)) {
+      // Started from the queue, or the reconciliations begun: in progress until the checklist is done.
+      source = books.some((c) => c.done) ? 'checklist' : 'started';
+      if (books.length && books.every((c) => c.done)) { state = 'done'; doneOn = latest(books.map((c) => c.on)); } else state = 'doing';
     }
     const daysLeft = diffDays(due.date, a.today);
     return { def, key: def.key, label: def.label(data.profile), due, state, source, tasks, doneOn, note: entry.note ?? '', overdue: isLive(state) && daysLeft < 0, daysLeft };
@@ -659,6 +666,56 @@ export function focusItems(clients: SeasonClient[], year: number, today: ISODate
   if (toRequest.length) out.push({ kind: 'request', clientIds: toRequest, days: 0, score: today >= `${year + 1}-01-01` ? 12 : 40 });
   if (unplanned.length && today >= `${year}-11-01`) out.push({ kind: 'plan', clientIds: unplanned, days: 0, score: today >= `${year + 1}-01-01` ? 14 : 45 });
   return out.sort((a, b) => a.score - b.score);
+}
+
+// ── Ready to start ──────────────────────────────────────────────────────────────
+
+export interface QueueItem {
+  clientId: string;
+  /** Everything from the client is in; otherwise only a little is still missing. */
+  ready: boolean;
+  /** What the client still has to send, for one nearly ready. */
+  missing: DocItem[];
+  /** Since when everything has been in, as far as the list says. */
+  since: ISODate | null;
+  closing: MilestoneView;
+  /** The Monday of the week to start in, to finish the closing by its date in the weeks it is planned over. */
+  startBy: ISODate;
+  plannedWeek: ISODate | null;
+  hours: number;
+}
+
+/** At most this many of the client's documents missing, and at least as many in, counts as nearly ready. */
+export const NEARLY = 2;
+const AFTER_CLOSING: MilestoneKey[] = ['accounts', 'auditor', 'taxReturn', 'approved', 'filed'];
+
+/**
+ * The clients whose closing work can start: everything they send is in (or the documents step is done or doesn't
+ * apply), and neither the closing nor anything after it has begun. Then those with only a little missing. Each group
+ * most urgent first: the week to start in to make the closing date, the week planned, then who has waited longest.
+ */
+export function readyQueue(clients: SeasonClient[]): QueueItem[] {
+  const out: QueueItem[] = [];
+  for (const c of clients) {
+    const closing = c.views.find((v) => v.key === 'closing');
+    const docs = c.views.find((v) => v.key === 'docs');
+    if (!closing || closing.state !== 'todo' || !docs) continue;
+    if (c.views.some((v) => AFTER_CLOSING.includes(v.key) && (v.state === 'doing' || v.state === 'done'))) continue;
+    const startBy = startOfWeek(addDays(closing.due.date, -7 * c.data.planWeeks + 1));
+    const base = { clientId: c.clientId, closing, startBy, plannedWeek: c.data.plannedWeek, hours: c.data.estHours ?? defaultHours(c.data.profile) };
+    if (docs.state === 'done' || docs.state === 'na') {
+      out.push({ ...base, ready: true, missing: [], since: docs.doneOn });
+      continue;
+    }
+    const own = fromClient(c.docs);
+    const missing = own.filter((d) => !d.done);
+    if (docs.source === 'documents' && missing.length && missing.length <= NEARLY && own.length - missing.length >= missing.length) {
+      out.push({ ...base, ready: false, missing, since: null });
+    }
+  }
+  const order = (a: QueueItem, b: QueueItem) => Number(b.ready) - Number(a.ready) || a.startBy.localeCompare(b.startBy)
+    || (a.plannedWeek ?? '9999').localeCompare(b.plannedWeek ?? '9999') || (a.since ?? '9999').localeCompare(b.since ?? '9999');
+  return out.sort(order);
 }
 
 // ── Planning the season ─────────────────────────────────────────────────────────

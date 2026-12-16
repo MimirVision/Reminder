@@ -7,7 +7,7 @@ import { profileFromRegistry, readRegistry } from '../../lib/brreg';
 import type { Client, Occurrence } from '../../lib/types';
 import {
   checklistFor, checklistProgress, deadlineSummary, focusItems, guessProfile, milestoneViews, newYearEnd, nextStep, progressOf,
-  readSeasonSettings, readYearEnd, riskOf, seasonFor, seasonTasks, strayTasks, type MilestoneView, type Risk, type SeasonSettings,
+  readSeasonSettings, readYearEnd, readyQueue, riskOf, seasonFor, seasonTasks, strayTasks, type MilestoneView, type Risk, type SeasonSettings,
   type StrayTask, type YearEndData, type YearEndProfile,
 } from '../../lib/yearEnd';
 import { docsDue, docsSummary, seasonDocItems, type DocItem, type DocsDue, type DocsSummary } from '../../lib/yearEndDocs';
@@ -93,6 +93,8 @@ export function useSeason(year: number) {
   const seasonClients = useMemo(() => rows.map((r) => ({ clientId: r.client.id, data: r.data, views: r.views, docs: r.docItems })), [rows]);
   const focus = useMemo(() => focusItems(seasonClients, year, today, settings.docsDays), [seasonClients, year, today, settings.docsDays]);
   const summary = useMemo(() => deadlineSummary(seasonClients), [seasonClients]);
+  /** The clients whose closing work can start, most urgent first, then those with only a little missing. */
+  const queue = useMemo(() => readyQueue(seasonClients), [seasonClients]);
 
   /** A client's season as it stands now (changes still being saved included), or a new one. */
   const current = useCallback((c: Client): YearEndData => {
@@ -105,7 +107,7 @@ export function useSeason(year: number) {
   const updateMany = useCallback((cs: Client[], fn: (d: YearEndData, c: Client) => YearEndData) =>
     saveYearEnds(cs.map((c) => ({ clientId: c.id, year, data: fn(current(c), c) }))), [saveYearEnds, year, current]);
 
-  return { year, today, settings, started, rows, excluded, focus, summary, guess, read, current, update, updateMany };
+  return { year, today, settings, started, rows, excluded, focus, summary, queue, guess, read, current, update, updateMany };
 }
 
 export type Season = ReturnType<typeof useSeason>;

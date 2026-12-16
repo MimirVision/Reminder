@@ -1,5 +1,5 @@
 // The season's overview: how far it has come and the deadlines counting down, the season as a road, what needs you
-// now, what the coming two weeks hold, each step across the clients, and the pace against last year. The other tabs
+// now, the clients ready to start, what the coming two weeks hold, each step across the clients, and the pace against last year. The other tabs
 // get a slim strip with the same numbers instead of the whole header.
 import { useMemo, useState } from 'react';
 import { AlarmClock, CalendarClock, CheckCircle2, ListChecks } from 'lucide-react';
@@ -11,6 +11,7 @@ import { Legend, TipRow } from '../home/charts';
 import { ANY_PROFILE, Bar, DateLeaf, dayMonth, daysText, Panel, pct, ProgressRing, RiskDot } from './bits';
 import { Hero, Road, seasonTotals } from './Hero';
 import { PacePanel, paceLine } from './Insights';
+import { ReadyQueue } from './Queue';
 import { FocusList } from './Matrix';
 import { StrayNotice } from './Stray';
 import type { Season } from './useSeason';
@@ -175,6 +176,7 @@ export function Overview({ season, clientName, onPick, onOpen, onRequest, onPlan
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
           <FocusList season={season} clientName={clientName} onOpen={onOpen} onRequest={onRequest} onPlan={onPlan} />
+          <ReadyQueue season={season} onOpen={onOpen} />
           <StepBars season={season} onPick={onPick} />
         </div>
         <div className="flex min-w-0 flex-col gap-4">
