@@ -1,6 +1,7 @@
 // One season of årsoppgjør, worked out from the store: every client in it, where each step stands, the risk, what
 // needs you next, and how to change a client's year-end. The page, the client tab and the Home widget all read it.
 import { useCallback, useMemo } from 'react';
+import { checkTb, type TbCheck } from '../../lib/trialBalance';
 import { useStore } from '../../data/store';
 import { profileFromRegistry, readRegistry } from '../../lib/brreg';
 import type { Client, Occurrence } from '../../lib/types';
@@ -23,6 +24,8 @@ export interface SeasonRow {
   docs: DocsSummary;
   /** When the client's documents are due, while something is awaited. */
   docsDue: DocsDue | null;
+  /** The saldobalanse checked against the list, once one has been pasted. */
+  tb: TbCheck | null;
   checklist: { done: number; total: number };
   /** Last season, for "last year" dates and notes. */
   prev: { data: YearEndData; views: MilestoneView[] } | null;
@@ -78,6 +81,7 @@ export function useSeason(year: number) {
       rows.push({
         client: c, data, views, risk: riskOf(views, data, docItems, today), progress: progressOf(views), next: nextStep(views),
         docItems, docs: docsSummary(docItems, today), docsDue: docsDue(docItems, data.docsDueBy, today, year, settings.docsDays),
+        tb: data.tb ? checkTb(data.tb, docItems) : null,
         checklist: checklistProgress(checklistFor(data)),
         prev: prevData ? { data: prevData, views: viewsOf(c, year - 1, prevData) } : null,
         stray: strayTasks(data, tasks),

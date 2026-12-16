@@ -22,7 +22,7 @@ import { Bar, FormPill, Panel } from './bits';
 import { AccountChip, DocBar, DocChecklist, ImportDocsDialog, TickBox, useDocWriter, useFollowUp, WHO_LABEL, type ImportTab } from './DocList';
 import type { Season, SeasonRow } from './useSeason';
 
-type Filter = 'all' | 'overdue' | 'waiting' | 'notAsked' | 'mine' | 'noList' | 'complete';
+type Filter = 'all' | 'overdue' | 'waiting' | 'notAsked' | 'mine' | 'gaps' | 'noList' | 'complete';
 type View = 'clients' | 'missing';
 const VIEW_KEY = 'ledger-year-end-docs-view';
 
@@ -33,6 +33,7 @@ const matches = (f: Filter, r: SeasonRow) => {
     case 'waiting': return s.client.requested > 0 && s.client.done < s.client.total && s.waitingDays !== null;
     case 'notAsked': return s.client.notAsked > 0;
     case 'mine': return s.mine.done < s.mine.total;
+    case 'gaps': return !!r.tb?.missing;
     case 'noList': return r.docItems.length === 0;
     case 'complete': return s.total > 0 && s.done === s.total;
     default: return true;
@@ -91,6 +92,7 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
     { id: 'waiting', label: 'Waiting on client', n: totals.waitingClients },
     { id: 'notAsked', label: 'Not asked', n: totals.notAskedClients },
     { id: 'mine', label: 'Your part open', n: rows.filter((r) => matches('mine', r)).length },
+    { id: 'gaps', label: 'Accounts without documents', n: rows.filter((r) => matches('gaps', r)).length },
     { id: 'noList', label: 'No list', n: totals.noList.length },
     { id: 'complete', label: 'Complete', n: rows.filter((r) => matches('complete', r)).length },
   ];
@@ -212,6 +214,7 @@ function ByClient({ season, rows, open, setOpen, onRequest, onOpen, onImport }: 
                 <ChevronRight className={cn('size-4 shrink-0 text-ink-3 transition-transform', isOpen && 'rotate-90')} />
                 <span className="truncate text-[13px] font-medium">{r.client.name}</span>
                 <FormPill form={r.data.profile.form} audited={r.data.profile.audited} />
+                {!!r.tb?.missing && <span className="num shrink-0 rounded-[4px] bg-warn-soft px-1.5 py-px text-[10.5px] font-medium text-warn" title="Accounts in the saldobalanse with a balance but nothing on the list">{r.tb.missing} account{r.tb.missing === 1 ? '' : 's'}</span>}
               </button>
               <span className="flex min-w-0 items-center gap-3 max-sm:w-full max-sm:pl-6">
                 <span className="flex w-28 shrink-0 items-center gap-2 sm:w-40">
