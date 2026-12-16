@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { accountIn, checkTb, docsFor, readAmount, readTb, readTrialBalance, suggestDoc, type TrialBalance } from './trialBalance';
+import { checkTb, docsFor, readAmount, readTb, readTrialBalance, suggestDoc, type TrialBalance } from './trialBalance';
+import { accountIn } from './yearEndDocs';
 import { newDoc, type DocItem } from './yearEndDocs';
 
 let n = 0;

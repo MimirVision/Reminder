@@ -225,6 +225,75 @@ export function addDocs(list: DocItem[], incoming: DocItem[]): { list: DocItem[]
   return { list: out, added };
 }
 
+/** Whether an item's account ("1920", "1500–1599", "27xx", "150x") takes in an account number. */
+export function accountIn(pattern: string | null, account: string): boolean {
+  if (!pattern) return false;
+  const p = pattern.toLowerCase().replace(/\s/g, '');
+  const range = p.match(/^(\d{4})[–-](\d{4})$/);
+  if (range) return account >= range[1] && account <= range[2];
+  const wild = p.match(/^(\d{2,3})x+$/);
+  if (wild) return account.startsWith(wild[1]);
+  return p === account;
+}
+
+const ONE_ACCOUNT = /^\d{4}$/;
+const accountForm = (a: string | null) => (a ?? '').toLowerCase().replace(/\s/g, '').replace('-', '–');
+/** The same account, or one account within the other's range or class ("1920" and "1920–1949"). */
+function accountsMeet(a: string | null, b: string | null, exact: boolean): boolean {
+  const x = accountForm(a), y = accountForm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return !exact && ((ONE_ACCOUNT.test(y) && accountIn(x, y)) || (ONE_ACCOUNT.test(x) && accountIn(y, x)));
+}
+
+/** How an incoming document stands for one on the list: the same one, or one for the same account. */
+export type DocMatch = { item: DocItem; how: 'same' | 'account' };
+
+/**
+ * Pairs each incoming document with the one on the list it stands for, each used once. The same standard item or
+ * wording comes first; then the same account, then an account within the other's range, provided by the same party
+ * (a bank statement from the client is not your own reconciliation of the bank).
+ */
+export function matchDocs(list: DocItem[], incoming: Pick<DocItem, 'text' | 'account' | 'from' | 'key'>[]): (DocMatch | null)[] {
+  const out: (DocMatch | null)[] = incoming.map(() => null);
+  const used = new Set<string>();
+  const keys = new Map(list.map((d) => [d.id, docKey(d.text)]));
+  const pair = (i: number, how: DocMatch['how'], test: (d: DocItem) => boolean) => {
+    if (out[i]) return;
+    const item = list.find((d) => !used.has(d.id) && test(d));
+    if (item) { out[i] = { item, how }; used.add(item.id); }
+  };
+  incoming.forEach((x, i) => {
+    const k = docKey(x.text);
+    pair(i, 'same', (d) => (!!x.key && d.key === x.key) || (!!k && keys.get(d.id) === k));
+  });
+  for (const exact of [true, false]) {
+    incoming.forEach((x, i) => pair(i, 'account', (d) => d.from === x.from && accountsMeet(d.account, x.account, exact)));
+  }
+  return out;
+}
+
+/**
+ * The list made over as the incoming one. An incoming item that stands for one on the list (`was`, its id) takes
+ * over its ticks, dates, note, standard key and id, so nothing already received or asked for is lost; of the rest of
+ * the list, only the ids in `keep` stay, after the new ones.
+ */
+export function replaceDocs(list: DocItem[], incoming: { d: DocItem; was: string | null }[], keep: ReadonlySet<string>): DocItem[] {
+  const byId = new Map(list.map((d) => [d.id, d]));
+  const used = new Set<string>();
+  const next = incoming.map(({ d, was }): DocItem => {
+    const old = was ? byId.get(was) : undefined;
+    if (!old || used.has(old.id)) return d;
+    used.add(old.id);
+    const key = old.key ?? d.key;
+    return {
+      ...d, id: old.id, done: old.done, na: old.na, doneOn: old.doneOn, requestedOn: old.requestedOn, remindedOn: old.remindedOn,
+      note: old.note || d.note, ...(key ? { key } : {}),
+    };
+  });
+  return [...next, ...list.filter((d) => !used.has(d.id) && keep.has(d.id))].slice(0, MAX_DOCS);
+}
+
 /** Last year's list for this year: the same documents, years moved on, nothing ticked or asked for. Not-applicable stays. */
 export function carryOver(prev: DocItem[], prevYear: number, year: number, id: () => string): DocItem[] {
   const bump = (t: string) => t.replace(new RegExp(`\\b${prevYear}\\b`, 'g'), String(year));
