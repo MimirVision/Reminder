@@ -299,3 +299,54 @@ test('the saldobalanse: each account with a balance is matched to the list, and 
   await expect(docs.getByRole('group', { name: 'Saldobalanse' })).toContainText('1 account with a balance but nothing on the list');
   await expect(page.getByRole('radio', { name: /^Accounts without documents 1$/ })).toBeVisible();
 });
+
+test('the ready-to-start queue: clients with everything in, most urgent first, started from the queue or the client', async ({ page }) => {
+  await page.goto('/year-end');
+  await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
+  const queue = page.getByRole('region', { name: 'Ready to start' });
+  await expect(queue.getByText(/^No client has everything in yet/)).toBeVisible();
+
+  // Everything in from two clients: the audited one has the earlier closing target, so it comes first.
+  await page.getByRole('tab', { name: /^Clients/ }).click();
+  const matrix = page.getByRole('region', { name: 'Clients and steps' });
+  for (const name of ['Nordvik Snekkeri AS', 'Brattli Transport AS']) {
+    await matrix.getByRole('button', { name: `${name}, Dokumentasjon mottatt: To do` }).click();
+    await page.getByRole('radiogroup', { name: 'State' }).getByRole('radio', { name: 'Done' }).click();
+    await expect(matrix.getByRole('button', { name: `${name}, Dokumentasjon mottatt: Done` })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('radiogroup', { name: 'State' })).toHaveCount(0);
+  }
+  await expect(page.getByRole('radio', { name: /^Ready to start 2$/ })).toBeVisible();
+
+  await page.getByRole('tab', { name: /^Overview/ }).click();
+  const items = queue.getByRole('list', { name: 'Queue' }).getByRole('listitem');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('Brattli Transport AS');
+  await expect(items.nth(0)).toContainText(/Closing target 15 Mar/);
+  await expect(items.nth(1)).toContainText('Nordvik Snekkeri AS');
+
+  // Started: out of the queue, and back with undo.
+  await queue.getByRole('button', { name: 'Start Brattli Transport AS' }).click();
+  await expect(page.getByText('Started Brattli Transport AS: the closing work is in progress')).toBeVisible();
+  await expect(items).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(items).toHaveCount(2);
+  await queue.getByRole('button', { name: 'Start Brattli Transport AS' }).click();
+  await expect(items).toHaveCount(1);
+
+  // The client's own season says where it is in the queue, and starts it too.
+  await queue.getByRole('button', { name: 'Nordvik Snekkeri AS', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: /Årsoppgjør \d{4}: Nordvik Snekkeri AS/ });
+  const banner = panel.getByRole('group', { name: 'Ready to start' });
+  await expect(banner).toContainText('First in the queue of 1');
+  await banner.getByRole('button', { name: 'Start the closing' }).click();
+  await expect(banner).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(queue.getByText(/^No client has everything in yet/)).toBeVisible();
+
+  // Kept after a reload: the closing step is in progress for both.
+  await page.reload();
+  await page.getByRole('tab', { name: /^Clients/ }).click();
+  await expect(matrix.getByRole('button', { name: 'Brattli Transport AS, Regnskapet avsluttet: In progress' })).toBeVisible();
+  await expect(matrix.getByRole('button', { name: 'Nordvik Snekkeri AS, Regnskapet avsluttet: In progress' })).toBeVisible();
+});

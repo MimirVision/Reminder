@@ -4,7 +4,7 @@ import { followUpTitle, newDoc, type DocItem } from './yearEndDocs';
 import {
   autoPlan, boardColumn, checklistFor, hoursLeft, stepsBefore, classifyTitle, deadlineSummary, defaultHours, dueFor, focusItems, guessProfile, MILESTONE, MILESTONES,
   milestonesFor, milestoneViews, missingTasks, newYearEnd, onDay, progressOf, readSeasonSettings, readYearEnd, riskOf,
-  seasonFor, seasonTasks, strayTasks, weekCapacity, weekLoad, type SeasonClient, type YearEndData, type YearEndProfile,
+  readyQueue, seasonFor, seasonTasks, strayTasks, weekCapacity, weekLoad, type SeasonClient, type YearEndData, type YearEndProfile,
 } from './yearEnd';
 
 const AS: YearEndProfile = { form: 'AS', audited: false, employees: false, vat: true, inventory: false, projects: false, car: false };
@@ -235,6 +235,17 @@ describe('where each step stands', () => {
     expect(views(data({ checklist: all }), '2027-02-10').find((x) => x.key === 'closing')).toMatchObject({ state: 'done', doneOn: '2027-02-09' });
   });
 
+  it('has the closing in progress once started from the queue, until the checklist is done; tasks and a hand still win', () => {
+    const closing = (d: YearEndData, tasks: Occurrence[] = []) => views(d, '2027-02-02', tasks).find((x) => x.key === 'closing');
+    expect(closing(data({ startedOn: '2027-02-01' }))).toMatchObject({ state: 'doing', source: 'started' });
+    const rows = checklistFor(data()).filter((c) => c.phase === 'books' || c.phase === 'entries');
+    const all = Object.fromEntries(rows.map((r) => [r.id, { done: true, on: '2027-02-20' }]));
+    expect(closing(data({ startedOn: '2027-02-01', checklist: all }))).toMatchObject({ state: 'done', source: 'checklist' });
+    expect(closing(data({ startedOn: '2027-02-01' }), [task({ title: 'Årsavslutning 2026', dueDate: '2027-04-15' })])).toMatchObject({ state: 'todo', source: 'tasks' });
+    expect(closing(data({ startedOn: '2027-02-01', milestones: { closing: { state: 'todo' } } }))).toMatchObject({ state: 'todo', source: 'manual' });
+    expect(readYearEnd({ startedOn: 'soon' }, AS).startedOn).toBeNull();
+  });
+
   it('rates the risk', () => {
     const d = data();
     expect(riskOf(views(d, '2026-12-11'), d, [], '2026-12-11').level).toBe('ok');
@@ -299,6 +310,32 @@ describe('the season', () => {
     // A date given when asking wins.
     expect(kinds(asked('2027-01-04', { dueBy: '2027-01-08' }), '2027-01-10')).toMatchObject([{ kind: 'remind', days: 2 }]);
     expect(kinds(asked('2027-01-04', { dueBy: '2027-02-01' }), '2027-01-25')).toEqual([]);
+  });
+
+  it('queues the clients ready to start: everything in and nothing begun, then nearly ready, most urgent first', () => {
+    const inn = (id: string, on: string) => doc(id, { done: true, doneOn: on, requestedOn: '2026-12-01' });
+    const out = (id: string) => doc(id, { requestedOn: '2026-12-01' });
+    const audited: YearEndProfile = { ...AS, audited: true };
+    const q = readyQueue(season('2027-01-20', [
+      ['waited', data({ docs: [inn('a', '2027-01-05'), inn('b', '2027-01-08')] })],
+      ['audited', data({ docs: [inn('a', '2027-01-15')] }, audited)],
+      ['planned', data({ docs: [inn('a', '2027-01-02')], plannedWeek: '2027-02-01' })],
+      ['nearly', data({ docs: [inn('a', '2027-01-03'), inn('b', '2027-01-04'), out('c')] })],
+      ['too much missing', data({ docs: [inn('a', '2027-01-03'), out('b'), out('c')] })],
+      ['started', data({ docs: [inn('a', '2027-01-03')], startedOn: '2027-01-10' })],
+      ['accounts begun', data({ docs: [inn('a', '2027-01-03')], milestones: { accounts: { state: 'doing' } } })],
+      ['not asked', data({ docs: [doc('a')] })],
+      ['no list', data()],
+      ['docs by hand', data({ milestones: { docs: { state: 'done', on: '2027-01-12' } } })],
+    ]));
+    expect(q.map((x) => [x.clientId, x.ready])).toEqual([
+      // The audited client's closing is due a month earlier; then the one planned; then who has waited longest.
+      ['audited', true], ['planned', true], ['waited', true], ['docs by hand', true],
+      ['nearly', false],
+    ]);
+    expect(q[0]).toMatchObject({ since: '2027-01-15', startBy: '2027-03-08', hours: defaultHours(audited) });
+    expect(q[2].since).toBe('2027-01-08');
+    expect(q[4].missing.map((d) => d.id)).toEqual(['c']);
   });
 
   it('asks for a GF date from April', () => {
