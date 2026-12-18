@@ -12,7 +12,9 @@ import { AccountsSheet } from './Accounts.tsx';
 import { ErrorBoundary } from './Crash.tsx';
 import { Connecting, Login, SignedInElsewhere, SignInFailed, WaitingForMicrosoft, cleanUrl, readCallback } from './signin.tsx';
 import { Desktop } from './Desktop.tsx';
-import { Ctx, go, targetOfRoute, useC, useDark, useRoute, useS, useWide } from './ctx.tsx';
+import { Ctx, folderTitle, go, targetOfRoute, useC, useDark, useRoute, useS, useWide } from './ctx.tsx';
+import type { State } from '../core/controller.ts';
+import type { Route } from '../core/route.ts';
 import { Mark } from './ui.tsx';
 import { healthInput } from './Health.tsx';
 import { copyText } from './recover.ts';
@@ -40,6 +42,40 @@ function Toasts() {
       <div className={`toast${out && !s.toast ? ' out' : ''}`} key={t.id} role="status"><span>{t.text}</span>{t.undo && <button className="undo" onClick={() => { const u = t.undo!; u(); }}>Undo</button>}{t.fail && <button className="undo" onClick={() => { void copyText(healthReport(healthInput(c, s, Date.now()))).then((ok) => setCopied(ok ? t.id : null)); }}>{copied === t.id ? 'Copied' : 'Copy report'}</button>}</div>
     </div>
   );
+}
+
+const SETTINGS_PAGE: Record<string, string> = { alerts: 'Alerts', hours: 'Alert hours', appearance: 'Appearance', sorting: 'Tabs and rules', subscriptions: 'Subscriptions', gone: 'Where did my mail go', health: 'Health' };
+
+/** The name of the screen a route shows, for a screen reader (nothing else tells it that the page changed). */
+function screenName(r: Route, s: State): string {
+  switch (r.name) {
+    case 'inbox': return 'Inbox';
+    case 'message': return 'Message';
+    case 'folders': return 'Folders';
+    case 'folder': return folderTitle(s, targetOfRoute(r));
+    case 'search': return 'Search';
+    case 'later': return 'Later';
+    case 'triage': return 'Triage';
+    case 'accounts': return 'Accounts';
+    case 'compose': return r.mode === 'new' ? 'New message' : r.mode === 'draft' ? 'Draft' : r.mode === 'forward' ? 'Forward' : 'Reply';
+    case 'settings': return r.page ? SETTINGS_PAGE[r.page] ?? 'Settings' : 'Settings';
+  }
+}
+
+/** Says out loud (to a screen reader only) which screen was just opened. Not on the first one, and not when the same screen is shown again. */
+function Announcer() {
+  const route = useRoute();
+  const s = useS();
+  const name = screenName(route, s);
+  const [text, setText] = useState('');
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    setText('');
+    const t = setTimeout(() => setText(name), 80);
+    return () => clearTimeout(t);
+  }, [name]);
+  return <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{text}</div>;
 }
 
 type Phase = { kind: 'run' } | { kind: 'connecting' } | { kind: 'failed'; message: string } | { kind: 'elsewhere'; email: string };
@@ -114,7 +150,7 @@ function Shell() {
     case 'folders': return <FoldersScreen s={s} />;
     case 'folder': return <FolderList s={s} target={targetOfRoute(route)} key={folderKey(targetOfRoute(route))} />;
     // keyed: a draft opened after another one is a new editor, never the old one with the new draft's address
-    case 'compose': return <Compose s={s} mode={route.mode} account={route.account} id={route.id} key={`${route.mode}|${route.account ?? ''}|${route.id ?? ''}`} />;
+    case 'compose': return <Compose s={s} mode={route.mode} account={route.account} id={route.id} fill={route.mode === 'new' ? { to: route.to, cc: route.cc, subject: route.subject, body: route.body } : undefined} key={`${route.mode}|${route.account ?? ''}|${route.id ?? ''}|${route.to ?? ''}|${route.subject ?? ''}`} />;
     case 'settings': return <SettingsPage s={s} page={route.page} account={route.account} />;
     case 'accounts': return <><Inbox s={s} /><AccountsSheet s={s} onAdd={startAdd} onClose={() => go({ name: 'inbox' })} /></>;
     default: return <Inbox s={s} />;
@@ -142,7 +178,7 @@ function Themed({ controller }: { controller: Controller }) {
   const wide = useWide();
   return (
     <div className={`post${dark ? ' dark' : ''}${wide ? ' wide' : ''}`} data-look={s.settings.look} style={vars as React.CSSProperties}>
-      <ErrorBoundary controller={controller}><Shell /><Toasts /></ErrorBoundary>
+      <ErrorBoundary controller={controller}><Shell /><Toasts /><Announcer /></ErrorBoundary>
     </div>
   );
 }

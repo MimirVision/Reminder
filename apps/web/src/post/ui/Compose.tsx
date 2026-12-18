@@ -32,7 +32,7 @@ const differs = (now: Parts, b: Parts): DraftField[] => {
  * from here. `id` is then the draft's own id, and what you change is kept on this phone until you send it or save it to the draft. What is kept
  * for a draft has a place of its own, apart from the message being written (new, reply, forward): opening one never touches the other.
  */
-export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string }) {
+export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string; fill?: { to?: string; cc?: string; subject?: string; body?: string } }) {
   const c = useC();
   // The message being answered: one in the inbox on this phone, or one only seen in Outlook (a search result, an older message of a conversation).
   const original = useMemo(() => (id && account ? s.mail.find((m) => m.key === mailKey(account, id)) ?? c.remoteMail(account, id) : undefined), [s.mail, id, account]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -118,13 +118,21 @@ export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'rep
     if (!first.current) return; first.current = false;
     if (mode === 'draft') { void openDraft(); return; }
     const d = c.loadDraft();
-    if (d && d.mode === mode && (mode === 'new' || d.replyTo === id)) {
+    const filled = !!fill && !!(fill.to || fill.cc || fill.subject || fill.body);
+    // A link in a message asks for a new message with something in it. A message you were already writing is never replaced by it: it is opened as it was.
+    const writing = !!d && !!(d.to || d.cc || d.bcc || d.subject || d.body.trim());
+    if (d && d.mode === mode && (mode === 'new' || d.replyTo === id) && (!filled || writing)) {
+      if (filled) c.toast('You already have a message in progress. Finish or discard it first.');
       setFrom(d.account); setTo(d.to); setCc(d.cc); setBccIn(d.bcc ?? ''); setShowCc(!!d.cc || !!d.bcc); setSubject(d.subject); setText(d.body);
       void c.loadDraftFiles().then((f) => { setFiles(f); filesReady.current = true; });
       return;
     }
     void c.saveDraftFiles([]).then(() => { filesReady.current = true; }); // files kept for some other draft do not belong to this one
-    if (mode === 'new') { if (s.settings.signature) setText(`\n\n${s.settings.signature}`); return; }
+    if (mode === 'new') {
+      const sig = s.settings.signature ? `\n\n${s.settings.signature}` : '';
+      if (filled && fill) { setTo(fill.to ?? ''); setCc(fill.cc ?? ''); setShowCc(!!fill.cc); setSubject(fill.subject ?? ''); setText(`${fill.body ?? ''}${sig}`); } else if (sig) setText(sig);
+      return;
+    }
     if (original) {
       setSubject(`${mode === 'forward' ? 'Fwd' : 'Re'}: ${original.subject.replace(/^(re|fw|fwd|sv|vs):\s*/i, '')}`);
       // Answering something you wrote yourself goes to the people you wrote it to, not to you.

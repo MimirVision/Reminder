@@ -10,6 +10,10 @@
   "background_color": "#F2F3F5",
   "theme_color": "#1E2430",
   "categories": ["productivity", "business"],
+  "shortcuts": [
+    { "name": "New message", "short_name": "Write", "url": "/post/#/compose", "icons": [{ "src": "/post/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Search mail", "short_name": "Search", "url": "/post/#/search", "icons": [{ "src": "/post/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     { "src": "/post/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/post/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

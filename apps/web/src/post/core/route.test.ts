@@ -32,3 +32,14 @@ test('a folder address that does not make sense falls back to the list of folder
   assert.deepEqual(parseRoute('#/f/inbox'), { name: 'inbox' });
   assert.deepEqual(parseRoute('#/f/sent/'), { name: 'folder', kind: 'sent' });
 });
+
+test('a new message can be filled in by its address (a mailto: link in a message)', () => {
+  const r = { name: 'compose', mode: 'new', to: 'ola@firma.no, kari@x.no', subject: 'Hei på deg & du', body: 'Linje 1\nLinje 2' } as const;
+  const hash = buildRoute(r);
+  assert.match(hash, /^#\/compose\?to=/);
+  assert.deepEqual(parseRoute(hash), r);
+  assert.deepEqual(parseRoute('#/compose'), { name: 'compose', mode: 'new' });
+  assert.equal(buildRoute({ name: 'compose', mode: 'new' }), '#/compose');
+  assert.deepEqual(parseRoute('#/compose/reply/a/b?to=x'), { name: 'compose', mode: 'reply', account: 'a', id: 'b' });
+  assert.equal((parseRoute(`#/compose?body=${'x'.repeat(9000)}`) as { body: string }).body.length, 4000);
+});
