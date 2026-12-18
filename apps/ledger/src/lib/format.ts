@@ -1,4 +1,4 @@
-import { diffDays, parts, type ISODate } from './dates';
+import { diffDays, minutesNow, parts, workspaceTimeZone, type ISODate } from './dates';
 
 let locale = 'en-GB';
 export function setLocale(l: string) {
@@ -46,12 +46,13 @@ export function relativeDue(d: ISODate, today: ISODate): string {
 export function formatTimestamp(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d);
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: workspaceTimeZone() }).format(d);
 }
 
 export const formatCount = (n: number) => new Intl.NumberFormat(locale).format(n);
 
+/** By the hour in the workspace's time zone, like everything else that says what time it is. */
 export function greeting(now = new Date()): string {
-  const h = now.getHours();
+  const h = Math.floor(minutesNow(now) / 60);
   return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }

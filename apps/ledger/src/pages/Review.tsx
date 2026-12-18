@@ -71,7 +71,7 @@ export function Review() {
             <Stat label="Meetings" value={r.meetings} note={r.meetingMinutes ? formatDuration(r.meetingMinutes) : 'None'} />
           </div>
 
-          <Card title="Done by day" subtitle={counted ? `${Math.round((r.onTime / counted) * 100)} % on time` : undefined}>
+          <Card title="Done by day" subtitle={counted ? `${Math.round((r.onTime / counted) * 100)}% on time` : undefined}>
             <DoneByDay days={r.days} today={today} />
           </Card>
 

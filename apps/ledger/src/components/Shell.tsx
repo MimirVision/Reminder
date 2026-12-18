@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Building2, CalendarCheck, CalendarDays, ClipboardCheck, Home, ListChecks, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, Plus, Repeat, Search, Settings, X } from 'lucide-react';
 import { isOpen } from '../lib/types';
 import { useStore } from '../data/store';
@@ -103,6 +103,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const toggle = () => setCollapsed((c) => { try { localStorage.setItem('ledger-sidebar', c ? 'open' : 'collapsed'); } catch { /* ignore */ } return !c; });
   const { path } = useRoute();
   useEffect(() => setDrawer(false), [path]);
+  // The phone menu closes with Escape, like every other panel, and takes the focus while it is open.
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!drawer) return;
+    const back = document.activeElement as HTMLElement | null;
+    drawerRef.current?.querySelector<HTMLElement>('a[aria-current="page"], a')?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setDrawer(false); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('keydown', onKey, true); back?.focus?.(); };
+  }, [drawer]);
   return (
     <div className="flex min-h-full">
       <a href="#main" className="sr-only z-50 rounded bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
@@ -110,7 +120,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 animate-fade-in bg-[rgb(20_20_28/0.25)]" onClick={() => setDrawer(false)} />
-          <div className="absolute inset-y-0 left-0 animate-slide-in shadow-pop">
+          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label="Menu" className="absolute inset-y-0 left-0 animate-slide-in shadow-pop">
             <Sidebar onNavigate={() => setDrawer(false)} />
             <IconButton label="Close menu" className="absolute top-3 right-2" onClick={() => setDrawer(false)}><X /></IconButton>
           </div>
@@ -167,7 +177,7 @@ export function Page({ title, crumb, docTitle, subtitle, actions, barActions, ti
           <Kbd>{`${MOD} K`}</Kbd>
         </button>
         <IconButton label="Search" className="md:hidden" onClick={() => ui.setPalette(true)}><Search /></IconButton>
-        <Button variant="primary" onClick={() => ui.openNewTask()} aria-keyshortcuts="n">
+        <Button variant="primary" onClick={() => ui.openNewTask()} aria-keyshortcuts="n" aria-label="New task">
           <Plus /> <span className="hidden sm:inline">New task</span>
         </Button>
         </div>

@@ -83,7 +83,7 @@
   --c-line-strong: #d9d7d0;
   --c-ink: #16171b;
   --c-ink-2: #4e5059;
-  --c-ink-3: #6e7079;
+  --c-ink-3: #686a73;
   --c-accent: #2b59e3;
   --c-accent-hover: #1e47c4;
   --c-accent-soft: #eaf0fe;
@@ -95,7 +95,7 @@
   --c-danger-strong: #b42f22;
   --c-warn: #9a5a0b;
   --c-warn-soft: #fcf1df;
-  --c-ok: #23854f;
+  --c-ok: #1f7a48;
   --c-ok-soft: #e7f4ec;
   --c-info: #2347bf;
   --c-info-soft: #eaf0fe;
@@ -105,26 +105,26 @@
   --c-side-active: #2c2d33;
   --c-side-ink: #ffffff;
   --c-side-ink-2: #c9cad0;
-  --c-side-ink-3: #8b8d96;
+  --c-side-ink-3: #9a9ca5;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --c-canvas: #141518; --c-surface: #1c1d21; --c-sunken: #18191c; --c-hover: #24252a; --c-line: #2c2d33; --c-line-strong: #3a3b42;
-    --c-ink: #ededf0; --c-ink-2: #b6b7be; --c-ink-3: #8e9099; --c-accent: #6f93ff; --c-accent-hover: #86a5ff; --c-accent-soft: #1f2a4a;
+    --c-ink: #ededf0; --c-ink-2: #b6b7be; --c-ink-3: #9294a0; --c-accent: #6f93ff; --c-accent-hover: #86a5ff; --c-accent-soft: #1f2a4a;
     --c-accent-ink: #a9c0ff; --c-on-accent: #0b0c10; --c-danger: #f07a6c; --c-danger-soft: #3a2220; --c-danger-strong: #b8392d; --c-warn: #e6ab55; --c-warn-soft: #36291a; --c-ok: #5fc58a;
     --c-ok-soft: #1c3226; --c-info: #a9c0ff; --c-info-soft: #1f2a4a;
-    --c-side: #0f1013; --c-side-hover: #18191d; --c-side-active: #23242a; --c-side-ink: #ffffff; --c-side-ink-2: #c9cad0; --c-side-ink-3: #8b8d96;
+    --c-side: #0f1013; --c-side-hover: #18191d; --c-side-active: #23242a; --c-side-ink: #ffffff; --c-side-ink-2: #c9cad0; --c-side-ink-3: #9a9ca5;
     color-scheme: dark;
   }
 }
 :root[data-theme='dark'] {
   --c-canvas: #141518; --c-surface: #1c1d21; --c-sunken: #18191c; --c-hover: #24252a; --c-line: #2c2d33; --c-line-strong: #3a3b42;
-    --c-ink: #ededf0; --c-ink-2: #b6b7be; --c-ink-3: #8e9099; --c-accent: #6f93ff; --c-accent-hover: #86a5ff; --c-accent-soft: #1f2a4a;
+    --c-ink: #ededf0; --c-ink-2: #b6b7be; --c-ink-3: #9294a0; --c-accent: #6f93ff; --c-accent-hover: #86a5ff; --c-accent-soft: #1f2a4a;
     --c-accent-ink: #a9c0ff; --c-on-accent: #0b0c10; --c-danger: #f07a6c; --c-danger-soft: #3a2220; --c-danger-strong: #b8392d; --c-warn: #e6ab55; --c-warn-soft: #36291a; --c-ok: #5fc58a;
     --c-ok-soft: #1c3226; --c-info: #a9c0ff; --c-info-soft: #1f2a4a;
-    --c-side: #0f1013; --c-side-hover: #18191d; --c-side-active: #23242a; --c-side-ink: #ffffff; --c-side-ink-2: #c9cad0; --c-side-ink-3: #8b8d96;
+    --c-side: #0f1013; --c-side-hover: #18191d; --c-side-active: #23242a; --c-side-ink: #ffffff; --c-side-ink-2: #c9cad0; --c-side-ink-3: #9a9ca5;
   color-scheme: dark;
 }
 
@@ -185,6 +185,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 
 ::selection { background: var(--c-accent-soft); }
 
+/* Native checkboxes, radios and sliders take the accent, so they match the rest of the app in both themes. */
+input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--c-accent); }
+
 /* Checkboxes show where the keyboard is, like every other control. */
 input[type='checkbox']:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
 
@@ -202,10 +205,11 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--c-accent); outli
 /*
  * Table columns that give way on narrow screens. They collapse to zero width instead of display:none, because rows
  * that span every column (group headings, "Add task") would otherwise create phantom columns that squeeze the rest.
+ * Their text stays on one line, so a hidden cell can't make its row tall.
  */
-@media (width < 40rem) { .col-sm { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; } }
-@media (width < 48rem) { .col-md { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; } }
-@media (width < 64rem) { .col-lg { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; } }
+@media (width < 40rem) { .col-sm { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
+@media (width < 48rem) { .col-md { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
+@media (width < 64rem) { .col-lg { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
 
 /* Printing (the year-end season, a client): the page itself on white, without the app around it. */
 @media print {

@@ -9,7 +9,8 @@ import { isOpen, type Occurrence } from '../../lib/types';
 import { cn } from '../../ui/cn';
 
 const monthName = (y: number, m: number) => new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 15)));
-const OPACITY = [0, 0.2, 0.42, 0.68, 1];
+// Level 3 stays dark enough for light text in dark mode (4.5:1 against the default accent).
+const OPACITY = [0, 0.2, 0.42, 0.62, 1];
 
 export function YearView({ year, today, byDay, openDay, openMonth }: {
   year: number; today: ISODate; byDay: Map<ISODate, Occurrence[]>; openDay: (d: ISODate) => void; openMonth: (d: ISODate) => void;
@@ -37,7 +38,7 @@ export function YearView({ year, today, byDay, openDay, openMonth }: {
             <section key={m} aria-label={monthName(year, m)} className={cn('rounded-xl border bg-surface p-3', current ? 'border-accent/40' : 'border-line')}>
               <header className="mb-2 flex items-baseline gap-2">
                 <button onClick={() => openMonth(first)} className="text-[13.5px] font-semibold hover:text-accent hover:underline">{monthName(year, m)}</button>
-                <span className="num ml-auto text-[12px] text-ink-3">{all.length ? `${open} open` : '—'}{late > 0 && <span className="text-danger"> · {late} overdue</span>}</span>
+                <span className="num ml-auto text-[12px] text-ink-3">{!all.length ? '—' : open ? `${open} open` : `${all.length} done`}{late > 0 && <span className="text-danger"> · {late} overdue</span>}</span>
               </header>
               <div className="grid grid-cols-7 gap-[3px] text-center">
                 {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w, k) => <span key={k} aria-hidden className="pb-0.5 text-[10px] text-ink-3">{w}</span>)}
@@ -51,7 +52,7 @@ export function YearView({ year, today, byDay, openDay, openMonth }: {
                     <button key={d} onClick={() => openDay(d)} onMouseEnter={() => setHover(d)} onFocus={() => setHover(d)} onMouseLeave={() => setHover(null)} onBlur={() => setHover(null)}
                       aria-label={`${formatDayLong(d)}: ${n} due${overdue ? ', some overdue' : ''}${holiday ? `, ${holiday}` : ''}`}
                       className={cn('num relative flex aspect-square items-center justify-center rounded-[5px] text-[11px] transition-transform hover:scale-110',
-                        n ? (level(n) >= 3 ? 'text-on-accent' : 'text-ink') : holiday ? 'text-ink-3/60' : 'text-ink-3', d === today && 'ring-2 ring-ink ring-offset-1 ring-offset-surface')}
+                        n ? (level(n) >= 4 ? 'text-on-accent' : 'text-ink') : holiday ? 'bg-sunken text-ink-3' : 'text-ink-3', d === today && 'ring-2 ring-ink ring-offset-1 ring-offset-surface')}
                       style={n ? { background: `color-mix(in oklab, var(--c-accent) ${OPACITY[level(n)] * 100}%, var(--c-surface))` } : undefined}>
                       {parts(d)[2]}
                       {overdue && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-danger ring-2 ring-surface" />}

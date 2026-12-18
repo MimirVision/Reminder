@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, BookmarkPlus, CalendarClock, Check, ChevronDown, Clock, FileSpreadsheet, ListChecks, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowUpDown, BookmarkPlus, CalendarClock, Check, ChevronDown, Clock, FileSpreadsheet, ListChecks, Pencil, Plus, Search, Trash2, X, Zap } from 'lucide-react';
 import { useTaskActions, type GroupBy } from '../components/TaskTable';
 import { TaskBoard } from '../components/TaskBoard';
 import { Field, Input, Segmented } from '../ui/field';
@@ -7,6 +7,7 @@ import { useToast } from '../ui/toast';
 import { DatePicker } from '../ui/datepicker';
 import { formatDayShort } from '../lib/format';
 import type { ISODate } from '../lib/dates';
+import type { Occurrence } from '../lib/types';
 import { FilterMenu } from '../components/FilterMenu';
 import { Page } from '../components/Shell';
 import { TaskTable } from '../components/TaskTable';
@@ -118,12 +119,16 @@ export function Tasks() {
     toggleAll: (ids: string[]) => setSelected((s) => (ids.every((id) => s.has(id)) ? new Set() : new Set(ids))),
   };
   const picked = tasks.filter((t) => selected.has(t.id));
-  const bulk = (label: string, patch: (id: string) => Parameters<typeof run>[0]) => {
-    const ids = picked.map((t) => t.id);
-    void run(async (r) => { for (const id of ids) await patch(id)(r); return ids.length; }, { success: (n) => `${n} task${n === 1 ? '' : 's'} ${label}` })
-      .then(() => setSelected(new Set()));
+  // A change to several tasks at once can be undone from its message, like a change to one.
+  const bulk = (label: string, patch: Partial<Occurrence>) => {
+    const keys = Object.keys(patch) as (keyof Occurrence)[];
+    const before = picked.map((t) => ({ id: t.id, was: Object.fromEntries(keys.map((k) => [k, t[k]])) as Partial<Occurrence> }));
+    void run(async (r) => { for (const b of before) await r.updateOccurrence(b.id, patch); return before.length; }).then((n) => {
+      setSelected(new Set());
+      if (n) toast.show(`${n} task${n === 1 ? '' : 's'} ${label}`, { undo: () => void run(async (r) => { for (const b of before) await r.updateOccurrence(b.id, b.was); return true; }) });
+    });
   };
-  const bulkMove = (d: ISODate) => bulk(`moved to ${formatDayShort(d)}`, (id) => (r) => r.updateOccurrence(id, { dueDate: d }));
+  const bulkMove = (d: ISODate) => bulk(`moved to ${formatDayShort(d)}`, { dueDate: d });
   const patch = (p: Partial<TaskFilter>) => setF((x) => ({ ...x, ...p }));
   const clientOptions = useMemo(() => [...snap.clients].sort((a, b) => a.name.localeCompare(b.name))
     .map((c) => ({ value: c.id, label: c.name, hint: c.status === 'archived' ? 'Archived' : undefined })), [snap.clients]);
@@ -133,7 +138,10 @@ export function Tasks() {
     [snap.occurrences, today, clientById]);
 
   return (
-    <Page title="My Tasks" actions={<Button variant="ghost" onClick={() => ui.openImport()} title="Import tasks from Excel or CSV" aria-label="Import tasks from Excel or CSV"><FileSpreadsheet /> <span className="hidden sm:inline">Import</span></Button>} titleExtra={
+    <Page title="My Tasks" actions={<>
+      {viewCounts.overdue > 0 && <Button variant="ghost" onClick={() => ui.setCatchUp(true)} title="Go through overdue work one task at a time"><Zap /> <span className="hidden sm:inline">Catch up</span><span className="sr-only sm:hidden">Catch up on overdue work</span></Button>}
+      <Button variant="ghost" onClick={() => ui.openImport()} title="Import tasks from Excel or CSV" aria-label="Import tasks from Excel or CSV"><FileSpreadsheet /> <span className="hidden sm:inline">Import</span></Button>
+    </>} titleExtra={
       <Segmented label="Layout" value={layout} onChange={setLayout} options={[{ value: 'list', label: 'List' }, { value: 'board', label: 'Board' }]} />
     }>
       <div role="tablist" aria-label="Saved views" className="-mx-4 mb-4 flex gap-6 overflow-x-auto border-b border-line px-4 md:-mx-8 md:px-8">
@@ -230,8 +238,8 @@ export function Tasks() {
       {layout === 'list' && picked.length > 0 && (
         <div role="toolbar" aria-label="Selected tasks" className="sticky bottom-[max(16px,env(safe-area-inset-bottom))] z-20 mx-auto mt-4 flex w-fit max-w-full animate-toast-in items-center gap-0.5 rounded-xl bg-ink py-1.5 pr-1.5 pl-3.5 text-[13px] text-canvas shadow-pop sm:gap-1 sm:pl-4">
           <span className="tnum mr-1.5 font-medium sm:mr-2">{picked.length}<span className="hidden sm:inline"> selected</span></span>
-          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Mark selected done" title="Done" onClick={() => bulk('marked done', (id) => (r) => r.updateOccurrence(id, { status: 'done' }))}><Check className="size-4" /> <span className="hidden sm:inline">Done</span></button>
-          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Set selected to waiting for client" title="Waiting for client" onClick={() => bulk('set to waiting', (id) => (r) => r.updateOccurrence(id, { status: 'waiting' }))}><Clock className="size-4" /> <span className="hidden sm:inline">Waiting</span></button>
+          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Mark selected done" title="Done" onClick={() => bulk('marked done', { status: 'done' })}><Check className="size-4" /> <span className="hidden sm:inline">Done</span></button>
+          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Set selected to waiting for client" title="Waiting for client" onClick={() => bulk('set to waiting', { status: 'waiting' })}><Clock className="size-4" /> <span className="hidden sm:inline">Waiting</span></button>
           <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Move selected to tomorrow" title="Tomorrow" onClick={() => bulkMove(actions.tomorrow)}><CalendarClock className="size-4" /> <span className="hidden sm:inline">Tomorrow</span></button>
           <DatePicker value={null} today={today} onChange={bulkMove} trigger={
             <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10">Move<span className="hidden sm:inline"> to…</span> <ChevronDown className="size-3.5" /></button>

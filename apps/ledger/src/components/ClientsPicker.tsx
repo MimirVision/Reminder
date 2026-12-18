@@ -65,7 +65,7 @@ export function ClientsPicker({ selected, onChange, onGroup, exclude, hint }: {
               }}
               className={cn('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] transition-colors',
                 active ? 'border-accent/50 bg-accent-soft text-accent-ink' : 'border-line-strong text-ink-2 hover:bg-hover hover:text-ink')}>
-              {g.label}<span className="num text-[11px] opacity-70">{g.ids.length}</span>
+              {g.label}<span className={cn('num text-[11px]', !active && 'text-ink-3')}>{g.ids.length}</span>
             </button>
           );
         })}

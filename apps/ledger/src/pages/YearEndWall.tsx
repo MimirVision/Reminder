@@ -8,6 +8,7 @@ import { dayMonth, daysText, ProgressRing, urgency } from '../components/yearEnd
 import { useSeason } from '../components/yearEnd/useSeason';
 import { useStore } from '../data/store';
 import { diffDays } from '../lib/dates';
+import { getLocale } from '../lib/format';
 import { boardColumn, MILESTONES, seasonFor, type MilestoneKey } from '../lib/yearEnd';
 import { Link, useRoute } from '../router';
 import { cn } from '../ui/cn';
@@ -88,11 +89,13 @@ export function YearEndWall() {
     return [...MILESTONES.filter((d) => m.has(d.key)).map((d) => ({ key: d.key as MilestoneKey | 'done', label: d.short })), ...(m.has('done') ? [{ key: 'done' as const, label: 'Ferdig' }] : [])]
       .map((c) => ({ ...c, rows: (m.get(c.key) ?? []).sort((a, b) => (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999)) }));
   }, [season.rows]);
-  const time = new Intl.DateTimeFormat(snap.workspace.settings.locale || undefined, { hour: '2-digit', minute: '2-digit' });
-  const date = new Intl.DateTimeFormat(snap.workspace.settings.locale || undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  // The clock follows the workspace's date format and time zone, on a 24-hour clock like the rest of Ledger.
+  const zone = snap.workspace.timezone || undefined;
+  const time = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone });
+  const date = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone });
 
   return (
-    <div className={cn('flex h-dvh flex-col gap-[1.2vw] overflow-hidden bg-canvas p-[1.6vw] text-ink', idle && 'cursor-none')}>
+    <main className={cn('flex h-dvh flex-col gap-[1.2vw] overflow-hidden bg-canvas p-[1.6vw] text-ink', idle && 'cursor-none')}>
       <header className="flex items-center gap-4">
         <h1 className="text-[clamp(20px,1.9vw,40px)] font-semibold tracking-[-0.02em]">Årsoppgjør {year}</h1>
         <div className={cn('flex items-center gap-1.5 transition-opacity duration-500', idle ? 'pointer-events-none opacity-0' : 'opacity-100')}>
@@ -192,7 +195,7 @@ export function YearEndWall() {
           </section>
         </div>
       </>}
-    </div>
+    </main>
   );
 }
 

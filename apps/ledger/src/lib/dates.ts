@@ -123,6 +123,9 @@ export function setWorkspaceTimeZone(tz: string | undefined) {
   try { if (tz) new Intl.DateTimeFormat('en', { timeZone: tz }); workspaceZone = tz || undefined; } catch { workspaceZone = undefined; }
 }
 
+/** The workspace's time zone, or undefined for the browser's own. */
+export const workspaceTimeZone = () => workspaceZone;
+
 /** The date of a moment (a completion time, say) in the workspace's time zone. */
 export function localISODate(dt: Date): ISODate {
   return workspaceZone ? todayIn(workspaceZone, dt) : fromParts(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());

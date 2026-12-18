@@ -35,7 +35,7 @@ export function ClientsView({ days, today, byDay }: { days: ISODate[]; today: IS
           <span role="columnheader" className="px-3 py-1.5 text-[11.5px] font-medium text-ink-3">Client</span>
           {days.map((d) => (
             <span role="columnheader" key={d} aria-label={formatDayLong(d)}
-              className={cn('flex flex-col items-center py-1 text-[10.5px] leading-tight', weekday(d) >= 6 ? 'bg-canvas/60 text-ink-3/70' : 'text-ink-3', d === today && 'bg-accent-soft font-semibold text-accent-ink')}>
+              className={cn('flex flex-col items-center py-1 text-[10.5px] leading-tight', weekday(d) >= 6 ? 'bg-canvas/60 text-ink-3' : 'text-ink-3', d === today && 'bg-accent-soft font-semibold text-accent-ink')}>
               <span>{new Intl.DateTimeFormat('en-GB', { weekday: 'narrow', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`))}</span>
               <span className="num text-[11.5px]">{parts(d)[2]}</span>
             </span>

@@ -36,6 +36,7 @@ export function AgendaView({ days, today, byDay, meetingsOn, blocksOn }: {
           ...blocksOn(d).map((b) => ({ key: `b${b.id}`, start: b.plannedStart!, end: b.plannedEnd!, title: b.title, client: clientById.get(b.clientId)?.name, where: '', block: true, open: () => ui.openTask(b.id) })),
         ].sort((a, b) => a.start.localeCompare(b.start));
         const open = tasks.filter((t) => isOpen(t.status)).length;
+        const blocks = timed.filter((x) => x.block).length, meetings = timed.length - blocks;
         return (
           <section key={d} ref={d === anchor ? todayRef : undefined} aria-label={formatDayLong(d)}
             className={cn('scroll-mt-20 overflow-clip rounded-xl border bg-surface', d === today ? 'border-accent/40' : 'border-line')}>
@@ -43,7 +44,7 @@ export function AgendaView({ days, today, byDay, meetingsOn, blocksOn }: {
               <h3 className="text-[13.5px] font-semibold">{formatDayLong(d)}</h3>
               {(d === today || d === addDays(today, 1) || d === addDays(today, -1)) && <span className={cn('text-[12px]', d === today ? 'font-medium text-accent-ink' : 'text-ink-3')}>{d === today ? 'Today' : d > today ? 'Tomorrow' : 'Yesterday'}</span>}
               <span className="num ml-auto text-[12px] text-ink-3">
-                {[timed.length && `${timed.length} at a time`, tasks.length && `${open} open${tasks.length > open ? ` · ${tasks.length - open} done` : ''}`].filter(Boolean).join(' · ')}
+                {[meetings && `${meetings} meeting${meetings === 1 ? '' : 's'}`, blocks && `${blocks} set aside`, tasks.length && `${open} open${tasks.length > open ? ` · ${tasks.length - open} done` : ''}`].filter(Boolean).join(' · ')}
               </span>
             </header>
             <ul className="divide-y divide-line/70">
@@ -62,7 +63,7 @@ export function AgendaView({ days, today, byDay, meetingsOn, blocksOn }: {
                 const overdue = isOpen(t.status) && t.dueDate < today;
                 return (
                   <li key={t.id} className={cn('flex items-center gap-3 px-4 py-1.5 hover:bg-hover/60', !isOpen(t.status) && 'opacity-60')}>
-                    <span className="flex w-[88px] shrink-0 items-center"><CompleteToggle task={t} /></span>
+                    <span className="flex shrink-0 items-center sm:w-[88px]"><CompleteToggle task={t} /></span>
                     <span aria-hidden className="h-5 w-[3px] shrink-0 rounded-full" style={{ background: typeColor(t.taskType) }} />
                     <button onClick={() => ui.openTask(t.id)} className="flex min-w-0 flex-1 flex-col text-left sm:flex-row sm:items-center sm:gap-3">
                       <span className={cn('min-w-0 truncate text-[13px] font-medium sm:flex-1', t.status === 'done' && 'line-through decoration-ink-3/50')}>{t.title}</span>

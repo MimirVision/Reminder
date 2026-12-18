@@ -82,10 +82,10 @@ export function MonthView({ days, month, today, byDay, meetingsOn, dropTarget, d
                   <button onClick={() => openDay(d)} aria-label={`Open ${formatDayLong(d)}`}
                     className={cn('tnum flex size-[22px] items-center justify-center rounded-full text-[12px] hover:ring-2 hover:ring-line-strong',
                       d === today ? 'bg-accent font-semibold text-on-accent' : outside ? 'text-ink-3/60' : 'text-ink-2')}>{parts(d)[2]}</button>
-                  {holiday && <span className="truncate text-[11px] text-ink-3" title="Public holiday">{holiday}</span>}
+                  {holiday && <span className="truncate text-[11px] text-ink-3 max-sm:hidden" title="Public holiday">{holiday}</span>}
                   {/* How busy the day is, at the right; on hover the same place offers "add". */}
                   <span className="ml-auto" />
-                  {openCount > 2 && <span className="num text-[11px] text-ink-3" title={`${openCount} open tasks`}>{openCount} open</span>}
+                  {openCount > 2 && <span className="num text-[11px] text-ink-3 max-sm:hidden" title={`${openCount} open tasks`}>{openCount} open</span>}
                   <Menu label={`Add on ${formatDayLong(d)}`} align="end" trigger={
                     <button aria-label={`Add on ${formatDayLong(d)}`}
                       className="flex size-[22px] items-center justify-center rounded-md text-ink-3 opacity-0 transition-opacity group-hover/cell:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100 data-[state=open]:opacity-100">

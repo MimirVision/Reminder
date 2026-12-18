@@ -1,4 +1,5 @@
-// Which overlay is open: the task panel, the new-task dialog, the schedule editor, the command palette, the import.
+// Which overlay is open: the task panel, the new-task dialog, the schedule editor, the command palette, the import,
+// catching up on overdue work.
 // Kept above the screens so any screen can open them and the list underneath keeps its place.
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { ISODate } from '../lib/dates';
@@ -27,6 +28,9 @@ interface UI {
   importing: boolean | File;
   openImport(file?: File): void;
   closeImport(): void;
+  /** Going through overdue work one task at a time. */
+  catchUp: boolean;
+  setCatchUp(o: boolean): void;
 }
 
 const Ctx = createContext<UI | null>(null);
@@ -39,11 +43,13 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [newClient, setNewClient] = useState(false);
   const [meeting, openMeeting] = useState<MeetingEditor>(null);
   const [importing, setImporting] = useState<boolean | File>(false);
+  const [catchUp, setCatchUp] = useState(false);
   const value = useMemo<UI>(() => ({
     taskId, openTask, newTask, openNewTask: (d = {}) => setNewTask(d), closeNewTask: () => setNewTask(null),
     schedule, openSchedule, palette, setPalette, newClient, setNewClient, meeting, openMeeting,
     importing, openImport: (f?: File) => setImporting(f ?? true), closeImport: () => setImporting(false),
-  }), [taskId, newTask, schedule, palette, newClient, meeting, importing]);
+    catchUp, setCatchUp,
+  }), [taskId, newTask, schedule, palette, newClient, meeting, importing, catchUp]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
