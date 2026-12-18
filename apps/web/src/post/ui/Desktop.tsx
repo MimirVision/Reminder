@@ -232,7 +232,7 @@ function Sidebar({ s, onAdd, onHelp }: { s: State; onAdd: (hint?: string) => voi
       </nav>
       <div className="sb-h">Accounts</div>
       <nav className="sb-nav" aria-label="Accounts">
-        <button className={`sb-it${s.accountFilter === null ? ' on' : ''}`} onClick={() => { c.setAccountFilter(null); if (route.name !== 'inbox') go({ name: 'inbox' }); }}><span className="sb-dot" style={{ background: 'var(--ink)' }} />All accounts</button>
+        <button className={`sb-it${s.accountFilter === null ? (s.accounts.length > 1 ? ' on' : ' sel') : ''}`} onClick={() => { c.setAccountFilter(null); if (route.name !== 'inbox') go({ name: 'inbox' }); }}><span className="sb-dot" style={{ background: 'var(--ink)' }} />All accounts</button>
         {s.accounts.map((a) => (
           <button key={a.email} className={`sb-it${s.accountFilter === a.email ? ' on' : ''}`} onClick={() => { if (a.needsSignIn) onAdd(a.email); else { c.setAccountFilter(a.email); if (route.name !== 'inbox') go({ name: 'inbox' }); } }} title={a.email}>
             <span className="sb-dot" style={{ background: accountColour(a.email, emails, s.settings.accountColours) }} />
