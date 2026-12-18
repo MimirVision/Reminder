@@ -9,7 +9,7 @@ import { zipList, zipLocked, zipRead, ZipError, type ZipEntry } from '../core/zi
 import { describeWhen, parseIcs, parseVcf } from '../core/cards.ts';
 import { useC } from './ctx.tsx';
 import { openPdf, PdfLocked, type PdfDoc } from './pdf.ts';
-import { Icon } from './ui.tsx';
+import { Icon, useDialog } from './ui.tsx';
 
 // What is attached to a message: a list of files, and a viewer that shows a PDF, a picture, a text file or what is inside a zip, in Post, and
 // lets you save or share any file (on an iPhone: Save to Files, or open it in another app). A file locked with a password (a PDF, a zip) asks
@@ -153,6 +153,7 @@ function Shell({ title, sub, onClose, closeLabel = 'Close', back, actions, zooma
   const keys = useRef({ onClose, nav, zoomable, setZoom });
   keys.current = { onClose, nav, zoomable, setZoom };
   const root = useRef<HTMLDivElement>(null);
+  useDialog(root);
   // A quick sideways swipe on the file moves to the next or previous file of the message (not while zoomed in, where a swipe moves the picture).
   const from = useRef<{ x: number; y: number } | null>(null);
   const swipe = {
@@ -185,7 +186,7 @@ function Shell({ title, sub, onClose, closeLabel = 'Close', back, actions, zooma
     return () => { window.removeEventListener('keydown', onKey); const i = stack.indexOf(me); if (i >= 0) stack.splice(i, 1); };
   }, []);
   return createPortal(
-    <div ref={root} className="viewer" role="dialog" aria-label={title} tabIndex={-1}>
+    <div ref={root} className="viewer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="vh">
         <button className="btn" aria-label={closeLabel} onClick={onClose}><Icon n={back ? 'back' : 'x'} /></button>
         <div className="vt"><b>{title}</b><span>{sub}</span></div>

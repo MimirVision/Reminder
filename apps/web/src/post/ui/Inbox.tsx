@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cleanUpThreads, mailCounts, triageThreads, visibleThreads, type Counts, type State } from '../core/controller.ts';
 import { dayGroup, displayName, shortTime } from '../core/format.ts';
 import { isHorizontal, swipeOffset, swipeResult, tabSwipe, SWIPE_COMMIT } from '../../lib/swipe.ts';
@@ -8,6 +8,7 @@ import { KIND_TAB, mailKey, type Kind, type Mail } from '../core/types.ts';
 import { Avatar, Banner, EmptyIcon, Icon, Sheet } from './ui.tsx';
 import { go, labelOf, resolveAccount, useBadge, useC, useNow, useRoute } from './ctx.tsx';
 import { Tabs } from './Tabs.tsx';
+import { keepSpot, spotOf } from './scrollMemory.ts';
 import { MoveSheet } from './Move.tsx';
 import { setDragging, useCarry } from './Carry.tsx';
 
@@ -162,15 +163,19 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
   const now = useNow();
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [limit, setLimit] = useState(60);
+  // Where this list was left when a message was opened (or another tab), so coming back lands in the same place and not at the top.
+  const spotKey = `inbox|${pane ? 'pane' : 'page'}|${s.view}|${s.accountFilter ?? ''}|${s.unreadOnly ? 1 : 0}`;
+  const spot = useRef(spotOf(spotKey));
+  const [limit, setLimit] = useState(spot.current?.limit ?? 60);
+  const scroller = useRef<HTMLDivElement>(null);
   // Which way the list slides in when you change tab: towards the tab you are going to (All is the last one).
   const seen = useRef(s.view);
   const turn = useRef(0);
   if (seen.current !== s.view) { turn.current = VIEW_ORDER.indexOf(s.view) > VIEW_ORDER.indexOf(seen.current) ? 1 : -1; seen.current = s.view; }
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
-  const [scrolled, setScrolled] = useState(false);
-  const [tabsHidden, setTabsHidden] = useState(false); // the tab row tucks away while you read down the list and comes back when you scroll up
-  const lastTop = useRef(0);
+  const [scrolled, setScrolled] = useState(() => (spot.current?.top ?? 0) > 48);
+  const [tabsHidden, setTabsHidden] = useState(() => !pane && (spot.current?.top ?? 0) > 140); // the tab row tucks away while you read down the list and comes back when you scroll up
+  const lastTop = useRef(spot.current?.top ?? 0);
   const [pull, setPull] = useState(0);
   const [cleaning, setCleaning] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -242,8 +247,12 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
     const n = t.members?.length ?? 1;
     if (a === 'archive') leave([t], () => void c.archive(t.items, n)); else if (a === 'delete') leave([t], () => void c.trash(t.items, n)); else if (a === 'read') void c.toggleRead(t.items); else void c.toggleFlag(t.items);
   };
+  useLayoutEffect(() => { if (spot.current && scroller.current) scroller.current.scrollTop = spot.current.top; }, []);
+  const limitNow = useRef(limit);
+  limitNow.current = limit;
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const t = e.currentTarget.scrollTop; const d = t - lastTop.current; lastTop.current = t;
+    keepSpot(spotKey, t, limitNow.current);
     setScrolled((x) => (x ? t > 8 : t > 48));
     if (!pane) setTabsHidden((h) => (h ? !(d < -12 || t <= 48) : t > 140 && d > 8));
   };
@@ -273,7 +282,7 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
       {!pane && <div className={`fold tabsfold${tabsHidden ? ' min' : ''}`} aria-hidden={tabsHidden || undefined}><div><CategoryTabs s={s} counts={counts} /></div></div>}
       <StatusBanners s={s} />
       <div className="pull" style={{ height: pull, opacity: Math.min(1, pull / 44) }} aria-hidden="true"><Icon n="refresh" size={20} className={pull >= 44 ? 'ready' : ''} /></div>
-      <div className="scroll" onScroll={onScroll} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
+      <div className="scroll" ref={scroller} onScroll={onScroll} onTouchStart={touchStart} onTouchMove={touchMove} onTouchEnd={touchEnd} onTouchCancel={touchEnd}>
         <div key={s.view} className={`vwrap${turn.current > 0 ? ' slide-next' : turn.current < 0 ? ' slide-prev' : ''}`}>
         {promos.length > 0 && !selecting && !s.unreadOnly && (
           <div className="cleanbar">

@@ -78,3 +78,9 @@ test('a card with only N gets its name from it; several cards come out as severa
   assert.deepEqual(list.map((c) => c.name), ['Ola Hansen', 'Kari']);
   assert.deepEqual(parseVcf('not a card'), []);
 });
+
+test('a date that cannot exist is no date at all', () => {
+  assert.equal(parseIcs('BEGIN:VEVENT\nSUMMARY:X\nDTSTART:20261340T110000Z\nEND:VEVENT')[0].start, null);
+  assert.equal(parseIcs('BEGIN:VEVENT\nSUMMARY:X\nDTSTART:20261220T990000Z\nEND:VEVENT')[0].start, null);
+  assert.equal(describeWhen({ start: null, end: null }), '');
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { initials, senderHue } from '../core/format.ts';
 import type { Kind, Mail } from '../core/types.ts';
 import { useWide } from './ctx.tsx';
@@ -87,6 +87,43 @@ export function Avatar({ m, badge }: { m: Pick<Mail, 'fromName' | 'fromAddress' 
  * A sheet over the screen. It slides away when it is closed (Escape, the dark area, or dragging its handle down on a phone) instead of vanishing.
  * Closing from inside (a choice that closes it) still just ends it: the parent decides that.
  */
+
+// ---- dialogs and the keyboard ---------------------------------------------------------------------------------------------------------
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const dialogs: HTMLElement[] = []; // open dialogs, the newest last: only the newest holds the Tab key
+
+/**
+ * What a dialog owes the keyboard: Tab stays inside the topmost one (it never wanders to the page behind it), and when it closes the focus goes
+ * back to what had it before (the button that opened it), so a person on a keyboard or a screen reader is not dropped at the top of the page.
+ */
+export function useDialog(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogs.push(el);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || dialogs[dialogs.length - 1] !== el) return;
+      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+      const active = document.activeElement;
+      if (!items.length) { e.preventDefault(); el.focus(); return; }
+      const first = items[0], last = items[items.length - 1];
+      if (!el.contains(active) || (active === el && !e.shiftKey)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && (active === first || active === el)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      const i = dialogs.indexOf(el);
+      if (i >= 0) dialogs.splice(i, 1);
+      // Back to where the person was, unless something else has already taken the focus on purpose.
+      if (before && before.isConnected && (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement))) before.focus({ preventScroll: true });
+    };
+  }, [ref]);
+}
+
 export function Sheet({ title, onClose, children, action }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
@@ -95,6 +132,7 @@ export function Sheet({ title, onClose, children, action }: { title: string; onC
   const drag = useRef<{ y: number; t: number; id: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const isWide = useWide();
+  useDialog(ref);
   const wide = () => isWide;
   const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const close = () => {
@@ -124,7 +162,7 @@ export function Sheet({ title, onClose, children, action }: { title: string; onC
   return (
     <>
       <div className={`scrim${closing ? ' out' : ''}`} style={dy > 0 && !closing ? { opacity: Math.max(0.2, 1 - dy / 400), animation: 'none' } : undefined} onClick={close} />
-      <div className={`sheet${closing ? ' out' : ''}`} role="dialog" aria-label={title} ref={ref} tabIndex={-1} style={style}>
+      <div className={`sheet${closing ? ' out' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} style={style}>
         <div className="grab" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
         <div className="shh"><h2 className="h3">{title}</h2>{action}</div>
         {children}

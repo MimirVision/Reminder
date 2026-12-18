@@ -48,9 +48,11 @@ function parseTime(p: Prop): IcsTime | null {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(p.value.trim());
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || Number(m[4] ?? 0) > 24 || Number(m[5] ?? 0) > 59) return null;
   const allDay = m[4] === undefined || p.params.VALUE === 'DATE';
   const h = Number(m[4] ?? 0), min = Number(m[5] ?? 0), sec = Number(m[6] ?? 0);
   const wall = { y, m: mo, d, h, min };
+  if (Number.isNaN(new Date(y, mo - 1, d, h, min, sec).getTime())) return null;
   if (m[7]) return { date: new Date(Date.UTC(y, mo - 1, d, h, min, sec)), allDay: false, zone: 'UTC', wall };
   // A clock time with a zone name, or none ("floating"): shown as written, with the zone's name, never moved by guesswork.
   return { date: new Date(y, mo - 1, d, h, min, sec), allDay, zone: allDay ? null : (p.params.TZID ?? null), wall };

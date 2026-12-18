@@ -19,9 +19,9 @@ import { AttachmentViewer, FileList, PhotoStrip, PictureViewer } from './Attachm
 import { BlockSheet, SweepSheet } from './SenderSheets.tsx';
 import { canMute } from '../core/tidy.ts';
 
-function Frame({ html, remote, dark, onPicture }: { html: string; remote: boolean; dark: boolean; onPicture?: (src: string, alt: string) => void }) {
+function Frame({ html, remote, dark, quotes, onPicture }: { html: string; remote: boolean; dark: boolean; quotes: boolean; onPicture?: (src: string, alt: string) => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const doc = useMemo(() => frameDocument(html, { remoteImages: remote, dark }), [html, remote, dark]);
+  const doc = useMemo(() => frameDocument(html, { remoteImages: remote, dark, collapseQuotes: quotes }), [html, remote, dark, quotes]);
   const pictureRef = useRef(onPicture);
   pictureRef.current = onPicture;
   // The frame is as tall as the mail. Pictures arrive after the page loads, so the height is re-measured whenever anything changes size
@@ -66,9 +66,12 @@ function printOpenMessage(m: Mail | undefined) {
     line(`${m.fromName ? `${m.fromName} ` : ''}<${m.fromAddress}>`, 'font:14px/1.5 -apple-system,system-ui,sans-serif;color:#333;margin-top:4px');
     line(new Date(m.received).toLocaleString(), 'font:13px/1.5 -apple-system,system-ui,sans-serif;color:#555');
   }
+  // What is folded away is part of the message: it is printed too.
+  const folded = [...d.querySelectorAll<HTMLDetailsElement>('details.pq:not([open])')];
+  folded.forEach((x) => { x.open = true; });
   head.setAttribute('style', 'padding:14px 16px 10px;border-bottom:1px solid #ccc;margin-bottom:6px');
   d.body.insertBefore(head, d.body.firstChild);
-  win.addEventListener('afterprint', () => head.remove(), { once: true });
+  win.addEventListener('afterprint', () => { head.remove(); folded.forEach((x) => { x.open = false; }); }, { once: true });
   win.focus();
   win.print();
 }
@@ -395,7 +398,9 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
     );
   }
 
-  const html = body ? (body.contentType === 'html' ? inlineCids(body.content, cids, BLANK_PICTURE) : textToHtml(body.content)) : '';
+  // The earlier messages a reply quotes fold away behind a small button (not in a forward: what it forwards is the message).
+  const foldQuotes = looksLikeReply(m.subject) && !/^\s*(fw|fwd|vb)\s*:/i.test(m.subject);
+  const html = body ? (body.contentType === 'html' ? inlineCids(body.content, cids, BLANK_PICTURE) : textToHtml(body.content, { collapseQuotes: foldQuotes })) : '';
   // Pictures that belong to the text are not files; until it is known which are which, they are kept out of the list rather than flashing in it.
   const files = (body?.attachments ?? []).filter((a) => !(embedded ? embedded.has(a.id) : a.inline && a.contentType.startsWith('image/')));
   // A message that is only pictures (a newsletter made of one image, a photo sent without a word) is looked at differently: the pictures are the message.
@@ -437,7 +442,7 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
         : <div className="banner"><Icon n="eye" size={18} /><span className="bt">Images are blocked</span><span className="ba"><button onClick={() => setLoadImages(true)}>Load once</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>)}
       {pics.failed > 0 && <div className="banner"><Icon n="eye" size={18} /><span className="bt">{pics.failed === 1 ? 'A picture' : `${pics.failed} pictures`} could not be loaded</span><span className="ba"><button onClick={() => { picturesSeen.delete(m.key); setPics({ cids: {}, from: {}, failed: 0 }); setEmbedded(null); setAgain((n) => n + 1); }}>Try again</button></span></div>}
       {remote && trusted && !mine && <div className="banner"><Icon n="eye" size={18} />Images always load from this sender<button onClick={() => c.setSettings({ trustedImageSenders: s.settings.trustedImageSenders.filter((a) => a !== sender) })}>Stop</button></div>}
-      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} dark={dark} onPicture={openPicture} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
+      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} dark={dark} quotes={foldQuotes} onPicture={openPicture} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
       {body && shortText && <PhotoStrip m={m} files={files} onOpen={(a) => setLook({ att: a, list: files })} />}
       {look && ('att' in look ? <AttachmentViewer m={m} a={look.att} list={look.list} onClose={() => setLook(null)} /> : <PictureViewer src={look.src} name={look.name} onClose={() => setLook(null)} />)}
       {many && (

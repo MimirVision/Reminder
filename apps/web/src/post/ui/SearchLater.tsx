@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { keepSpot, spotOf } from './scrollMemory.ts';
 import type { State } from '../core/controller.ts';
 import { replyLaterThreads } from '../core/controller.ts';
 import { ARCHIVE_WAY, DELETE_WAY, FOLDER_NAME, placeActions } from '../core/folders.ts';
@@ -23,6 +24,11 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const [recent, setRecent] = useState<string[]>(loadRecent);
+  // Back from a result, the results are where they were left.
+  const scroller = useRef<HTMLDivElement>(null);
+  const spotKey = `search|${q.trim().toLowerCase()}`;
+  const spot = useRef(back && back.q === q ? spotOf(spotKey) : undefined);
+  useLayoutEffect(() => { if (spot.current && scroller.current) scroller.current.scrollTop = spot.current.top; }, []);
   // What can be done to the results is what can be done in the inbox and in the folders: swipe, the can, select several, hold and drag to a folder.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -81,7 +87,7 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
         </div>
         {everything.length > 0 && <button className="btn" aria-label={selecting ? 'Done selecting' : 'Select messages'} onClick={() => { if (selecting) exit(); else { ref.current?.blur(); setSelecting(true); } }}><Icon n={selecting ? 'x' : 'select'} /></button>}
       </div>
-      <div className="scroll">
+      <div className="scroll" ref={scroller} onScroll={(e) => { if (q.trim()) keepSpot(spotKey, e.currentTarget.scrollTop); }}>
         {!q.trim() && (
           <>
             {recent.length > 0 && (
