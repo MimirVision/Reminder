@@ -344,12 +344,12 @@ export default function Todo() {
     const shown = g.items;
     return (
       <Card key={g.placeId} gap={2}>
-        <Pressable onPress={() => openList(g.placeId, g.label)} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 4 }}>
+        <Pressable accessibilityRole="button" onPress={() => openList(g.placeId, g.label)} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 4 }}>
           <PlaceChip label={g.label} />
           {g.distance != null && <Text style={{ color: th.muted, fontSize: 13, fontFamily: font.semi }}>{km(g.distance)}</Text>}
         </Pressable>
         {shown.map((m) => row(m, { meta: g.items.length === 1, group: g.items }))}
-        {!reordering && <Pressable onPress={() => openList(g.placeId, g.label)} style={{ paddingTop: 6 }}>
+        {!reordering && <Pressable accessibilityRole="button" onPress={() => openList(g.placeId, g.label)} style={{ paddingTop: 6 }}>
           <Text style={{ color: th.accentText, fontSize: 14, fontFamily: font.semi }}>
             {t('todo.openList')}
           </Text>

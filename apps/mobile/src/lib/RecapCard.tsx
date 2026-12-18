@@ -1,3 +1,4 @@
+import { isoDate } from '../shared/lib/when';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { listDoneSince } from './api';
@@ -8,7 +9,7 @@ import { font, useTheme } from './theme';
 import type { Household, Member } from './types';
 import { Muted, styles } from './ui';
 
-const weekId = (d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+const weekId = (d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return isoDate(x); };
 
 // "This week: 12 things done. Anna 7, Per 5." Quiet until there is something to be proud of.
 export function RecapCard({ household, members, refreshKey }: { household: Household; members: Member[]; refreshKey: number }) {
@@ -30,7 +31,7 @@ export function RecapCard({ household, members, refreshKey }: { household: House
     <View style={{ borderRadius: 20, padding: 14, gap: 8, backgroundColor: th.dark ? '#1B2B24' : '#E9F3EC' }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ color: th.ink, fontFamily: font.semi, fontSize: 16 }}>{t('recap.title')} <Text style={{ color: th.muted, fontFamily: font.body, fontSize: 14 }}>{tn('recap.done', done.length)}</Text></Text>
-        <Pressable onPress={() => { writeJson(key, weekId()); setHidden(true); }} hitSlop={8}><Muted>{t('recap.hide')}</Muted></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => { writeJson(key, weekId()); setHidden(true); }} hitSlop={8}><Muted>{t('recap.hide')}</Muted></Pressable>
       </View>
       {members.length > 1 && (
         <View style={styles.row}>

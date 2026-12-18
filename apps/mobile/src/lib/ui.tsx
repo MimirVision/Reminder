@@ -15,6 +15,7 @@ export function Btn({ label, onPress, primary, danger, disabled, small }: {
   const t = useTheme();
   return (
     <Pressable
+      accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} hitSlop={small ? 6 : 0}
       onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); onPress(); }}
       disabled={disabled}
       style={({ pressed }) => [

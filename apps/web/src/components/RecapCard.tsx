@@ -1,3 +1,4 @@
+import { isoDate } from '../lib/when';
 import { useEffect, useMemo, useState } from 'react';
 import { listDoneSince } from '../lib/api';
 import { useI18n } from '../i18n';
@@ -6,7 +7,7 @@ import { Avatar } from './Avatar';
 
 const hideKey = (hid: string) => `hm.recapHidden.${hid}`;
 // Monday-based week id, so "Hide" lasts until next week.
-const weekId = (d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+const weekId = (d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return isoDate(x); };
 
 // "This week: 12 things done. Anna 7, Per 5." A small proof the app is working for you.
 export function RecapCard({ household, members, refreshKey }: { household: Household; members: Member[]; refreshKey: number }) {

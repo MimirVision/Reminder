@@ -1,3 +1,4 @@
+import { todayISO } from './when';
 import { supabase } from './supabase';
 import type { Fact, FactCategory } from './facts';
 import type { ReportSummary } from './report';
@@ -357,7 +358,7 @@ export async function seedHouseTemplate(householdId: string, profile: HouseProfi
 export async function completeTask(id: string, opts: { cost?: number | null; note?: string; doneAt?: string }) {
   check(
     await supabase.rpc('complete_maintenance', {
-      p_task_id: id, p_done_at: opts.doneAt ?? new Date().toISOString().slice(0, 10),
+      p_task_id: id, p_done_at: opts.doneAt ?? todayISO(),
       p_cost: opts.cost ?? null, p_note: opts.note ?? null,
     }),
   );

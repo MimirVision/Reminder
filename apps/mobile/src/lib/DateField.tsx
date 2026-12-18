@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { monthGrid, shiftMonth } from '../shared/lib/calendar';
-import { formatDay, parseISODate } from '../shared/lib/when';
+import { formatDay, parseISODate, todayISO } from '../shared/lib/when';
 import { Chip } from './Chip';
 import { useI18n } from './i18n';
 import { font, useTheme } from './theme';
@@ -12,7 +12,7 @@ export function DateField({ label, value, onChange }: { label: string; value: st
   const th = useTheme();
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
-  const base = parseISODate(value ?? new Date().toISOString().slice(0, 10));
+  const base = parseISODate(value ?? todayISO());
   const [ym, setYm] = useState({ year: base.getFullYear(), month: base.getMonth() + 1 });
   const weekdays = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(locale, { weekday: 'narrow' }).format(new Date(2026, 5, 1 + i)));
   const monthName = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(new Date(ym.year, ym.month - 1, 1));

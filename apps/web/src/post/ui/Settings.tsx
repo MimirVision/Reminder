@@ -1,3 +1,4 @@
+import { isoDate } from '../../lib/when';
 import { useState } from 'react';
 import { mailCounts, type State } from '../core/controller.ts';
 import { ACCENTS, ACCOUNT_COLOURS, LOOKS, accountColour, lookChange, type Settings as Cfg } from '../core/settings.ts';
@@ -185,7 +186,7 @@ export function Sorting({ s }: { s: State }) {
   const [report, setReport] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const copy = async () => {
-    const text = sortingReport(s.mail, s.overrides, new Date().toISOString().slice(0, 10));
+    const text = sortingReport(s.mail, s.overrides, isoDate(new Date()));
     setReport(text);
     try { await navigator.clipboard.writeText(text); setNote('Copied. Paste it where you report problems with the sorting.'); } catch { setNote('Press and hold the text below to copy it.'); }
   };

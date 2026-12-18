@@ -1,3 +1,4 @@
+import { todayISO } from '../../shared/lib/when';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, Switch, Text, View } from 'react-native';
@@ -23,7 +24,7 @@ import { useToast } from '@/lib/Toast';
 import type { HouseProfile, MaintenanceEvent, MaintenanceTask } from '@/lib/types';
 
 const PROFILE: (keyof HouseProfile)[] = ['has_garden', 'has_wood_stove', 'has_heat_pump', 'has_balanced_ventilation', 'has_basement', 'has_wooden_facade', 'has_septic', 'has_well'];
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => todayISO();
 
 function Ribbon({ task }: { task: MaintenanceTask }) {
   const t = useTheme();
@@ -184,7 +185,7 @@ export default function House() {
           <Card key={task.id} gap={12}>
             <View style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
               <Check onPress={() => toggle(task)} />
-              <Pressable style={{ flex: 1, gap: 2 }} onPress={() => toggle(task)}>
+              <Pressable accessibilityRole="button" style={{ flex: 1, gap: 2 }} onPress={() => toggle(task)}>
                 <Text style={{ color: t.ink, fontSize: 18, lineHeight: 24, fontFamily: font.semi }}>{taskTitle(task, lang)}</Text>
                 <Muted>{scheduleLabel(task, tr)} · {task.last_done_at ? tr('house.lastDone', { date: task.last_done_at }) : tr('house.notDone')}</Muted>
               </Pressable>

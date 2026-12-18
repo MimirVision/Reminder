@@ -80,7 +80,7 @@ export function WhenPicker({ value, onChange }: { value: Due; onChange: (v: Due)
             ) : (
               <Chip icon="clock" label={t('when.addTime')} onPress={() => onChange({ ...value, due_time: '09:00' })} />
             )}
-            <Pressable onPress={() => onChange(none)} hitSlop={8}><Text style={{ color: th.muted, fontFamily: font.medium, fontSize: 14 }}>{t('when.clear')}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => onChange(none)} hitSlop={8}><Text style={{ color: th.muted, fontFamily: font.medium, fontSize: 14 }}>{t('when.clear')}</Text></Pressable>
           </View>
           <View style={styles.row}>
             <Muted>{t('repeat.label')}</Muted>
