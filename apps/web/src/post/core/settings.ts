@@ -30,6 +30,17 @@ export const ACCENTS: Accent[] = [
 /** Colours an account can have (shown as the badge on each row). */
 export const ACCOUNT_COLOURS = ['#1F5FBF', '#0B6B63', '#8A3FB8', '#C2305F', '#A35B00', '#3E4A5E'];
 
+export interface Snippet { name: string; text: string }
+/** The most quick replies, and how long each part may be. */
+export const SNIPPET_MAX = 12;
+export const LOCK_MINUTES = [0, 1, 5, 15] as const;
+
+export const STARTER_SNIPPETS: Snippet[] = [
+  { name: 'Thanks', text: 'Thank you, that helps.' },
+  { name: 'Will get back', text: 'Thanks for your message. I will get back to you shortly.' },
+  { name: 'Received', text: 'Received, thank you.' },
+];
+
 export interface Settings {
   theme: ThemePref;
   look: Look;
@@ -44,6 +55,18 @@ export interface Settings {
   trustedImageSenders: string[];
   signature: string;
   undoSend: number; // seconds
+  /** Take the tracking out of the addresses in a message's links (utm_source, fbclid ...). */
+  cleanLinks: boolean;
+  /** Stop and say so before opening a link that goes somewhere other than it says. */
+  warnLinks: boolean;
+  /** Lock Post with this phone's Face ID, Touch ID or passcode: after how many minutes away it asks again (null: no lock). */
+  lockAfter: number | null;
+  /** Cover the screen the moment Post is left, so the app switcher shows no mail. */
+  coverScreen: boolean;
+  /** Short texts to put into a message with one tap. */
+  snippets: Snippet[];
+  /** After sending an answer, archive the conversation it was in. */
+  sendArchive: boolean;
   /** Before a message goes, ask about the slips that cannot be taken back: a forgotten attachment, no subject, a cut-off address. */
   sendChecks: boolean;
   /** Messages that answer each other are one row in the list, and one conversation when opened. */
@@ -56,10 +79,23 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system', look: 'refined', accent: 'ember', pureBlack: false, rowSize: 'comfortable', accountColours: {},
-  swipeRight: 'archive', swipeLeft: 'flag', blockImages: true, trustedImageSenders: [], signature: '', undoSend: 10, sendChecks: true, threads: true, digest: true, autoClean: 0,
+  swipeRight: 'archive', swipeLeft: 'flag', blockImages: true, trustedImageSenders: [], signature: '', undoSend: 10, sendChecks: true, cleanLinks: true, warnLinks: true, lockAfter: null, coverScreen: false, snippets: STARTER_SNIPPETS, sendArchive: false, threads: true, digest: true, autoClean: 0,
 };
 
 const ONE_OF = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
+
+/** Quick replies as saved: a name and a text each, no empty ones, the same name once, at most twelve. */
+export function readSnippets(list: unknown[]): Snippet[] {
+  const out: Snippet[] = [];
+  for (const x of list) {
+    const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+    const name = typeof o.name === 'string' ? o.name.trim().slice(0, 40) : '';
+    const text = typeof o.text === 'string' ? o.text.slice(0, 2000) : '';
+    if (name && text.trim() && !out.some((y) => y.name.toLowerCase() === name.toLowerCase())) out.push({ name, text });
+    if (out.length >= SNIPPET_MAX) break;
+  }
+  return out;
+}
 
 /** Reads saved settings defensively: anything unknown or corrupt falls back to the default instead of breaking the app. */
 export function loadSettings(raw: unknown): Settings {
@@ -83,6 +119,12 @@ export function loadSettings(raw: unknown): Settings {
     signature: typeof o.signature === 'string' ? o.signature.slice(0, 500) : '',
     undoSend: [0, 5, 10, 20, 30].includes(Number(o.undoSend)) ? Number(o.undoSend) : d.undoSend,
     sendChecks: o.sendChecks !== false,
+    cleanLinks: o.cleanLinks !== false,
+    warnLinks: o.warnLinks !== false,
+    lockAfter: (LOCK_MINUTES as readonly number[]).includes(Number(o.lockAfter)) && o.lockAfter !== null && o.lockAfter !== '' ? Number(o.lockAfter) : null,
+    coverScreen: o.coverScreen === true,
+    snippets: Array.isArray(o.snippets) ? readSnippets(o.snippets) : d.snippets,
+    sendArchive: o.sendArchive === true,
     threads: o.threads !== false,
     digest: o.digest !== false,
     autoClean: [0, 3, 7, 14, 30].includes(Number(o.autoClean)) ? Number(o.autoClean) : d.autoClean,

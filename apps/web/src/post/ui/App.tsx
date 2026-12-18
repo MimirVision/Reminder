@@ -16,6 +16,7 @@ import { Ctx, folderTitle, go, targetOfRoute, useC, useDark, useRoute, useS, use
 import type { State } from '../core/controller.ts';
 import type { Route } from '../core/route.ts';
 import { Mark } from './ui.tsx';
+import { LockScreen, useLock } from './Lock.tsx';
 import { healthInput } from './Health.tsx';
 import { copyText } from './recover.ts';
 import { healthReport } from '../core/health.ts';
@@ -44,7 +45,7 @@ function Toasts() {
   );
 }
 
-const SETTINGS_PAGE: Record<string, string> = { alerts: 'Alerts', hours: 'Alert hours', appearance: 'Appearance', sorting: 'Tabs and rules', subscriptions: 'Subscriptions', gone: 'Where did my mail go', health: 'Health' };
+const SETTINGS_PAGE: Record<string, string> = { alerts: 'Alerts', hours: 'Alert hours', appearance: 'Appearance', sorting: 'Tabs and rules', subscriptions: 'Subscriptions', gone: 'Where did my mail go', health: 'Health', privacy: 'Privacy and safety', snippets: 'Quick replies' };
 
 /** The name of the screen a route shows, for a screen reader (nothing else tells it that the page changed). */
 function screenName(r: Route, s: State): string {
@@ -176,9 +177,13 @@ function Themed({ controller }: { controller: Controller }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--bg']);
   }, [vars]);
   const wide = useWide();
+  const lock = useLock(s.settings, s.ready);
   return (
     <div className={`post${dark ? ' dark' : ''}${wide ? ' wide' : ''}`} data-look={s.settings.look} style={vars as React.CSSProperties}>
-      <ErrorBoundary controller={controller}><Shell /><Toasts /><Announcer /></ErrorBoundary>
+      <ErrorBoundary controller={controller}>
+        {lock.locked ? <LockScreen onUnlock={lock.unlock} /> : <><Shell /><Toasts /><Announcer /></>}
+        {lock.covered && <div className="cover" aria-hidden="true"><Mark size={44} /></div>}
+      </ErrorBoundary>
     </div>
   );
 }

@@ -1046,7 +1046,7 @@ export function createController(deps: Deps) {
     },
 
     forgetEverything() {
-      kv.del('post.sessions'); kv.del('post.settings'); kv.del('post.pending'); kv.del('post.recentSearches');
+      kv.del('post.sessions'); kv.del('post.settings'); kv.del('post.pending'); kv.del('post.recentSearches'); kv.del('post.lockcred'); kv.del('post.privacyStats');
       for (const k of Object.keys(readEdits())) { const bar = k.indexOf('|'); if (bar > 0) void store.setMeta(editFilesKey({ account: k.slice(0, bar), id: k.slice(bar + 1) }), undefined).catch(() => {}); } // what was changed in drafts and not saved goes too, files with it
       kv.del(EDITS);
       sessions = [];

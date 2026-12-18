@@ -19,7 +19,7 @@ export type Route =
   /** `to`, `cc`, `subject` and `body` fill a new message (a mailto: link in a message opens one). */
   | { name: 'compose'; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string; to?: string; cc?: string; subject?: string; body?: string }
   | { name: 'accounts' }
-  | { name: 'settings'; page: '' | 'alerts' | 'hours' | 'appearance' | 'sorting' | 'subscriptions' | 'gone' | 'health'; account?: string };
+  | { name: 'settings'; page: '' | 'alerts' | 'hours' | 'appearance' | 'sorting' | 'subscriptions' | 'gone' | 'health' | 'privacy' | 'snippets'; account?: string };
 
 const dec = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
@@ -48,7 +48,7 @@ export function parseRoute(hash: string): Route {
       return { name: 'compose', mode: 'new', ...(fill('to') ? { to: fill('to') } : {}), ...(fill('cc') ? { cc: fill('cc') } : {}), ...(fill('subject') ? { subject: fill('subject') } : {}), ...(fill('body') ? { body: fill('body') } : {}) };
     }
     case 'settings': {
-      const page = (['alerts', 'hours', 'appearance', 'sorting', 'subscriptions', 'gone', 'health'] as const).find((x) => x === parts[1]) ?? '';
+      const page = (['alerts', 'hours', 'appearance', 'sorting', 'subscriptions', 'gone', 'health', 'privacy', 'snippets'] as const).find((x) => x === parts[1]) ?? '';
       return { name: 'settings', page, ...(parts[2] ? { account: parts[2] } : {}) };
     }
     default: return { name: 'inbox' };

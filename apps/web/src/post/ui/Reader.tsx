@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { State } from '../core/controller.ts';
 import { visibleThreads } from '../core/controller.ts';
 import { displayName, shortTime } from '../core/format.ts';
@@ -6,6 +7,10 @@ import { DELETE_WAY, FOLDER_ICON, FOLDER_NAME, placeActions, type Way } from '..
 import { BLANK_PICTURE, cidRefs, frameDocument, hasRemoteImages, inlineCids, isPictureMail, textToHtml, visibleText } from '../core/html.ts';
 import { loadPictures } from '../core/pictures.ts';
 import { parseMailto } from '../core/mailto.ts';
+import { cleanLinks, linkWarning, type LinkWarning } from '../core/links.ts';
+import { trackerWords, trackersIn } from '../core/trackers.ts';
+import { senderNotes } from '../core/sender.ts';
+import { noteProtected } from './stats.ts';
 import { fitPage, shrinkPicture } from './pictures.ts';
 import { parseUnsubscribe, type Unsub } from '../core/unsubscribe.ts';
 import { isFreemail, orgDomain, ruleFor } from '../core/classify.ts';
@@ -20,13 +25,17 @@ import { AttachmentViewer, FileList, PhotoStrip, PictureViewer } from './Attachm
 import { BlockSheet, SweepSheet } from './SenderSheets.tsx';
 import { canMute } from '../core/tidy.ts';
 
-function Frame({ html, remote, dark, quotes, onPicture, onMailto }: { html: string; remote: boolean; dark: boolean; quotes: boolean; onPicture?: (src: string, alt: string) => void; onMailto?: (href: string) => void }) {
+function Frame({ html, remote, dark, quotes, warn, onPicture, onMailto, onLink }: { html: string; remote: boolean; dark: boolean; quotes: boolean; warn?: boolean; onPicture?: (src: string, alt: string) => void; onMailto?: (href: string) => void; onLink?: (href: string, w: LinkWarning) => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const doc = useMemo(() => frameDocument(html, { remoteImages: remote, dark, collapseQuotes: quotes }), [html, remote, dark, quotes]);
   const pictureRef = useRef(onPicture);
   pictureRef.current = onPicture;
   const mailtoRef = useRef(onMailto);
   mailtoRef.current = onMailto;
+  const linkRef = useRef(onLink);
+  linkRef.current = onLink;
+  const warnRef = useRef(warn);
+  warnRef.current = warn;
   // The frame is as tall as the mail. Pictures arrive after the page loads, so the height is re-measured whenever anything changes size
   // or a picture finishes (or fails); a picture that fails is tried once more before being left alone. A design wider than the screen is
   // shrunk to fit (fitPage) instead of being cut off at the right edge.
@@ -49,6 +58,11 @@ function Frame({ html, remote, dark, quotes, onPicture, onMailto }: { html: stri
       const link = (e.target as Element | null)?.closest?.('a');
       const href = link?.getAttribute('href') ?? '';
       if (link && /^mailto:/i.test(href) && mailtoRef.current) { e.preventDefault(); mailtoRef.current(href); return; }
+      // A link that is not going where it says is stopped with a question first.
+      if (link && warnRef.current && linkRef.current && /^https?:/i.test(href)) {
+        const w = linkWarning(href, link.textContent ?? '');
+        if (w) { e.preventDefault(); linkRef.current(href, w); return; }
+      }
       const img = e.target as HTMLElement | null;
       if (!img || img.tagName !== 'IMG' || img.closest('a')) return;
       const el = img as HTMLImageElement;
@@ -317,6 +331,12 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
             {canTriage && here && !isMine(here) && <button className="it" onClick={() => setSheet('block')}><span className="ico"><Icon n="ban" /></span>Block sender<span className="v"><Icon n="chev" size={16} /></span></button>}
             {canTriage && here && !isMine(here) && <button className="it" onClick={() => setSheet('sweep')}><span className="ico"><Icon n="sparkle" /></span>Sweep this sender<span className="v"><Icon n="chev" size={16} /></span></button>}
           </div>
+          {!isMine(m) && m.fromAddress && (
+            <div className="card">
+              <button className="it" onClick={() => { setSheet(null); go({ name: 'search', q: `from:${m.fromAddress}` }); }}><span className="ico"><Icon n="search" /></span>All mail from {displayName(m.fromName, m.fromAddress)}</button>
+              <button className="it" onClick={() => { setSheet(null); go({ name: 'compose', mode: 'new', to: m.fromAddress }); }}><span className="ico"><Icon n="edit" /></span>Write a new message to them</button>
+            </div>
+          )}
           <div className="card">
             {canDelete && <button className="it danger" onClick={() => { setSheet(null); deleteIt(); }}><span className="ico"><Icon n="trash" /></span>Delete{many && !far ? ' conversation' : ''}</button>}
           </div>
@@ -395,6 +415,16 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
   };
 
   const [det, setDet] = useState(false);
+  const [linkAsk, setLinkAsk] = useState<{ href: string; w: LinkWarning } | null>(null); // a link that is not what it says, waiting for an answer
+  const trackers = useMemo(() => (body && body.contentType === 'html' ? trackersIn(body.content) : { count: 0, who: [] as string[] }), [body]);
+  const imagesNow = loadImages || s.settings.trustedImageSenders.includes(m.fromAddress.toLowerCase()) || !s.settings.blockImages;
+  // What Post kept away from this message is counted once, for the Privacy page.
+  useEffect(() => {
+    if (!open || !body) return;
+    const links = s.settings.cleanLinks ? cleanLinks(body.contentType === 'html' ? body.content : textToHtml(body.content)).removed : 0;
+    const t = imagesNow ? 0 : trackers.count;
+    if (t || links) noteProtected(m.key, { trackers: t, links });
+  }, [open, body, imagesNow]); // eslint-disable-line react-hooks/exhaustive-deps
   const who = mine ? 'You' : displayName(m.fromName, m.fromAddress);
   const unread = editable && !m.isRead;
 
@@ -413,6 +443,7 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
   // The earlier messages a reply quotes fold away behind a small button (not in a forward: what it forwards is the message).
   const foldQuotes = looksLikeReply(m.subject) && !/^\s*(fw|fwd|vb)\s*:/i.test(m.subject);
   const html = body ? (body.contentType === 'html' ? inlineCids(body.content, cids, BLANK_PICTURE) : textToHtml(body.content, { collapseQuotes: foldQuotes })) : '';
+  const tidy = s.settings.cleanLinks && html ? cleanLinks(html) : { html, removed: 0 };
   // Pictures that belong to the text are not files; until it is known which are which, they are kept out of the list rather than flashing in it.
   const files = (body?.attachments ?? []).filter((a) => !(embedded ? embedded.has(a.id) : a.inline && a.contentType.startsWith('image/')));
   // A message that is only pictures (a newsletter made of one image, a photo sent without a word) is looked at differently: the pictures are the message.
@@ -426,6 +457,7 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
   // Nothing to show yet: the whole message is pictures that are not loaded. The question above is the message; an empty white box under it would only look broken.
   const waiting = onlyPictures && remote && !showImages && !/\b(?:src|background)\s*=\s*["']?(?:data:|cid:)/i.test(html);
   const to = body ? body.to.map((r) => displayName(r.name, r.address).split(' ')[0]).join(', ') : '';
+  const notes = senderNotes(m, { known: new Set(c.contacts()), earlier: !onPhone || s.mail.some((x) => x.key !== m.key && x.fromAddress.toLowerCase() === m.fromAddress.toLowerCase()), mine });
   const named = m.fromName.trim() && m.fromName.trim().toLowerCase() !== m.fromAddress.toLowerCase();
 
   return (
@@ -448,14 +480,31 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
           <button className="btn plain" aria-label="Fold this message up" aria-expanded={true} onClick={onToggle}><Icon n="up" /></button>
         ) : editable && <button className="btn plain" aria-label={m.flagged ? 'Remove flag' : 'Flag'} onClick={() => void c.setFlag(m, !m.flagged)} style={{ color: m.flagged ? 'var(--at)' : undefined }}><Icon n="flag" /></button>}
       </div>
+      {notes.length > 0 || trackers.count > 0 ? (
+        <div className="safety" role="note" aria-label="About this message">
+          {notes.map((n) => <div key={n.id} className={`sf ${n.level}`}><Icon n={n.level === 'warn' ? 'warn' : 'user'} size={16} /><span>{n.text}</span></div>)}
+          {trackers.count > 0 && <div className={`sf ${showImages ? 'warn' : 'ok'}`}><Icon n={showImages ? 'eye' : 'check'} size={16} /><span>{showImages ? `${trackerWords(trackers)} loaded: the sender can tell you opened this.` : `Blocked ${trackerWords(trackers)}.`}</span></div>}
+        </div>
+      ) : null}
       {body && <FileList m={m} files={files} failed={!!body.attachmentsFailed} onOpen={(a) => setLook({ att: a, list: files })} onRetry={() => { void c.openBody(m).then(setBody).catch(() => {}); }} />}
       {remote && !showImages && (onlyPictures
         ? <div className="banner pics"><Icon n="eye" size={20} /><span className="bt"><b>This message is made of pictures</b><small>They are not loaded until you ask, so the sender cannot tell you opened it.</small></span><span className="ba"><button className="go" onClick={() => setLoadImages(true)}>Show pictures</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>
         : <div className="banner"><Icon n="eye" size={18} /><span className="bt">Images are blocked</span><span className="ba"><button onClick={() => setLoadImages(true)}>Load once</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>)}
       {pics.failed > 0 && <div className="banner"><Icon n="eye" size={18} /><span className="bt">{pics.failed === 1 ? 'A picture' : `${pics.failed} pictures`} could not be loaded</span><span className="ba"><button onClick={() => { picturesSeen.delete(m.key); setPics({ cids: {}, from: {}, failed: 0 }); setEmbedded(null); setAgain((n) => n + 1); }}>Try again</button></span></div>}
       {remote && trusted && !mine && <div className="banner"><Icon n="eye" size={18} />Images always load from this sender<button onClick={() => c.setSettings({ trustedImageSenders: s.settings.trustedImageSenders.filter((a) => a !== sender) })}>Stop</button></div>}
-      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} dark={dark} quotes={foldQuotes} onPicture={openPicture} onMailto={openMailto} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
+      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={tidy.html} remote={showImages} dark={dark} quotes={foldQuotes} warn={s.settings.warnLinks} onPicture={openPicture} onMailto={openMailto} onLink={(href, w) => setLinkAsk({ href, w })} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
       {body && shortText && <PhotoStrip m={m} files={files} onOpen={(a) => setLook({ att: a, list: files })} />}
+      {linkAsk && createPortal(
+        <Sheet title="Check this link" onClose={() => setLinkAsk(null)}>
+          <div className="card"><div className="it"><span className="ico warnico"><Icon n="warn" /></span><span className="rw">{linkAsk.w.message}<small className="linkto">{linkAsk.href.length > 140 ? `${linkAsk.href.slice(0, 140)}…` : linkAsk.href}</small></span></div></div>
+          <div className="btns" style={{ marginTop: 14 }}>
+            <button className="p" onClick={() => setLinkAsk(null)}>Do not open</button>
+            <button className="q" onClick={() => { const h = linkAsk.href; setLinkAsk(null); window.open(h, '_blank', 'noopener,noreferrer'); }}>Open anyway</button>
+          </div>
+          <button className="alt" style={{ margin: '10px 16px 0', width: 'calc(100% - 32px)' }} onClick={() => { void copyText(linkAsk.href).then((ok) => c.toast(ok ? 'Link copied' : 'Could not copy')); setLinkAsk(null); }}>Copy the link</button>
+        </Sheet>,
+        document.querySelector('.post') ?? document.body,
+      )}
       {look && ('att' in look ? <AttachmentViewer m={m} a={look.att} list={look.list} onClose={() => setLook(null)} /> : <PictureViewer src={look.src} name={look.name} onClose={() => setLook(null)} />)}
       {many && (
         <div className="macts" role="group" aria-label={`Answer or forward ${mine ? 'your message' : `the message from ${who}`}`}>

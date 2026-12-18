@@ -923,3 +923,39 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 /* Calm look, light: the muted grey is fine on the page but not on the darker fills of the search field and the Unread chip */
 .post:not(.dark)[data-look="calm"] .find, .post:not(.dark)[data-look="calm"] .un:not(.on) { color: #55555B; }
+
+/* Settings on a phone: the wrapper around the list is part of the screen's column, so the list scrolls inside the window (without this it grew as tall as its content and the part below the screen could not be reached) */
+.set-one { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.set-one > .scroll { flex: 1; min-height: 0; }
+
+/* the screen lock and the cover that hides mail in the app switcher */
+.lockscreen { position: absolute; inset: 0; z-index: 200; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; }
+.lockscreen .mark { width: 76px; height: 76px; border-radius: 22px; background: var(--card); display: flex; align-items: center; justify-content: center; margin-bottom: 8px; box-shadow: var(--sh); }
+.lockscreen p { color: var(--mu); margin: 0; max-width: 300px; line-height: 1.45; }
+.lockscreen .cta { max-width: 300px; margin-top: 10px; }
+.lockscreen .link { margin-top: 18px; min-height: 44px; font-size: 14px; }
+.cover { position: absolute; inset: 0; z-index: 210; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+
+/* privacy page and quick replies */
+.it.stat { align-items: center; }
+.snip-t { display: block; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snip-f { display: flex; gap: 12px; }
+.snip-f.col { flex-direction: column; align-items: stretch; gap: 6px; padding-top: 12px; padding-bottom: 12px; }
+.snip-f input, .snip-f textarea { flex: 1; min-width: 0; border: 0; background: transparent; outline: 0; font-size: 16px; text-align: right; color: var(--ink); }
+.snip-f.col textarea { text-align: left; resize: none; width: 100%; }
+
+/* what Post has noticed about a message: a sender that pretends, trackers */
+.safety { margin: 12px 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.sf { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: var(--r-ctl); font-size: 13.5px; line-height: 1.4; background: var(--bg); color: var(--mu); }
+.sf .ic { margin-top: 2px; }
+.sf.warn { background: var(--wb); color: var(--wi); font-weight: 600; }
+.sf.ok { background: var(--tint); color: var(--ti); }
+.linkto { display: block; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; margin-top: 6px; }
+
+/* what Post has noticed about a message: a sender that pretends, trackers */
+.safety { margin: 12px 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.sf { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: var(--r-ctl); font-size: 13.5px; line-height: 1.4; background: var(--bg); color: var(--mu); }
+.sf .ic { margin-top: 2px; }
+.sf.warn { background: var(--wb); color: var(--wi); font-weight: 600; }
+.sf.ok { background: var(--tint); color: var(--ti); }
+.linkto { display: block; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; margin-top: 6px; }

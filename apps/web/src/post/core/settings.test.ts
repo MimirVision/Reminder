@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACCENTS, ACCOUNT_COLOURS, DEFAULT_SETTINGS, LOOKS, LOOK_ACCENT, accountColour, avatarTone, lookChange, loadSettings, themeVars } from './settings.ts';
+import { STARTER_SNIPPETS, readSnippets, ACCENTS, ACCOUNT_COLOURS, DEFAULT_SETTINGS, LOOKS, LOOK_ACCENT, accountColour, avatarTone, lookChange, loadSettings, themeVars } from './settings.ts';
 import { AVATAR_HUES } from './format.ts';
 
 const lum = (hex: string) => {
@@ -130,4 +130,23 @@ test('each account gets its own colour unless the user chose one', () => {
 test('trusted image senders are read defensively', () => {
   assert.deepEqual(loadSettings({ trustedImageSenders: ['A@x.no', 'a@x.no', 5, 'nope'] }).trustedImageSenders, ['a@x.no']);
   assert.deepEqual(loadSettings({}).trustedImageSenders, []);
+});
+
+test('the privacy and writing choices have safe defaults and a damaged value falls back', () => {
+  const d = loadSettings(null);
+  assert.equal(d.cleanLinks, true); assert.equal(d.warnLinks, true); assert.equal(d.lockAfter, null); assert.equal(d.coverScreen, false); assert.equal(d.sendArchive, false);
+  assert.deepEqual(d.snippets, STARTER_SNIPPETS);
+  assert.equal(loadSettings({ cleanLinks: false }).cleanLinks, false);
+  assert.equal(loadSettings({ lockAfter: 5 }).lockAfter, 5);
+  assert.equal(loadSettings({ lockAfter: 0 }).lockAfter, 0);
+  for (const bad of [7, '', null, 'soon', -1, 1.5]) assert.equal(loadSettings({ lockAfter: bad }).lockAfter, null, String(bad));
+  assert.deepEqual(loadSettings({ snippets: 'x' }).snippets, STARTER_SNIPPETS);
+  assert.deepEqual(loadSettings({ snippets: [] }).snippets, []);
+});
+
+test('quick replies are read back with a name and a text each, no empties, no repeats, no more than twelve', () => {
+  assert.deepEqual(readSnippets([{ name: ' Takk ', text: 'Takk!' }, { name: 'takk', text: 'again' }, { name: '', text: 'x' }, { name: 'n', text: '  ' }, null, 5, { name: 'ok', text: 'ja' }]), [{ name: 'Takk', text: 'Takk!' }, { name: 'ok', text: 'ja' }]);
+  assert.equal(readSnippets(Array.from({ length: 30 }, (_, i) => ({ name: `n${i}`, text: 't' }))).length, 12);
+  assert.equal(readSnippets([{ name: 'x'.repeat(100), text: 'y'.repeat(5000) }])[0].name.length, 40);
+  assert.equal(readSnippets([{ name: 'x', text: 'y'.repeat(5000) }])[0].text.length, 2000);
 });

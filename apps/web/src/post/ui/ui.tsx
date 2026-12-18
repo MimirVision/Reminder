@@ -175,6 +175,20 @@ export function Banner({ tone = 'warn', icon = 'warn', children, action }: { ton
   return <div className={`bn bn-${tone}`} role="status"><Icon n={icon} size={18} /><div>{children}</div>{action}</div>;
 }
 
+/** A setting with a few choices: the row shows the chosen one, and a tap opens the phone's own list. */
+export function Pick<T extends string>({ icon, label, value, options, onChange }: { icon?: string; label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  const shown = options.find(([v]) => v === value)?.[1] ?? '';
+  return (
+    <label className="it" style={{ position: 'relative' }}>
+      {icon && <span className="ico"><Icon n={icon} /></span>}{label}
+      <span className="v">{shown}<Icon n="chev" /></span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%' }}>
+        {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className={`sw${on ? ' on' : ''}`} onClick={() => onChange(!on)} />;
 }

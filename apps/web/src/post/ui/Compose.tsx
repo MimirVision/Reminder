@@ -52,6 +52,8 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
   const [dragging, setDragging] = useState(false);
   const filesReady = useRef(false);   // the saved files have been looked at: only then may the draft's files be written
   const picker = useRef<HTMLInputElement>(null);
+  const writing = useRef<HTMLTextAreaElement>(null);
+  const [snips, setSnips] = useState(false);   // the list of quick replies is open
   // A draft from Outlook: read first (nothing to edit until it is), and what it was when it was read, to tell whether you changed anything.
   const [loaded, setLoaded] = useState<{ state: 'loading' | 'ready' | 'failed'; error?: string }>({ state: mode === 'draft' ? 'loading' : 'ready' });
   const [kept, setKept] = useState<AttachmentInfo[]>([]);
@@ -185,6 +187,18 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
   }, [focus, lastWord, s.mail]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (addr: string) => { const next = field.replace(/[^,;\s]*$/, '') + addr + ', '; if (focus === 'cc') setCc(next); else if (focus === 'bcc') setBccIn(next); else setTo(next); };
 
+  /** Puts a quick reply into the text where the cursor is (at the end when it has not been in the text). */
+  const insert = (t: string) => {
+    const el = writing.current;
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
+    const before = text.slice(0, a), after = text.slice(b);
+    const lead = before && !/\s$/.test(before) ? ' ' : '';
+    setText(`${before}${lead}${t}${after}`);
+    setSnips(false);
+    const pos = (before + lead + t).length;
+    setTimeout(() => { el?.focus(); el?.setSelectionRange(pos, pos); }, 0);
+  };
+
   const rcpt = addresses(to);
   const body = text.trim();
   const canSend = !busy && !!from && (mode === 'reply' || mode === 'replyAll' ? !!id && (body.length > 0 || files.length > 0)
@@ -204,7 +218,11 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     setBusy(true);
     sent.current = true;
     const ok = await c.send({ account: from, kind: mode, to: rcpt, cc: addresses(cc), ...(mode !== 'draft' && addresses(bccIn).length ? { bcc: addresses(bccIn) } : {}), subject: subject.trim(), body: text, replyTo: id, ...(mode === 'draft' ? { edited: edited(), ...(base.current ? { modified: base.current.modified } : {}) } : {}) }, files);
-    if (ok) back(); else { sent.current = false; setBusy(false); }
+    if (ok) {
+      back();
+      // Answering a conversation that is in the inbox archives it too, when that is what was asked for (it can be undone like any archive).
+      if (s.settings.sendArchive && (mode === 'reply' || mode === 'replyAll') && original && s.mail.some((m) => m.key === original.key)) { const items = c.threadOf(original); if (items.length) void c.archive(items, 1); }
+    } else { sent.current = false; setBusy(false); }
   };
   /** Leaving a draft you changed: keep the changes (and the files you added) in the draft at Outlook, or let them go (the draft stays at Outlook as it was). */
   const saveAndLeave = async () => {
@@ -259,10 +277,11 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
             {suggestions.map(([addr, name]) => <button key={addr} className="sg" role="option" aria-selected="false" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(addr)}><div className="av small" style={avatarHue(addr, name)}>{initials(name, addr)}</div><div><b>{displayName(name, addr)}</b><span>{addr}</span></div></button>)}
           </div>
         )}
-        <div className="write"><textarea aria-label="Message" autoFocus={mode === 'reply' || mode === 'replyAll' || mode === 'forward'} value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} placeholder={mode === 'forward' ? 'Add a note (optional)' : 'Write your message'} /></div>
+        <div className="write"><textarea ref={writing} aria-label="Message" autoFocus={mode === 'reply' || mode === 'replyAll' || mode === 'forward'} value={text} onChange={(e) => setText(e.target.value)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files); } }} placeholder={mode === 'forward' ? 'Add a note (optional)' : 'Write your message'} /></div>
         <div className="attach">
           <input ref={picker} type="file" multiple hidden aria-label="Choose files to attach" onChange={(e) => { void attach(e.target.files ?? []); e.target.value = ''; }} />
           <button type="button" className="attach-btn" onClick={() => picker.current?.click()}><Icon n="paperclip" size={20} />Attach files</button>
+          {s.settings.snippets.length > 0 && <button type="button" className="attach-btn" onClick={() => setSnips(true)}><Icon n="reply" size={20} />Quick reply</button>}
           {files.length > 0 && <span className="attach-total">{files.length === 1 ? '1 file' : `${files.length} files`} · {fileSize(total)} of {fileSize(MAX_OUT_TOTAL)}</span>}
         </div>
         {kept.length > 0 && (
@@ -313,6 +332,13 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
             <button className="it" onClick={() => back()}><span className="ico"><Icon n="check" /></span><span className="rw">Save as a draft<small>It is here the next time you write a message</small></span></button>
             <button className="it danger" onClick={() => { sent.current = true; c.saveDraft(null); void c.saveDraftFiles([]); back(); }}><span className="ico"><Icon n="trash" /></span><span className="rw">Discard<small>The text and files are thrown away</small></span></button>
             <button className="it" onClick={() => setLeavingNew(false)}><span className="ico"><Icon n="edit" /></span>Keep writing</button>
+          </div>
+        </Sheet>
+      )}
+      {snips && (
+        <Sheet title="Quick reply" onClose={() => setSnips(false)} action={<button className="link" onClick={() => { setSnips(false); go({ name: 'settings', page: 'snippets' }); }}>Edit</button>}>
+          <div className="card">
+            {s.settings.snippets.map((x) => <button key={x.name} className="it" onClick={() => insert(x.text)}><span className="ico"><Icon n="reply" /></span><span className="rw">{x.name}<small className="snip-t">{x.text}</small></span></button>)}
           </div>
         </Sheet>
       )}
