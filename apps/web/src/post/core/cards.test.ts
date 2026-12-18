@@ -41,7 +41,12 @@ test('a clock time in a named zone is shown as written, with the zone', () => {
 test('a UTC time is turned into the phone\'s own clock time; an all-day event has no clock', () => {
   const [u] = parseIcs('BEGIN:VEVENT\nSUMMARY:Lunsj\nDTSTART:20261220T110000Z\nDTEND:20261220T120000Z\nEND:VEVENT');
   const when = describeWhen(u, 'en-GB');
-  assert.match(when, /^Sunday 20 December 2026, \d{2}:\d{2} to \d{2}:\d{2}$/);
+  // whichever day that is where the test runs (11:00 UTC is already the next day in New Zealand), it is this phone's own day and clock
+  const local = new Date(Date.UTC(2026, 11, 20, 11, 0));
+  const clock = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  assert.match(when, /^\w+day \d{1,2} December 2026, \d{2}:\d{2} to \d{2}:\d{2}$/);
+  assert.ok(when.endsWith(`${clock(local)} to ${clock(new Date(local.getTime() + 3_600_000))}`), when);
+  assert.ok(when.includes(`${local.getDate()} December`), when);
   const [a] = parseIcs('BEGIN:VEVENT\nSUMMARY:Ferie\nDTSTART;VALUE=DATE:20270307\nDTEND;VALUE=DATE:20270310\nEND:VEVENT');
   assert.equal(a.start?.allDay, true);
   assert.equal(describeWhen(a, 'en-GB'), 'Sunday 7 March 2027 to Tuesday 9 March 2027');

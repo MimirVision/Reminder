@@ -22,10 +22,16 @@ export function textToHtml(text: string, o: { collapseQuotes?: boolean } = {}): 
 /** One picture tag, read no further than this (real ones are far shorter). */
 const IMG_TAG = /<img\b[^>]{0,2000}>/gi;
 
+/** A picture tag that says it is one or two pixels wide or high: a tracking pixel or a spacer. */
+function isTinyPicture(tag: string): boolean {
+  return [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
+}
+
 /** True if the message pulls pictures from the internet (so the "load images" bar is worth showing). */
 export function hasRemoteImages(html: string): boolean {
   // Tag by tag, with a bound on how far a tag is followed: a hostile message of thousands of unfinished tags must not make this slow.
-  for (const tag of html.match(IMG_TAG) ?? []) if (/\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(tag)) return true;
+  // A tracking pixel (one or two pixels wide or high) hides nothing anyone could look at, so it alone is no reason to ask about images.
+  for (const tag of html.match(IMG_TAG) ?? []) if (/\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(tag) && !isTinyPicture(tag)) return true;
   return /url\(\s*["']?(?:https?:)?\/\//i.test(html) || /\bbackground\s*=\s*["']?(?:https?:)?\/\//i.test(html);
 }
 
@@ -215,8 +221,7 @@ export function countPictures(html: string): number {
   let n = 0;
   for (const tag of html.match(IMG_TAG) ?? []) {
     if (!/\bsrc\s*=\s*["']?\s*[^"'\s>]/i.test(tag)) continue;
-    const small = [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
-    if (!small) n++;
+    if (!isTinyPicture(tag)) n++;
   }
   return n + (html.match(/\bbackground\s*=\s*["']?[^"'\s>]{4}/gi)?.length ?? 0) + (html.match(/background(?:-image)?\s*:[^;"'>]{0,80}url\(/gi)?.length ?? 0);
 }

@@ -107,7 +107,7 @@ test('hostile messages made of thousands of unfinished tags are handled in no ti
 });
 
 test('the tag-by-tag reading keeps what it did: remote pictures found and fixed, meta refresh removed, other meta kept', () => {
-  assert.equal(hasRemoteImages('<p><img alt="x" width=1 src="//cdn.x.no/a.png"></p>'), true);
+  assert.equal(hasRemoteImages('<p><img alt="x" width=300 src="//cdn.x.no/a.png"></p>'), true);
   assert.equal(hasRemoteImages('<img src="cid:abc">'), false);
   assert.match(fixPictureUrls('<img alt="x" src="//cdn.x.no/a.png" srcset="//a/1.png 1x, http://a/2.png 2x">'), /src="https:\/\/cdn\.x\.no\/a\.png" srcset="https:\/\/a\/1\.png 1x, https:\/\/a\/2\.png 2x"/);
   assert.equal(stripDangerous('<meta http-equiv="refresh" content="0;url=https://e"><meta charset="utf-8"><p>x</p>'), '<meta charset="utf-8"><p>x</p>');
@@ -217,4 +217,13 @@ test('folding stays fast on hostile input', () => {
   collapseQuoted('<blockquote>'.repeat(50_000)); collapseQuoted('<blockquote>x</blockquote>'.repeat(30_000)); collapseQuoted('<div id="divRplyFwdMsg"'.repeat(30_000)); collapseQuoted('<hr '.repeat(40_000));
   textToHtml('> a\n'.repeat(60_000), { collapseQuotes: true });
   assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+});
+
+test('a tracking pixel alone is no reason to say that pictures are blocked; a real picture is', () => {
+  assert.equal(hasRemoteImages('<p>Hei</p><img src="https://t.example/p.gif" width="1" height="1">'), false);
+  assert.equal(hasRemoteImages('<img src="https://t.example/p.gif" style="width:1px;height:1px">'), false);
+  assert.equal(hasRemoteImages('<img src="https://t.example/p.gif" width=2>'), false);
+  assert.equal(hasRemoteImages('<img src="https://t.example/p.gif" width="1" height="1"><img src="https://cdn.example/banner.jpg" width="600">'), true);
+  assert.equal(hasRemoteImages('<img src="https://cdn.example/a.png">'), true);
+  assert.equal(hasRemoteImages('<div style="background:url(https://x.example/bg.png)">x</div>'), true);
 });
