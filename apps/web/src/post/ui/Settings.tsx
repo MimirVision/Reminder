@@ -91,10 +91,11 @@ export function Settings({ s }: { s: State }) {
         {s.settings.trustedImageSenders.length > 0 && <div className="card"><div className="it">Images always load from {s.settings.trustedImageSenders.length} sender{s.settings.trustedImageSenders.length === 1 ? '' : 's'}<button className="btn plain" onClick={() => set({ trustedImageSenders: [] })}>Forget all</button></div></div>}
         <div className="lbl" id="set-writing">Writing</div>
         <div className="card">
+          <div className="it"><span className="ico"><Icon n="check" /></span>Check before sending<Switch on={s.settings.sendChecks} onChange={(v) => set({ sendChecks: v })} label="Check before sending" /></div>
           <Pick label="Undo send" value={String(s.settings.undoSend)} options={[['0', 'Off'], ['5', '5 seconds'], ['10', '10 seconds'], ['20', '20 seconds'], ['30', '30 seconds']]} onChange={(v) => set({ undoSend: Number(v) })} />
           <div className="it" style={{ alignItems: 'flex-start', flexDirection: 'column', padding: '12px 16px' }}>Signature<textarea className="field" aria-label="Signature" rows={2} placeholder="None" value={s.settings.signature} onChange={(e) => set({ signature: e.target.value })} style={{ minHeight: 64, marginTop: 6 }} /></div>
         </div>
-        <Hint short="Undo works only while Post is on screen.">Undo works while Post is on screen. If you leave Post, what is waiting is sent right away, so it never gets stuck on a phone that has put Post to sleep.</Hint>
+        <Hint short="Undo works only while Post is on screen.">Check before sending asks once when the text talks about an attachment and none is attached, when there is no subject, or when an address looks cut off or misspelt. Undo works while Post is on screen. If you leave Post, what is waiting is sent right away, so it never gets stuck on a phone that has put Post to sleep.</Hint>
         <div className="lbl" id="set-appearance">Appearance</div>
         <div className="card">
           <Pick label="Look" value={s.settings.look} options={LOOKS} onChange={(v) => set(lookChange(s.settings, v))} />

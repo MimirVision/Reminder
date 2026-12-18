@@ -13,7 +13,10 @@ test('there are 8 accents and each is readable on both grounds and with text on 
   assert.equal(ACCENTS.length, 8);
   for (const a of ACCENTS) {
     assert.ok(ratio(a.light, '#FFFFFF') >= 4.5, `${a.id} light on white ${ratio(a.light, '#FFFFFF').toFixed(2)}`);
-    assert.ok(ratio(a.light, '#F2F3F5') >= 4.2, `${a.id} light on grey ${ratio(a.light, '#F2F3F5').toFixed(2)}`);
+    assert.ok(ratio(a.light, '#F2F3F5') >= 4.5, `${a.id} light on grey ${ratio(a.light, '#F2F3F5').toFixed(2)}`);
+    assert.ok(ratio(a.light, '#F2F2F7') >= 4.5, `${a.id} light on the Calm grey ${ratio(a.light, '#F2F2F7').toFixed(2)}`);
+    assert.ok(ratio(a.light, a.tintLight) >= 4.5, `${a.id} as text on its own tint ${ratio(a.light, a.tintLight).toFixed(2)}`);
+    assert.ok(ratio('#FFFFFF', a.light) >= 4.5, `${a.id} white text on the colour ${ratio('#FFFFFF', a.light).toFixed(2)}`);
     assert.ok(ratio(a.dark, '#0F1217') >= 4.5, `${a.id} dark on bg ${ratio(a.dark, '#0F1217').toFixed(2)}`);
     assert.ok(ratio(a.dark, '#1A1F27') >= 4.5, `${a.id} dark on card`);
     assert.ok(ratio(a.inkLight, a.tintLight) >= 4.5, `${a.id} ink on tint (light)`);
@@ -39,7 +42,7 @@ test('both looks keep text, muted text and every accent readable on their own gr
     for (const a of ACCENTS) {
       const ac = dark ? a.dark : a.light;
       assert.ok(ratio(ac, v['--card']) >= 4.5, `${where}: ${a.id} on card ${ratio(ac, v['--card']).toFixed(2)}`);
-      assert.ok(ratio(ac, v['--bg']) >= 4.2, `${where}: ${a.id} on ground ${ratio(ac, v['--bg']).toFixed(2)}`);
+      assert.ok(ratio(ac, v['--bg']) >= 4.5, `${where}: ${a.id} on ground ${ratio(ac, v['--bg']).toFixed(2)}`);
     }
   }
 });

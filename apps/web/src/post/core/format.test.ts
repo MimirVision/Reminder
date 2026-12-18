@@ -60,3 +60,10 @@ test('initials: whole letters only, never half an emoji or a bracket', () => {
   assert.equal(initials('', 'post@firma.no'), 'PO');
   assert.equal(initials('"', ''), '?');
 });
+
+test('a name made only of emoji takes its initials from the address instead', () => {
+  assert.equal(initials('😀🎉🔥', 'emoji@example.no'), 'EM');
+  assert.equal(initials('!!!', 'kari.nordmann@x.no'), 'KN');
+  assert.equal(initials('😀', ''), '?');
+  assert.equal(initials('😀 Kari', 'k@x.no'), 'K'.concat('A'));
+});

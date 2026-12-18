@@ -17,7 +17,7 @@ export function lookChange(s: { look: Look; accent: string }, look: Look): { loo
 export interface Accent { id: string; name: string; light: string; dark: string; tintLight: string; tintDark: string; inkLight: string; inkDark: string }
 
 export const ACCENTS: Accent[] = [
-  { id: 'ember', name: 'Ember', light: '#C8431F', dark: '#F08A66', tintLight: '#FBEAE4', tintDark: '#3A2019', inkLight: '#8F2F14', inkDark: '#F4B8A3' },
+  { id: 'ember', name: 'Ember', light: '#BC3D1A', dark: '#F08A66', tintLight: '#FBEAE4', tintDark: '#3A2019', inkLight: '#8F2F14', inkDark: '#F4B8A3' },
   { id: 'ocean', name: 'Ocean', light: '#1C5FD1', dark: '#6BA0F2', tintLight: '#E5EEFC', tintDark: '#17263F', inkLight: '#154699', inkDark: '#B3CDF7' },
   { id: 'forest', name: 'Forest', light: '#1F7A4D', dark: '#5FD39A', tintLight: '#E3F3EB', tintDark: '#14301F', inkLight: '#165A39', inkDark: '#A6E6C6' },
   { id: 'plum', name: 'Plum', light: '#8A3FB8', dark: '#C79AEB', tintLight: '#F1E8F8', tintDark: '#2C1B3A', inkLight: '#652C87', inkDark: '#DEC4F3' },
@@ -44,6 +44,8 @@ export interface Settings {
   trustedImageSenders: string[];
   signature: string;
   undoSend: number; // seconds
+  /** Before a message goes, ask about the slips that cannot be taken back: a forgotten attachment, no subject, a cut-off address. */
+  sendChecks: boolean;
   /** Messages that answer each other are one row in the list, and one conversation when opened. */
   threads: boolean;
   /** One row per sender in Transactions, Updates and Promotions. */
@@ -54,7 +56,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system', look: 'refined', accent: 'ember', pureBlack: false, rowSize: 'comfortable', accountColours: {},
-  swipeRight: 'archive', swipeLeft: 'flag', blockImages: true, trustedImageSenders: [], signature: '', undoSend: 10, threads: true, digest: true, autoClean: 0,
+  swipeRight: 'archive', swipeLeft: 'flag', blockImages: true, trustedImageSenders: [], signature: '', undoSend: 10, sendChecks: true, threads: true, digest: true, autoClean: 0,
 };
 
 const ONE_OF = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
@@ -80,6 +82,7 @@ export function loadSettings(raw: unknown): Settings {
     trustedImageSenders: Array.isArray(o.trustedImageSenders) ? [...new Set((o.trustedImageSenders as unknown[]).filter((a): a is string => typeof a === 'string' && a.includes('@')).map((a) => a.toLowerCase()))].slice(0, 500) : [],
     signature: typeof o.signature === 'string' ? o.signature.slice(0, 500) : '',
     undoSend: [0, 5, 10, 20, 30].includes(Number(o.undoSend)) ? Number(o.undoSend) : d.undoSend,
+    sendChecks: o.sendChecks !== false,
     threads: o.threads !== false,
     digest: o.digest !== false,
     autoClean: [0, 3, 7, 14, 30].includes(Number(o.autoClean)) ? Number(o.autoClean) : d.autoClean,

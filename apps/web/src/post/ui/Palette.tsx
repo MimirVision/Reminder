@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { State, View } from '../core/controller.ts';
 import { FOLDER_NAME } from '../core/folders.ts';
+import { isMine } from '../core/threads.ts';
 import { KIND_TAB, type FolderKind, type Mail } from '../core/types.ts';
 import { dropOn } from './Move.tsx';
 import { Icon } from './ui.tsx';
@@ -32,6 +33,21 @@ export function Palette({ s, items, rows, here, onClose }: { s: State; items: Ma
       const std = (['inbox', 'archive', 'junk', 'deleted'] as FolderKind[]).filter((k) => k !== here);
       for (const kind of std) out.push({ id: `mv-${kind}`, group: 'Move this message to', icon: kind === 'inbox' ? 'inbox' : kind === 'archive' ? 'archive' : kind === 'junk' ? 'ban' : 'trash', text: FOLDER_NAME[kind], run: done(() => void dropOn(c, items, rows, { kind, id: '', name: FOLDER_NAME[kind] })) });
       if (one) for (const f of s.folders.filter((x) => x.account === one && x.kind === 'other' && x.id !== first.fid)) out.push({ id: `mv-${f.id}`, group: 'Move this message to', icon: 'folder', text: f.name, hint: f.where ? `in ${f.where}` : undefined, run: done(() => void dropOn(c, items, rows, f)) });
+    }
+    if (items.length) {
+      // What can be done to the open message without reaching for the mouse (the same actions as its buttons and menu).
+      const first = items[0];
+      const group = 'This message';
+      const unread = items.some((m) => !m.isRead);
+      const flagged = items.some((m) => m.flagged);
+      if (!first.draft && !isMine(first)) {
+        out.push({ id: 'reply', group, icon: 'reply', text: 'Reply', hint: 'r', run: done(() => go({ name: 'compose', mode: 'reply', account: first.account, id: first.id })) });
+        out.push({ id: 'replyall', group, icon: 'replyAll', text: 'Reply all', hint: 'a', run: done(() => go({ name: 'compose', mode: 'replyAll', account: first.account, id: first.id })) });
+      }
+      if (!first.draft) out.push({ id: 'forward', group, icon: 'forward', text: 'Forward', run: done(() => go({ name: 'compose', mode: 'forward', account: first.account, id: first.id })) });
+      out.push({ id: 'read', group, icon: unread ? 'check' : 'mail', text: unread ? 'Mark as read' : 'Mark as unread', hint: unread ? undefined : 'Shift+U', run: done(() => void c.toggleRead(items)) });
+      out.push({ id: 'flag', group, icon: 'flag', text: flagged ? 'Remove the flag' : 'Flag', hint: 's', run: done(() => void c.toggleFlag(items)) });
+      if (!first.draft) out.push({ id: 'later', group, icon: 'clock', text: 'Reply later', hint: 'keeps it in Later', run: done(() => void c.replyLater(items)) });
     }
     for (const v of TABS) out.push({ id: `tab-${v}`, group: 'Go to', icon: 'inbox', text: v === 'all' ? 'All mail' : KIND_TAB[v], run: done(() => { c.setView(v); go({ name: 'inbox' }); }) });
     for (const k of PLACES) out.push({ id: `go-${k}`, group: 'Go to', icon: 'folder', text: FOLDER_NAME[k], run: done(() => go(routeOfFolder({ kind: k }))) });

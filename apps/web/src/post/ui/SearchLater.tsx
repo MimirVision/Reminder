@@ -9,6 +9,7 @@ import { MoveSheet, moveWay } from './Move.tsx';
 import { useCarry } from './Carry.tsx';
 import { Tabs } from './Tabs.tsx';
 import { keepSearch, openedFromSearch, searchKept, touchSearch } from './searchKeep.ts';
+import { forgetSearch, forgetSearches, loadRecent, rememberSearch } from './recent.ts';
 import { go, openMail, useC, useNow } from './ctx.tsx';
 
 const TIPS = ['from:anna', 'is:unread', 'has:attachment', 'in:promotions', 'subject:faktura', 'after:2026-10', 'before:30d', 'account:work'];
@@ -21,6 +22,7 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
   const was = useRef(q);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
+  const [recent, setRecent] = useState<string[]>(loadRecent);
   // What can be done to the results is what can be done in the inbox and in the folders: swipe, the can, select several, hold and drag to a folder.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -63,18 +65,18 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
       <SwipeRow key={m.key} leaving={leaving.has(m.key)} disabled={selecting || cr.active} picking={selecting && !cr.active} onTrash={pa.canDelete ? () => act(DELETE_WAY) : undefined} drag={drag}
         onLift={drag ? () => { const d = carry(); carried.current = d.items; cr.begin(d.items, d.rows); } : undefined} onLiftMove={cr.move} onLiftEnd={cr.end} onDragged={() => { hide(carry().items); exit(); }}
         rightLabel={w.right.label} leftLabel={w.left.label} rightIcon={w.right.icon} leftIcon={w.left.icon} onRight={() => act(w.right)} onLeft={() => act(w.left)}>
-        <Row m={m} s={s} selecting={selecting} selected={picked.has(m.key)} place={place} onOpen={() => { openedFromSearch(true); openMail(m); }} onToggle={() => toggle(m.key)} />
+        <Row m={m} s={s} selecting={selecting} selected={picked.has(m.key)} place={place} onOpen={() => { setRecent(rememberSearch(q)); openedFromSearch(true); openMail(m); }} onToggle={() => toggle(m.key)} />
       </SwipeRow>
     );
   };
-  const askOutlook = async () => { setBusy(true); try { setRemote(await c.searchRemote(q)); } finally { setBusy(false); } };
+  const askOutlook = async () => { setRecent(rememberSearch(q)); setBusy(true); try { setRemote(await c.searchRemote(q)); } finally { setBusy(false); } };
 
   return (
     <div className="pg">
       <div className="nav" style={{ paddingBottom: 4 }}>
         <div className="find" style={{ margin: 0, flex: 1, minWidth: 0, width: 'auto', color: 'var(--ink)' }}>
           <Icon n="search" />
-          <input ref={ref} aria-label="Search mail" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search mail" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', height: 44 }} />
+          <input ref={ref} aria-label="Search mail" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) { setRecent(rememberSearch(q)); ref.current?.blur(); } }} placeholder="Search mail" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', height: 44 }} />
           {q && <button className="btn plain" style={{ width: 32, height: 32 }} aria-label="Clear" onClick={() => { setQ(''); ref.current?.focus(); }}><Icon n="x" size={18} /></button>}
         </div>
         {everything.length > 0 && <button className="btn" aria-label={selecting ? 'Done selecting' : 'Select messages'} onClick={() => { if (selecting) exit(); else { ref.current?.blur(); setSelecting(true); } }}><Icon n={selecting ? 'x' : 'select'} /></button>}
@@ -82,6 +84,19 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
       <div className="scroll">
         {!q.trim() && (
           <>
+            {recent.length > 0 && (
+              <>
+                <div className="lbl lblrow">Recent<button className="link" onClick={() => setRecent(forgetSearches())}>Clear</button></div>
+                <div className="card recent" role="list" aria-label="Recent searches">
+                  {recent.map((r) => (
+                    <div key={r} className="it recent-it" role="listitem">
+                      <button className="recent-go" onClick={() => { setQ(r); ref.current?.focus(); }}><span className="ico"><Icon n="clock" /></span><span className="recent-q">{r}</span></button>
+                      <button className="btn plain" aria-label={`Forget the search ${r}`} onClick={() => setRecent(forgetSearch(r))}><Icon n="x" size={18} /></button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="lbl">Try</div>
             <div className="pills" style={{ flexWrap: 'wrap', overflow: 'visible' }}>{TIPS.map((t) => <button key={t} className="pill" onClick={() => { setQ((x) => `${x}${x && !x.endsWith(' ') ? ' ' : ''}${t}${t.endsWith(':') ? '' : ' '}`); ref.current?.focus(); }}>{t}</button>)}</div>
             <p className="note">Search runs on this phone, so it is instant and works offline. It understands æ ø å. Use the button under the results to search all of Outlook.</p>

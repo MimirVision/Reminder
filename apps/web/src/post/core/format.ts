@@ -24,10 +24,12 @@ export function dayGroup(iso: string, now: Date = new Date(), locale = 'en-GB'):
 }
 
 export function initials(name: string, address = ''): string {
-  const base = name.trim() || address.split('@')[0];
   // Letters only, whole characters (an emoji or an accented capital is not cut in half), so "(Ola)", "Larsen, Anna" and "😀 Kari" give clean initials.
   const first = (word: string) => [...word].find((ch) => /[\p{L}\p{N}]/u.test(ch));
-  const parts = base.split(/[\s._-]+/).filter((p) => first(p));
+  const split = (text: string) => text.split(/[\s._-]+/).filter((p) => first(p));
+  // A name with no letter in it at all (only emoji or marks) gives nothing to take initials from: the address is used instead.
+  let parts = split(name.trim() || address.split('@')[0]);
+  if (!parts.length) parts = split(address.split('@')[0]);
   if (!parts.length) return '?';
   if (parts.length === 1) return [...parts[0]].filter((ch) => /[\p{L}\p{N}]/u.test(ch)).slice(0, 2).join('').toUpperCase();
   return (first(parts[0])! + first(parts[parts.length - 1])!).toUpperCase();

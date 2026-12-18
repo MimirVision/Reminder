@@ -87,7 +87,7 @@ export function Triage({ s }: { s: State }) {
         <span className="sp" style={{ textAlign: 'center', fontFamily: 'Bricolage Grotesque', fontWeight: 700, fontSize: 20 }}>{index} <span style={{ color: 'var(--mu)', fontSize: 14 }}>of {total}</span></span>
         <button className="back" onClick={() => mark(thread)} disabled={!next} style={{ opacity: next ? 1 : .4 }}>Skip<Icon n="skip" /></button>
       </div>
-      <div className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={index - 1}><i style={{ width: `${((index - 1) / Math.max(1, total)) * 100}%` }} /></div>
+      <div className="prog" role="progressbar" aria-label="Progress through your inbox" aria-valuetext={`${index - 1} of ${total} done`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={index - 1}><i style={{ width: `${((index - 1) / Math.max(1, total)) * 100}%` }} /></div>
       {/* A short mail gets a short card (the buttons stay put at the bottom); a long one gets the full height and a fade. */}
       <div className="stack" style={{ flex: 'none', height: text.length < 220 ? 330 : text.length < 520 ? 410 : 470 }}>
         {next && <div className="tcard b1" aria-hidden="true" />}
