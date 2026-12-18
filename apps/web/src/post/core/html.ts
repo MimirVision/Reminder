@@ -4,8 +4,8 @@
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function textToHtml(text: string): string {
-  const safe = escapeHtml(text);
+export function textToHtml(text: string, o: { collapseQuotes?: boolean } = {}): string {
+  const safe = o.collapseQuotes ? foldQuotedLines(escapeHtml(text)) : escapeHtml(text);
   // A link ends at a space, or at the escaped < > or " that wrap it in plain-text mail (<https://x.no/p> or "https://x.no/p"): those are not part of the address.
   return safe.replace(/https?:\/\/(?:(?!&(?:lt|gt|quot);)[^\s<])+/g, (u) => {
     let url = u;
@@ -16,16 +16,22 @@ export function textToHtml(text: string): string {
       if (/[.,;:!?'\]]/.test(last) || (last === ')' && close > open)) url = url.slice(0, -1); else break;
     }
     return url.length > 8 ? `<a href="${url}">${url}</a>${u.slice(url.length)}` : u;
-  }).replace(/\r?\n/g, '<br>');
+  }).replace(/\r?\n/g, '<br>').replace(/<br>(?=<details)|(<\/details>)<br>/g, '$1');
 }
 
 /** One picture tag, read no further than this (real ones are far shorter). */
 const IMG_TAG = /<img\b[^>]{0,2000}>/gi;
 
+/** A picture tag that says it is one or two pixels wide or high: a tracking pixel or a spacer. */
+function isTinyPicture(tag: string): boolean {
+  return [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
+}
+
 /** True if the message pulls pictures from the internet (so the "load images" bar is worth showing). */
 export function hasRemoteImages(html: string): boolean {
   // Tag by tag, with a bound on how far a tag is followed: a hostile message of thousands of unfinished tags must not make this slow.
-  for (const tag of html.match(IMG_TAG) ?? []) if (/\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(tag)) return true;
+  // A tracking pixel (one or two pixels wide or high) hides nothing anyone could look at, so it alone is no reason to ask about images.
+  for (const tag of html.match(IMG_TAG) ?? []) if (/\bsrc\s*=\s*["']?(?:https?:)?\/\//i.test(tag) && !isTinyPicture(tag)) return true;
   return /url\(\s*["']?(?:https?:)?\/\//i.test(html) || /\bbackground\s*=\s*["']?(?:https?:)?\/\//i.test(html);
 }
 
@@ -112,7 +118,70 @@ export function inlineCids(html: string, cids: Record<string, string>, missing?:
   return missing === undefined ? known : known.replace(/((?:src|background|poster)\s*=\s*["']?|url\(\s*["']?)cid:[^"'\s)>]+/gi, (_all, before: string) => `${before}${missing}`);
 }
 
-export interface FrameOptions { remoteImages: boolean; dark: boolean }
+// ---- quoted history in replies -------------------------------------------------------------------------------------------------------
+
+/** The little button that opens what a reply quotes. A <details> element works with no script, so it also works in the frame that runs none. */
+const QUOTE_OPEN = '<details class="pq"><summary></summary>';
+
+/** In a plain-text reply, runs of lines that start with ">" (the earlier message) fold away. The line that introduces them ("On ... wrote:") stays. Input is already escaped. */
+function foldQuotedLines(escaped: string): string {
+  const lines = escaped.split('\n');
+  const out: string[] = [];
+  let run: string[] = [];
+  const quoted = (l: string) => /^\s*&gt;/.test(l);
+  const flush = () => {
+    if (run.length >= 2 && out.some((l) => l.trim())) out.push(`${QUOTE_OPEN}${run.join('\n')}</details>`);
+    else out.push(...run);
+    run = [];
+  };
+  for (const l of lines) { if (quoted(l)) run.push(l); else { if (run.length) flush(); out.push(l); } }
+  if (run.length) flush();
+  return out.join('\n');
+}
+
+const BLOCKQUOTE = /<(\/?)blockquote\b[^>]{0,500}>/gi;
+// Where the earlier messages begin in what Outlook writes: its "From: ... Sent: ..." block (web and desktop), and the marker Outlook for iOS and Android adds.
+const OUTLOOK_START = [
+  /(?:<hr\b[^>]{0,300}>\s*)?<div\b[^>]{0,200}\bid=["']?divRplyFwdMsg["']?[^>]{0,300}>/i,
+  /<div\b[^>]{0,200}\bid=["']?appendonsend["']?[^>]{0,200}>\s*<\/div>\s*(?:<hr\b[^>]{0,300}>\s*)?<div\b[^>]{0,200}\bid=["']?divRplyFwdMsg/i,
+  /<div\b[^>]{0,200}border-top:\s*solid[^>]{0,300}>\s*<p\b[^>]{0,300}>\s*<b\b[^>]{0,100}>(?:<span\b[^>]{0,300}>)?\s*(?:From|Fra|Von|De|Från):/i,
+];
+
+/**
+ * Folds away the earlier messages a reply quotes (a blockquote, Outlook's "From: ... Sent: ..." block and everything after it), each behind a small
+ * button, so a long conversation is read from the newest words down. Only when there is something outside the folded part to read: a message that
+ * is nothing but quotation is left as it is, and so is anything this does not recognise. Meant for replies; a forward's content is the message.
+ */
+export function collapseQuoted(html: string): string {
+  let out = html;
+  // Outlook: from the start of the quoted block to the end of the message.
+  let cut = -1;
+  for (const re of OUTLOOK_START) { const m = re.exec(out); if (m && (cut < 0 || m.index < cut)) cut = m.index; }
+  if (cut > 0 && visibleText(out.slice(0, cut)).length >= 2) out = `${out.slice(0, cut)}${QUOTE_OPEN}${out.slice(cut)}</details>`;
+  else {
+    // Everyone else: the blockquotes at the top level (a blockquote inside one is part of it).
+    let depth = 0, from = -1;
+    const parts: [number, number][] = [];
+    for (const m of out.matchAll(BLOCKQUOTE)) {
+      if (!m[1]) { if (depth++ === 0) from = m.index; }
+      else if (depth > 0 && --depth === 0 && from >= 0) { parts.push([from, m.index + m[0].length]); from = -1; }
+    }
+    if (parts.length) {
+      let rest = '';
+      let at = 0;
+      for (const [a, b] of parts) { rest += out.slice(at, a); at = b; }
+      rest += out.slice(at);
+      if (visibleText(rest).length >= 2) {
+        let res = '', pos = 0;
+        for (const [a, b] of parts) { res += `${out.slice(pos, a)}${QUOTE_OPEN}${out.slice(a, b)}</details>`; pos = b; }
+        out = res + out.slice(pos);
+      }
+    }
+  }
+  return out;
+}
+
+export interface FrameOptions { remoteImages: boolean; dark: boolean; /** Fold away the earlier messages a reply quotes. */ collapseQuotes?: boolean }
 
 /**
  * The full document for the iframe's srcdoc. Links open in a new tab; nothing can run. The message sits in two boxes (`#pw`, `#pwi`) so the
@@ -123,8 +192,8 @@ export function frameDocument(bodyHtml: string, o: FrameOptions): string {
   const csp = `default-src 'none'; ${img} style-src 'unsafe-inline'; font-src data:;`;
   // A picture never grows past the page. Its height is left to the sender here, because a spacer picture stretched to a size must stay that
   // size; the page corrects pictures that were squeezed (see `unsqueeze` in Reader).
-  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden}'}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(bodyHtml))}</div></div></body></html>`;
+  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}details.pq>summary{list-style:none;display:inline-block;cursor:pointer;margin:6px 0;padding:1px 12px;border-radius:12px;background:#E9ECF1;color:#5B6472;font:600 12.5px/1.6 -apple-system,system-ui,sans-serif}details.pq>summary::-webkit-details-marker{display:none}details.pq>summary::before{content:'Show quoted text'}details.pq[open]>summary::before{content:'Hide quoted text'}details.pq[open]>summary{margin-bottom:8px}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden}'}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(o.collapseQuotes ? collapseQuoted(bodyHtml) : bodyHtml))}</div></div></body></html>`;
 }
 
 // ---- messages that are only pictures --------------------------------------------------------------------------------------------------
@@ -152,8 +221,7 @@ export function countPictures(html: string): number {
   let n = 0;
   for (const tag of html.match(IMG_TAG) ?? []) {
     if (!/\bsrc\s*=\s*["']?\s*[^"'\s>]/i.test(tag)) continue;
-    const small = [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
-    if (!small) n++;
+    if (!isTinyPicture(tag)) n++;
   }
   return n + (html.match(/\bbackground\s*=\s*["']?[^"'\s>]{4}/gi)?.length ?? 0) + (html.match(/background(?:-image)?\s*:[^;"'>]{0,80}url\(/gi)?.length ?? 0);
 }

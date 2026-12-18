@@ -18,6 +18,11 @@
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; manifest-src 'self'; worker-src 'self'
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+# Post is never shown inside another site's page (a page that framed it could trick a tap into archiving or sending), and asks for no camera, microphone or position.
+/post/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

@@ -4,7 +4,7 @@
 :root { color-scheme: light dark; }
 .post { color-scheme: light; } .post.dark { color-scheme: dark; } /* the app's own theme, not the system's, decides the colour of the native bits (scrollbars, selects) */
 html, body { margin: 0; height: 100%; background: var(--bg, #F2F3F5); overscroll-behavior: none; }
-.post { --bg:#F2F3F5; --card:#fff; --ink:#1E2430; --mu:#5B6472; --ln:#E4E7EC; --ac:#C8431F; --on:#fff; --at:#C8431F; --tint:#FBEAE4; --ti:#8F2F14; --ok:#1F7A4D; --bad:#B3261E; --wb:#FFF0CC; --wi:#6B4A00;
+.post { --bg:#F2F3F5; --card:#fff; --ink:#1E2430; --mu:#5B6472; --ln:#E4E7EC; --ac:#BC3D1A; --on:#fff; --at:#BC3D1A; --tint:#FBEAE4; --ti:#8F2F14; --ok:#1F7A4D; --bad:#B3261E; --wb:#FFF0CC; --wi:#6B4A00;
   --gl: rgba(255,255,255,.76); --ge: rgba(255,255,255,.9); --pill: rgba(255,255,255,.8); --sh: 0 8px 28px rgba(30,36,48,.13), 0 1px 3px rgba(30,36,48,.08);
   --r-card: 16px; --r-ctl: 12px; --r-sheet: 24px; --r-bar: 30px; --hair: 1px;
   --font: 'DM Sans', system-ui, sans-serif; --font-h: 'Bricolage Grotesque', system-ui, sans-serif;
@@ -116,7 +116,7 @@ button.find::after { content: ''; position: absolute; inset: -3px 0; } /* the se
 .bar .go-gap { flex: 1; }
 .bar .ib .lb { font-size: 10.5px; font-weight: 600; line-height: 1; color: var(--mu); }
 .bar .go { flex: 1; height: 52px; border-radius: calc(var(--r-bar) - 6px); border: 0; background: var(--ac); color: var(--on); font-size: 15.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; }
-.bar .go small { font-weight: 500; opacity: .85; font-size: 14px; }
+.bar .go small { font-weight: 500; opacity: .93; font-size: 14px; }
 @media (max-width: 359px) { .bar .go { min-width: 0; } .bar .go small { display: none; } } /* a very narrow phone: the main button keeps its word, the little "next" gives way */
 .bar.sel .go { background: var(--ink); color: var(--bg); white-space: nowrap; }
 
@@ -287,7 +287,7 @@ textarea.field { height: auto; min-height: 120px; padding: 12px 16px; resize: ve
 .nx { margin: 4px 22px 0; font-size: 13px; color: var(--mu); flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 18px); flex: none; }
 .g { height: 60px; border-radius: var(--r-card); border: 0; background: var(--card); display: flex; align-items: center; gap: 10px; padding: 0 16px; text-align: left; font-weight: 700; font-size: 15px; position: relative; }
-.g small { display: block; font-weight: 500; font-size: 11.5px; color: var(--mu); } .g.pri { background: var(--ac); color: var(--on); } .g.pri small { color: inherit; opacity: .85; }
+.g small { display: block; font-weight: 500; font-size: 11.5px; color: var(--mu); } .g.pri { background: var(--ac); color: var(--on); } .g.pri small { color: inherit; opacity: .93; }
 .g .b { position: absolute; top: 6px; right: 10px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--ac); color: var(--on); font-size: 11px; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
 
 /* alerts + hours */
@@ -679,7 +679,7 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .cchip { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; max-width: 100%; padding: 6px 14px; border-radius: 16px; border: 1px solid var(--ln); background: var(--card); color: var(--ink); font-size: 14.5px; font-weight: 600; text-align: left; }
 .cchip small { display: block; font-size: 11px; font-weight: 500; color: var(--mu); }
 .cchip.over { background: var(--ac); color: var(--on); border-color: var(--ac); transform: scale(1.04); }
-.cchip.over small { color: inherit; opacity: .85; }
+.cchip.over small { color: inherit; opacity: .93; }
 
 /* ---- UI polish: calmer colour, a fade under the floating bar, gentler motion ---- */
 /* Orange is for what you can do (compose, Triage, the main button) and for the unread dot; counts are plain ink so they stop shouting. */
@@ -888,3 +888,38 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .sb-it.sel { color: var(--ink); }
 .tools .tool:not(.icon):not(.opt) { padding: 0 12px; }
 .tools { gap: 4px; }
+
+/* ---- audit pass: nothing a sender writes may run out of its box ----------------------------------------------------------------------- */
+.ttl h1, .ttl .h2 { overflow-wrap: anywhere; min-width: 0; }
+.mh .n, .mh .s, .mh .det dd { overflow-wrap: anywhere; min-width: 0; }
+.mh .s .det-btn { max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.mh .s .det-btn { white-space: normal; }
+.it .ico.warnico { background: var(--wb); color: var(--wi); }
+/* recent searches */
+.recent .recent-it { padding: 0 4px 0 0; gap: 0; }
+.recent .recent-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 4px 6px 16px; border: 0; background: transparent; color: var(--ink); font-size: 15.5px; text-align: left; }
+.recent .recent-q { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* calendar invitations and contact cards in the viewer */
+.vcards { padding: 14px 14px 0; display: flex; flex-direction: column; gap: 12px; }
+.vcard { background: var(--card); border-radius: var(--r-card); padding: 16px; }
+.vcard.off .vcard-t > b { text-decoration: line-through; color: var(--mu); }
+.vcard-top { display: flex; gap: 14px; align-items: center; }
+.vcard-t { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vcard-t > b { font: 700 19px/1.25 var(--font-h); overflow-wrap: anywhere; }
+.vcard-t > span:not(.vtag) { color: var(--mu); font-size: 14px; line-height: 1.4; }
+.vtag { align-self: flex-start; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ti); background: var(--tint); border-radius: 6px; padding: 2px 7px; margin-bottom: 2px; }
+.vtag.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.cal-tile { flex: none; width: 56px; height: 62px; border-radius: 14px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--ln); display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+.cal-tile::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 18px; background: var(--ac); opacity: .95; }
+.cal-tile small { position: absolute; top: 2px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; color: var(--on); }
+.cal-tile b { margin-top: 16px; font: 700 22px/1 var(--font-h); }
+.vcard-d { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; font-size: 14.5px; }
+.vcard-d dt { color: var(--mu); } .vcard-d dd { margin: 0; overflow-wrap: anywhere; }
+.vcard-d a { color: var(--at); }
+.vcard-n { margin: 14px 0 0; color: var(--mu); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vcards-b { margin: 4px auto 24px; }
+.vcards-b .cta, .vcards-b .alt { flex: none; height: 52px; border-radius: 26px; border: 0; padding: 0 22px; font-size: 15.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0; }
+/* only for screen readers */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* Calm look, light: the muted grey is fine on the page but not on the darker fills of the search field and the Unread chip */
+.post:not(.dark)[data-look="calm"] .find, .post:not(.dark)[data-look="calm"] .un:not(.on) { color: #55555B; }

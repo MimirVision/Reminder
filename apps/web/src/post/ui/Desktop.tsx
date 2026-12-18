@@ -172,7 +172,7 @@ export function Desktop({ s, onAdd }: { s: State; onAdd: (hint?: string) => void
           <div className="dsk-split" aria-hidden="true"><i title="Drag to resize · double-click to reset" onPointerDown={split('list')} onDoubleClick={resetSplit('list')} /></div>
           <main className="dsk-main">
             {route.name === 'message' ? <Reader s={s} account={route.account} id={route.id} pane key={open ?? ''} />
-              : route.name === 'compose' ? <Compose s={s} mode={route.mode} account={route.account} id={route.id} key={`${route.mode}|${route.account ?? ''}|${route.id ?? ''}`} />
+              : route.name === 'compose' ? <Compose s={s} mode={route.mode} account={route.account} id={route.id} fill={route.mode === 'new' ? { to: route.to, cc: route.cc, subject: route.subject, body: route.body } : undefined} key={`${route.mode}|${route.account ?? ''}|${route.id ?? ''}|${route.to ?? ''}|${route.subject ?? ''}`} />
                 : <EmptyPane s={s} folder={route.name === 'folder' ? folderTitle(s, targetOfRoute(route)) : null} />}
           </main>
         </>

@@ -16,7 +16,8 @@ export type Route =
   | { name: 'search'; q: string }
   | { name: 'later' }
   | { name: 'triage' }
-  | { name: 'compose'; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string }
+  /** `to`, `cc`, `subject` and `body` fill a new message (a mailto: link in a message opens one). */
+  | { name: 'compose'; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string; to?: string; cc?: string; subject?: string; body?: string }
   | { name: 'accounts' }
   | { name: 'settings'; page: '' | 'alerts' | 'hours' | 'appearance' | 'sorting' | 'subscriptions' | 'gone' | 'health'; account?: string };
 
@@ -42,7 +43,9 @@ export function parseRoute(hash: string): Route {
     case 'accounts': return { name: 'accounts' };
     case 'compose': {
       const mode = (['reply', 'replyAll', 'forward', 'draft'] as const).find((x) => x === parts[1]);
-      return mode ? { name: 'compose', mode, ...(parts[2] ? { account: parts[2] } : {}), ...(parts[3] ? { id: parts[3] } : {}) } : { name: 'compose', mode: 'new' };
+      if (mode) return { name: 'compose', mode, ...(parts[2] ? { account: parts[2] } : {}), ...(parts[3] ? { id: parts[3] } : {}) };
+      const fill = (k: string) => (q.get(k) ?? '').slice(0, k === 'body' ? 4000 : 400);
+      return { name: 'compose', mode: 'new', ...(fill('to') ? { to: fill('to') } : {}), ...(fill('cc') ? { cc: fill('cc') } : {}), ...(fill('subject') ? { subject: fill('subject') } : {}), ...(fill('body') ? { body: fill('body') } : {}) };
     }
     case 'settings': {
       const page = (['alerts', 'hours', 'appearance', 'sorting', 'subscriptions', 'gone', 'health'] as const).find((x) => x === parts[1]) ?? '';
@@ -63,7 +66,11 @@ export function buildRoute(r: Route): string {
     case 'later': return '#/later';
     case 'triage': return '#/triage';
     case 'accounts': return '#/accounts';
-    case 'compose': return r.mode === 'new' ? '#/compose' : `#/compose/${r.mode}/${enc(r.account ?? '')}/${enc(r.id ?? '')}`;
+    case 'compose': {
+      if (r.mode !== 'new') return `#/compose/${r.mode}/${enc(r.account ?? '')}/${enc(r.id ?? '')}`;
+      const fill = (['to', 'cc', 'subject', 'body'] as const).filter((k) => r[k]).map((k) => `${k}=${enc(r[k]!)}`).join('&');
+      return fill ? `#/compose?${fill}` : '#/compose';
+    }
     case 'settings': return `#/settings${r.page ? `/${r.page}` : ''}${r.account ? `/${enc(r.account)}` : ''}`;
   }
 }

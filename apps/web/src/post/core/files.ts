@@ -4,7 +4,7 @@ import { safeBlobType } from './html.ts';
 // Everything about files that needs no browser: what kind a file is (for the icon and for how it can be shown), a name that is safe to
 // save under, choosing the files to send, and a small memory of what was already downloaded.
 
-export type FileKind = 'pdf' | 'image' | 'text' | 'word' | 'sheet' | 'slides' | 'zip' | 'audio' | 'video' | 'mail' | 'calendar' | 'other';
+export type FileKind = 'pdf' | 'image' | 'text' | 'word' | 'sheet' | 'slides' | 'zip' | 'audio' | 'video' | 'mail' | 'calendar' | 'contact' | 'other';
 
 const T: Record<string, [FileKind, string]> = {
   pdf: ['pdf', 'application/pdf'],
@@ -19,7 +19,7 @@ const T: Record<string, [FileKind, string]> = {
   mp3: ['audio', 'audio/mpeg'], m4a: ['audio', 'audio/mp4'], wav: ['audio', 'audio/wav'], aac: ['audio', 'audio/aac'], ogg: ['audio', 'audio/ogg'],
   mp4: ['video', 'video/mp4'], mov: ['video', 'video/quicktime'], m4v: ['video', 'video/x-m4v'], webm: ['video', 'video/webm'], avi: ['video', 'video/x-msvideo'],
   eml: ['mail', 'message/rfc822'], msg: ['mail', 'application/vnd.ms-outlook'],
-  ics: ['calendar', 'text/calendar'], vcf: ['other', 'text/vcard'],
+  ics: ['calendar', 'text/calendar'], vcf: ['contact', 'text/vcard'], vcard: ['contact', 'text/vcard'],
 };
 
 const GENERIC = /^(|application\/octet-stream|binary\/octet-stream|application\/x-unknown.*|application\/unknown|unknown\/unknown)$/;
@@ -42,13 +42,14 @@ export function fileKind(name: string, type = ''): FileKind {
   if (t.startsWith('video/')) return 'video';
   if (t === 'message/rfc822') return 'mail';
   if (t === 'text/calendar') return 'calendar';
+  if (t === 'text/vcard' || t === 'text/x-vcard') return 'contact';
   if (t.startsWith('text/') && t !== 'text/html') return 'text';
   return 'other';
 }
 
 const WORDS: Record<FileKind, string> = {
   pdf: 'PDF document', image: 'Picture', text: 'Text file', word: 'Word document', sheet: 'Spreadsheet', slides: 'Presentation', zip: 'Archive',
-  audio: 'Audio', video: 'Video', mail: 'Attached message', calendar: 'Calendar invitation', other: 'File',
+  audio: 'Audio', video: 'Video', mail: 'Attached message', calendar: 'Calendar invitation', contact: 'Contact card', other: 'File',
 };
 /** "PDF document", "Picture": what a file is, in words. */
 export const kindWord = (kind: FileKind) => WORDS[kind];
@@ -68,8 +69,11 @@ export function mimeOf(name: string, type = ''): string {
   return T[extOf(name)]?.[1] ?? 'application/octet-stream';
 }
 
-/** How Post can show the file itself: pages, a picture, or text. Everything else is saved or shared. Pictures that could run code (svg) are not shown. */
-export function viewable(name: string, type = ''): 'pdf' | 'image' | 'text' | null {
+/** How Post can show the file itself: pages, a picture, text, a calendar invitation or a contact card. Everything else is saved or shared. Pictures that could run code (svg) are not shown. */
+export function viewable(name: string, type = ''): 'pdf' | 'image' | 'text' | 'calendar' | 'contact' | null {
+  const ext = extOf(name), t = baseType(type);
+  if (ext === 'ics' || ext === 'ical' || t === 'text/calendar') return 'calendar';
+  if (ext === 'vcf' || ext === 'vcard' || t === 'text/vcard' || t === 'text/x-vcard' || t === 'text/directory') return 'contact';
   const k = fileKind(name, type);
   if (k === 'pdf') return 'pdf';
   if (k === 'image') return /^image\//.test(safeBlobType(mimeOf(name, type), name)) ? 'image' : null;

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { keepSpot, spotOf } from './scrollMemory.ts';
 import { folderKey, mailCounts, type Draft, type FolderTarget, type State } from '../core/controller.ts';
 import { dayGroup } from '../core/format.ts';
 import { DELETE_WAY, FOLDER_ICON, FOLDER_NAME, placeActions, STANDARD_KINDS, type Way } from '../core/folders.ts';
@@ -134,6 +135,10 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
   const [deleting, setDeleting] = useState(false);
   const cr = useCarry(s, () => exit());
   const sentinel = useRef<HTMLDivElement>(null);
+  // Back from a message, the list is where it was left (the folder's messages are kept while Post is open, so they are there to scroll to).
+  const scroller = useRef<HTMLDivElement>(null);
+  const spot = useRef(spotOf(`folder|${key}`));
+  useLayoutEffect(() => { if (spot.current && scroller.current) scroller.current.scrollTop = spot.current.top; }, []);
   const sentSeen = useRef(s.sent);
   const { pull, bind } = usePull(() => void c.refreshFolder());
 
@@ -241,7 +246,7 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
       {v && v.error && !failedNow && <Banner tone="bad" icon="warn" action={<button onClick={() => void c.refreshFolder()}>Retry</button>}>{v.error} Showing what was read before.</Banner>}
       {v && v.partial.length > 0 && <Banner icon="warn" action={<button onClick={() => void c.refreshFolder()}>Retry</button>}>Could not read {v.partial.join(' and ')}. The rest is shown.</Banner>}
       <Pull pull={pull} />
-      <div className="scroll" {...bind}>
+      <div className="scroll" ref={scroller} onScroll={(e) => keepSpot(`folder|${key}`, e.currentTarget.scrollTop)} {...bind}>
         {emptiable && items.length > 0 && !selecting && (
           <div className="cleanbar">
             <span className="ico"><Icon n="trash" size={20} /></span>

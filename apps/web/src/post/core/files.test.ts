@@ -34,6 +34,10 @@ test('only pages, pictures and plain text are shown inside Post, never anything 
   assert.equal(viewable('a.jpg', 'application/octet-stream'), 'image');
   assert.equal(viewable('a.heic'), 'image');
   assert.equal(viewable('a.csv'), 'text');
+  assert.equal(viewable('invite.ics'), 'calendar');
+  assert.equal(viewable('x', 'text/calendar; method=REQUEST'), 'calendar');
+  assert.equal(viewable('Maja.vcf'), 'contact');
+  assert.equal(viewable('card', 'text/x-vcard'), 'contact');
   assert.equal(viewable('a.svg', 'image/svg+xml'), null);
   assert.equal(viewable('trick.svg', 'image/png'), null);
   assert.equal(viewable('a.html', 'text/html'), null);

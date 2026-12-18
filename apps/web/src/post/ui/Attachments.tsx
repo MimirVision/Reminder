@@ -6,9 +6,10 @@ import { fileSize } from '../core/format.ts';
 import { safeBlobType, shareType } from '../core/html.ts';
 import type { AttachmentRef, Mail } from '../core/types.ts';
 import { zipList, zipLocked, zipRead, ZipError, type ZipEntry } from '../core/zip.ts';
+import { describeWhen, parseIcs, parseVcf } from '../core/cards.ts';
 import { useC } from './ctx.tsx';
 import { openPdf, PdfLocked, type PdfDoc } from './pdf.ts';
-import { Icon } from './ui.tsx';
+import { Icon, useDialog } from './ui.tsx';
 
 // What is attached to a message: a list of files, and a viewer that shows a PDF, a picture, a text file or what is inside a zip, in Post, and
 // lets you save or share any file (on an iPhone: Save to Files, or open it in another app). A file locked with a password (a PDF, a zip) asks
@@ -25,9 +26,9 @@ export function FileList({ m, files, failed, onOpen, onRetry }: { m: Mail; files
   if (!files.length && !failed) return null;
   const shown = all ? files : files.slice(0, SHOW_FIRST);
   return (
-    <div className="files" role="list" aria-label="Attachments">
+    <div className="files" role="group" aria-label="Attachments">
       {shown.map((a) => (
-        <button key={a.id} role="listitem" className="file" onClick={() => onOpen(a)} aria-label={`Open ${a.name}`}>
+        <button key={a.id} className="file" onClick={() => onOpen(a)} aria-label={`Open ${a.name}`}>
           <span className="fi">{tileLabel(a.name, a.kind)}</span>
           <span className="fn"><b>{a.name}</b><span>{kindWord(fileKind(a.name, a.contentType))}{a.size ? ` · ${fileSize(a.size)}` : ''}</span></span>
           <Icon n="chev" size={18} className="fc" />
@@ -152,6 +153,7 @@ function Shell({ title, sub, onClose, closeLabel = 'Close', back, actions, zooma
   const keys = useRef({ onClose, nav, zoomable, setZoom });
   keys.current = { onClose, nav, zoomable, setZoom };
   const root = useRef<HTMLDivElement>(null);
+  useDialog(root);
   // A quick sideways swipe on the file moves to the next or previous file of the message (not while zoomed in, where a swipe moves the picture).
   const from = useRef<{ x: number; y: number } | null>(null);
   const swipe = {
@@ -184,7 +186,7 @@ function Shell({ title, sub, onClose, closeLabel = 'Close', back, actions, zooma
     return () => { window.removeEventListener('keydown', onKey); const i = stack.indexOf(me); if (i >= 0) stack.splice(i, 1); };
   }, []);
   return createPortal(
-    <div ref={root} className="viewer" role="dialog" aria-label={title} tabIndex={-1}>
+    <div ref={root} className="viewer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
       <div className="vh">
         <button className="btn" aria-label={closeLabel} onClick={onClose}><Icon n={back ? 'back' : 'x'} /></button>
         <div className="vt"><b>{title}</b><span>{sub}</span></div>
@@ -318,6 +320,8 @@ function OpenedBody({ file, name, kind, keys, zoom, shareable, onShare, onBroken
   if (how === 'pdf') return <PdfPages file={file} name={name} keys={keys} zoom={zoom} shareable={shareable} onShare={onShare} onBroken={onBroken} />;
   if (how === 'image') return <ImageView file={file} zoom={zoom} />;
   if (how === 'text') return <TextView file={file} shareable={shareable} onShare={onShare} />;
+  if (how === 'calendar') return <CalendarView file={file} name={name} shareable={shareable} onShare={onShare} />;
+  if (how === 'contact') return <ContactView file={file} name={name} shareable={shareable} onShare={onShare} />;
   if (isZip(name, file.type)) return <ZipView file={file} name={name} keys={keys} onEntry={onEntry} shareable={shareable} onShare={onShare} />;
   return <Unviewable name={name} kind={kind} file={file} reason={null} onShare={shareable ? onShare : null} />;
 }
@@ -355,6 +359,72 @@ function ImageView({ file, zoom }: { file: Opened; zoom: number }) {
     return () => URL.revokeObjectURL(u);
   }, [file]);
   return url ? <Pic url={url} alt={file.name} zoom={zoom} bad={bad} onBad={() => setBad(true)} /> : null;
+}
+
+// ---- calendar invitations and contact cards ---------------------------------------------------------------------------------------------
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** What a .ics file is about, in a card: title, when, where, who. Saving it to the calendar is the share sheet's job. */
+function CalendarView({ file, name, shareable, onShare }: { file: Opened; name: string; shareable: boolean; onShare: () => void }) {
+  const events = useMemo(() => parseIcs(new TextDecoder('utf-8').decode(file.bytes.subarray(0, 400_000))).slice(0, 5), [file]);
+  if (!events.length) return <TextView file={file} shareable={shareable} onShare={onShare} />;
+  return (
+    <div className="vcards">
+      {events.map((e, i) => (
+        <div key={i} className={`vcard${e.cancelled ? ' off' : ''}`}>
+          <div className="vcard-top">
+            <span className="cal-tile" aria-hidden="true"><b>{e.start ? e.start.wall.d : '?'}</b><small>{e.start ? MONTHS[e.start.wall.m - 1] : ''}</small></span>
+            <div className="vcard-t">
+              {(e.cancelled || e.method === 'REQUEST' || e.method === 'REPLY') && <span className={`vtag${e.cancelled ? ' bad' : ''}`}>{e.cancelled ? 'Cancelled' : e.method === 'REPLY' ? 'Answer to an invitation' : 'Invitation'}</span>}
+              <b>{e.title || '(no title)'}</b>
+              {e.start && <span>{describeWhen(e)}</span>}
+            </div>
+          </div>
+          {(e.location || e.organizer || e.attendees > 0) && (
+            <dl className="vcard-d">
+              {e.location && <><dt>Where</dt><dd>{/^https?:\/\//i.test(e.location) ? <a href={e.location} target="_blank" rel="noopener noreferrer">{e.location}</a> : e.location}</dd></>}
+              {e.organizer && <><dt>From</dt><dd>{e.organizer}</dd></>}
+              {e.attendees > 0 && <><dt>Invited</dt><dd>{e.attendees === 1 ? '1 person' : `${e.attendees} people`}</dd></>}
+            </dl>
+          )}
+          {e.description && <p className="vcard-n">{e.description}</p>}
+        </div>
+      ))}
+      <div className="vbtns vcards-b">
+        <button className="cta" onClick={shareable ? onShare : () => downloadFile(file)}><Icon n={shareable ? 'share' : 'download'} size={18} />Add to calendar</button>
+        {shareable && <button className="alt" onClick={() => downloadFile(file)}><Icon n="download" size={18} />Download {name}</button>}
+      </div>
+    </div>
+  );
+}
+
+/** A .vcf file: the person on it, with phone numbers that can be called. */
+function ContactView({ file, name, shareable, onShare }: { file: Opened; name: string; shareable: boolean; onShare: () => void }) {
+  const people = useMemo(() => parseVcf(new TextDecoder('utf-8').decode(file.bytes.subarray(0, 400_000))), [file]);
+  if (!people.length) return <TextView file={file} shareable={shareable} onShare={onShare} />;
+  return (
+    <div className="vcards">
+      {people.map((p, i) => (
+        <div key={i} className="vcard">
+          <div className="vcard-top">
+            <span className="fi big" aria-hidden="true">{(p.name || '?').split(/\s+/).map((w) => [...w][0] ?? '').slice(0, 2).join('').toUpperCase()}</span>
+            <div className="vcard-t"><b>{p.name || '(no name)'}</b>{(p.title || p.org) && <span>{[p.title, p.org].filter(Boolean).join(' · ')}</span>}</div>
+          </div>
+          <dl className="vcard-d">
+            {p.phones.map((t) => <><dt>Phone</dt><dd><a href={`tel:${t.replace(/[^+\d]/g, '')}`}>{t}</a></dd></>)}
+            {p.emails.map((t) => <><dt>Email</dt><dd>{t}</dd></>)}
+            {p.address && <><dt>Address</dt><dd>{p.address}</dd></>}
+          </dl>
+          {p.note && <p className="vcard-n">{p.note}</p>}
+        </div>
+      ))}
+      <div className="vbtns vcards-b">
+        <button className="cta" onClick={shareable ? onShare : () => downloadFile(file)}><Icon n={shareable ? 'share' : 'download'} size={18} />Add to contacts</button>
+        {shareable && <button className="alt" onClick={() => downloadFile(file)}><Icon n="download" size={18} />Download {name}</button>}
+      </div>
+    </div>
+  );
 }
 
 const TEXT_LIMIT = 200_000;
@@ -414,11 +484,11 @@ function ZipView({ file, name, keys, onEntry, shareable, onShare }: { file: Open
       {closed && <LockForm name={name} wrong={wrong} busy={busy === 'pw'} onSubmit={(v) => void check(v, false)} more={<button className="alt" type="button" onClick={() => downloadFile(file)}><Icon n="download" size={18} />Save the zip instead</button>} />}
       <div className="zhead"><b>{entries.length === 1 ? '1 file' : `${entries.length} files`}</b><span>{fileSize(total)} when unpacked{closed ? ' · locked' : ''}</span></div>
       {problem && <p className="note lockerr" role="alert">{problem}</p>}
-      <div className="files zlist" role="list" aria-label={`Files in ${name}`}>
+      <div className="files zlist" role="group" aria-label={`Files in ${name}`}>
         {entries.map((e) => {
           const n = leaf(e.name), dir = e.name.slice(0, e.name.length - n.length - (e.dir ? 1 : 0)).replace(/\/$/, '');
           return (
-            <button key={e.index} role="listitem" className="file" disabled={busy !== null} onClick={() => void open(e)} aria-label={`Open ${n}`}>
+            <button key={e.index} className="file" disabled={busy !== null} onClick={() => void open(e)} aria-label={`Open ${n}`}>
               <span className="fi">{tileLabel(n)}</span>
               <span className="fn"><b>{n}</b><span>{dir ? `${dir} · ` : ''}{fileSize(e.size)}{e.modified ? ` · ${e.modified.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</span></span>
               {busy === e.index ? <span className="spin small" aria-hidden="true" /> : e.encrypted && pw === null ? <Icon n="lock" size={18} className="fc" /> : <Icon n="chev" size={18} className="fc" />}

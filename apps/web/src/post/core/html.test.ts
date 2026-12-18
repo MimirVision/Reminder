@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLANK_PICTURE, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
+import { BLANK_PICTURE, collapseQuoted, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
 
 test('scripts, iframes, forms, handlers and javascript: links are removed', () => {
   const out = stripDangerous('<p onclick="x()">a</p><script>alert(1)</script><iframe src="https://e"></iframe><form action="/"><input></form><a href="javascript:alert(1)">l</a><meta http-equiv="refresh" content="0;url=https://e">');
@@ -107,7 +107,7 @@ test('hostile messages made of thousands of unfinished tags are handled in no ti
 });
 
 test('the tag-by-tag reading keeps what it did: remote pictures found and fixed, meta refresh removed, other meta kept', () => {
-  assert.equal(hasRemoteImages('<p><img alt="x" width=1 src="//cdn.x.no/a.png"></p>'), true);
+  assert.equal(hasRemoteImages('<p><img alt="x" width=300 src="//cdn.x.no/a.png"></p>'), true);
   assert.equal(hasRemoteImages('<img src="cid:abc">'), false);
   assert.match(fixPictureUrls('<img alt="x" src="//cdn.x.no/a.png" srcset="//a/1.png 1x, http://a/2.png 2x">'), /src="https:\/\/cdn\.x\.no\/a\.png" srcset="https:\/\/a\/1\.png 1x, https:\/\/a\/2\.png 2x"/);
   assert.equal(stripDangerous('<meta http-equiv="refresh" content="0;url=https://e"><meta charset="utf-8"><p>x</p>'), '<meta charset="utf-8"><p>x</p>');
@@ -164,4 +164,66 @@ test('picture ids: written one way in the text and listed another way by Outlook
   assert.deepEqual([...cidRefs('<img src="cid:A%40b"><td background="cid:c1"><p style="x:url(cid:C2)">')].sort(), ['a@b', 'c1', 'c2']);
   assert.equal(inlineCids('<img src="cid:Logo%40X.com">', { 'logo@x.com': 'data:image/png;base64,AA' }), '<img src="data:image/png;base64,AA">');
   assert.equal(inlineCids('<img src="cid:Logo%40X.com">', {}, BLANK_PICTURE), `<img src="${BLANK_PICTURE}">`);
+});
+
+const OUTLOOK_WEB = '<div>Takk, det passer fint!</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr"><font face="Calibri"><b>Fra:</b> Ola<br><b>Sendt:</b> mandag</font></div><div>Passer det på torsdag?</div>';
+const GMAIL = '<div dir="ltr">Ja, vi kommer.</div><br><div class="gmail_quote"><div class="gmail_attr">Den man. 14. des. skrev Ola:</div><blockquote class="gmail_quote" style="margin:0 0 0 .8ex"><div>Kommer dere?</div></blockquote></div>';
+const APPLE = '<div>Fint!</div><br><blockquote type="cite"><div>Den 14. des. 2026 kl. 10:00 skrev Ola:</div><br><blockquote type="cite"><div>Eldre melding</div></blockquote><div>Kommer dere?</div></blockquote>';
+
+test('Outlook\'s quoted block folds away, from its "From:" line to the end', () => {
+  const r = collapseQuoted(OUTLOOK_WEB);
+  assert.match(r, /^<div>Takk, det passer fint!<\/div><details class="pq"><summary><\/summary><div id="appendonsend">/);
+  assert.match(r, /Passer det på torsdag\?<\/div><\/details>$/);
+  assert.equal(r.includes('Takk, det passer fint!'), true);
+});
+
+test('Gmail and Apple Mail blockquotes fold; one inside another is part of it, and the text around stays outside', () => {
+  const g = collapseQuoted(GMAIL);
+  assert.match(g, /Ja, vi kommer\./);
+  assert.equal((g.match(/<details class="pq">/g) ?? []).length, 1);
+  assert.match(g, /<details class="pq"><summary><\/summary><blockquote class="gmail_quote"[^>]*><div>Kommer dere\?<\/div><\/blockquote><\/details>/);
+  const a = collapseQuoted(APPLE);
+  assert.equal((a.match(/<details class="pq">/g) ?? []).length, 1);
+  assert.match(a, /<\/blockquote><\/blockquote><\/details>|<\/blockquote><\/details>$/);
+  assert.match(a, /Eldre melding/);
+});
+
+test('a message that is nothing but quotation, or has no quotation, is left exactly as it was', () => {
+  const onlyQuote = '<blockquote type="cite"><div>Hele meldingen er sitert</div></blockquote>';
+  assert.equal(collapseQuoted(onlyQuote), onlyQuote);
+  assert.equal(collapseQuoted('<p>Ingen sitat her</p>'), '<p>Ingen sitat her</p>');
+  const outlookOnlyQuote = '<hr><div id="divRplyFwdMsg"><b>From:</b> x</div><div>sitert</div>';
+  assert.equal(collapseQuoted(outlookOnlyQuote), outlookOnlyQuote);
+  assert.equal(collapseQuoted(''), '');
+});
+
+test('an unbalanced blockquote is left alone rather than swallowing the message', () => {
+  const broken = '<p>Hei</p><blockquote>Aldri lukket<p>og mer tekst</p>';
+  assert.equal(collapseQuoted(broken), broken);
+});
+
+test('a frame folds quotes only when asked, and the text of a plain reply folds its ">" lines', () => {
+  assert.doesNotMatch(frameDocument(GMAIL, { remoteImages: false, dark: false }), /class="pq"/);
+  assert.match(frameDocument(GMAIL, { remoteImages: false, dark: false, collapseQuotes: true }), /<details class="pq">/);
+  const t = textToHtml('Takk!\n\nOla skrev:\n> Hei\n> Kommer du?\n\nMvh Maja', { collapseQuotes: true });
+  assert.match(t, /Ola skrev:<details class="pq"><summary><\/summary>&gt; Hei<br>&gt; Kommer du\?<\/details><br>Mvh Maja/);
+  assert.equal(textToHtml('Takk!\n> én linje', { collapseQuotes: true }).includes('<details'), false);
+  assert.equal(textToHtml('> bare sitat\n> mer', { collapseQuotes: true }).includes('<details'), false);
+  assert.equal(textToHtml('Takk!\n> a\n> b').includes('<details'), false);
+});
+
+test('folding stays fast on hostile input', () => {
+  const t0 = Date.now();
+  collapseQuoted('<blockquote>'.repeat(50_000)); collapseQuoted('<blockquote>x</blockquote>'.repeat(30_000)); collapseQuoted('<div id="divRplyFwdMsg"'.repeat(30_000)); collapseQuoted('<hr '.repeat(40_000));
+  textToHtml('> a\n'.repeat(60_000), { collapseQuotes: true });
+  assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+});
+
+test('a tracking pixel alone is no reason to say that pictures are blocked; a real picture is', () => {
+  assert.equal(hasRemoteImages('<p>Hei</p><img src="https://t.example/p.gif" width="1" height="1">'), false);
+  assert.equal(hasRemoteImages('<img src="https://t.example/p.gif" style="width:1px;height:1px">'), false);
+  assert.equal(hasRemoteImages('<img src="https://t.example/p.gif" width=2>'), false);
+  assert.equal(hasRemoteImages('<img src="https://t.example/p.gif" width="1" height="1"><img src="https://cdn.example/banner.jpg" width="600">'), true);
+  assert.equal(hasRemoteImages('<img src="https://cdn.example/a.png">'), true);
+  assert.equal(hasRemoteImages('<div style="background:url(https://x.example/bg.png)">x</div>'), true);
 });

@@ -3,6 +3,7 @@ import type { Draft, State } from '../core/controller.ts';
 import { MAX_OUT_TOTAL, addPicked, tileLabel, totalBytes, type Picked } from '../core/files.ts';
 import { displayName, fileSize, initials } from '../core/format.ts';
 import { DRAFT_FIELDS, type AttachmentInfo, type DraftField, type OutFile } from '../core/graph.ts';
+import { checkBeforeSend, type SendIssue } from '../core/precheck.ts';
 import { isMine } from '../core/threads.ts';
 import { mailKey } from '../core/types.ts';
 import { Icon, Sheet, avatarHue } from './ui.tsx';
@@ -31,7 +32,7 @@ const differs = (now: Parts, b: Parts): DraftField[] => {
  * from here. `id` is then the draft's own id, and what you change is kept on this phone until you send it or save it to the draft. What is kept
  * for a draft has a place of its own, apart from the message being written (new, reply, forward): opening one never touches the other.
  */
-export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string }) {
+export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; account?: string; id?: string; fill?: { to?: string; cc?: string; subject?: string; body?: string } }) {
   const c = useC();
   // The message being answered: one in the inbox on this phone, or one only seen in Outlook (a search result, an older message of a conversation).
   const original = useMemo(() => (id && account ? s.mail.find((m) => m.key === mailKey(account, id)) ?? c.remoteMail(account, id) : undefined), [s.mail, id, account]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,6 +60,7 @@ export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'rep
   const [leaving, setLeaving] = useState(false);
   const [leavingNew, setLeavingNew] = useState(false);   // Cancel on a message with something written: keep it as a draft, or throw it away
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [slips, setSlips] = useState<SendIssue[] | null>(null);   // what the last look before sending found, while the question about it is open
   // What was kept here for this draft is older than the draft at Outlook (it was changed over there since): which to go on with is asked, never guessed.
   const [conflict, setConflict] = useState(false);
   const slot = useMemo(() => (mode === 'draft' && account && id ? { account, id } : undefined), [mode, account, id]);
@@ -116,13 +118,21 @@ export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'rep
     if (!first.current) return; first.current = false;
     if (mode === 'draft') { void openDraft(); return; }
     const d = c.loadDraft();
-    if (d && d.mode === mode && (mode === 'new' || d.replyTo === id)) {
+    const filled = !!fill && !!(fill.to || fill.cc || fill.subject || fill.body);
+    // A link in a message asks for a new message with something in it. A message you were already writing is never replaced by it: it is opened as it was.
+    const writing = !!d && !!(d.to || d.cc || d.bcc || d.subject || d.body.trim());
+    if (d && d.mode === mode && (mode === 'new' || d.replyTo === id) && (!filled || writing)) {
+      if (filled) c.toast('You already have a message in progress. Finish or discard it first.');
       setFrom(d.account); setTo(d.to); setCc(d.cc); setBccIn(d.bcc ?? ''); setShowCc(!!d.cc || !!d.bcc); setSubject(d.subject); setText(d.body);
       void c.loadDraftFiles().then((f) => { setFiles(f); filesReady.current = true; });
       return;
     }
     void c.saveDraftFiles([]).then(() => { filesReady.current = true; }); // files kept for some other draft do not belong to this one
-    if (mode === 'new') { if (s.settings.signature) setText(`\n\n${s.settings.signature}`); return; }
+    if (mode === 'new') {
+      const sig = s.settings.signature ? `\n\n${s.settings.signature}` : '';
+      if (filled && fill) { setTo(fill.to ?? ''); setCc(fill.cc ?? ''); setShowCc(!!fill.cc); setSubject(fill.subject ?? ''); setText(`${fill.body ?? ''}${sig}`); } else if (sig) setText(sig);
+      return;
+    }
     if (original) {
       setSubject(`${mode === 'forward' ? 'Fwd' : 'Re'}: ${original.subject.replace(/^(re|fw|fwd|sv|vs):\s*/i, '')}`);
       // Answering something you wrote yourself goes to the people you wrote it to, not to you.
@@ -181,6 +191,15 @@ export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'rep
     : mode === 'forward' ? !!id && rcpt.length > 0
       : mode === 'draft' ? loaded.state === 'ready' && !conflict && !!id && (rcpt.length > 0 || addresses(cc).length > 0 || bcc.length > 0) && (body.length > 0 || subject.trim().length > 0 || files.length > 0 || kept.length > 0)
         : rcpt.length > 0 && (body.length > 0 || subject.trim().length > 0 || files.length > 0));
+  /** The Send button: a last look first (a forgotten attachment, no subject, a cut-off address), then the message goes. */
+  const ask = () => {
+    if (!canSend) return;
+    if (s.settings.sendChecks) {
+      const found = checkBeforeSend({ mode, subject, body: text, to, cc, bcc: bccIn, files: files.length, kept: kept.length });
+      if (found.length) { setSlips(found); return; }
+    }
+    void send();
+  };
   const send = async () => {
     setBusy(true);
     sent.current = true;
@@ -207,12 +226,12 @@ export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'rep
   const heading = mode === 'new' ? 'New message' : mode === 'draft' ? 'Draft' : mode === 'forward' ? 'Forward' : mode === 'replyAll' ? 'Reply all' : 'Reply';
 
   return (
-    <div className="pg" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canSend) { e.preventDefault(); void send(); } }} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={dropped}>
+    <div className="pg" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canSend) { e.preventDefault(); ask(); } }} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={dropped}>
       <div className="nav">
         <button className="cancel" onClick={cancel}>Cancel</button>
         <span className="sp" style={{ textAlign: 'center' }}><h1 className="h3 nav-title">{heading}</h1></span>
         <button type="button" className="btn att" aria-label={files.length ? `Attach more files (${files.length} attached)` : 'Attach files'} onClick={() => picker.current?.click()}><Icon n="paperclip" />{files.length > 0 && <span className="cnt" aria-hidden="true">{files.length}</span>}</button>
-        <button className="send" disabled={!canSend} onClick={() => void send()}><Icon n="send" size={18} />Send</button>
+        <button className="send" disabled={!canSend} onClick={ask}><Icon n="send" size={18} />Send</button>
       </div>
       <div className="scroll">
         {mode === 'draft' && loaded.state === 'loading' && <div role="status" aria-label="Opening the draft" style={{ padding: '18px 20px' }}><span className="sk-l" style={{ width: '40%' }} /><span className="sk-l" style={{ width: '85%' }} /><span className="sk-l" style={{ width: '70%' }} /><span className="sk-l" style={{ width: '60%' }} /></div>}
@@ -294,6 +313,17 @@ export function Compose({ s, mode, account, id }: { s: State; mode: 'new' | 'rep
             <button className="it" onClick={() => back()}><span className="ico"><Icon n="check" /></span><span className="rw">Save as a draft<small>It is here the next time you write a message</small></span></button>
             <button className="it danger" onClick={() => { sent.current = true; c.saveDraft(null); void c.saveDraftFiles([]); back(); }}><span className="ico"><Icon n="trash" /></span><span className="rw">Discard<small>The text and files are thrown away</small></span></button>
             <button className="it" onClick={() => setLeavingNew(false)}><span className="ico"><Icon n="edit" /></span>Keep writing</button>
+          </div>
+        </Sheet>
+      )}
+      {slips && (
+        <Sheet title="Before you send" onClose={() => setSlips(null)}>
+          <div className="card">
+            {slips.map((x) => <div key={x.title} className="it"><span className="ico warnico"><Icon n="warn" /></span><span className="rw">{x.title}<small>{x.detail}</small></span></div>)}
+          </div>
+          <div className="btns" style={{ marginTop: 14 }}>
+            <button className="p" onClick={() => setSlips(null)}>Go back</button>
+            <button className="q" onClick={() => { setSlips(null); void send(); }}>Send anyway</button>
           </div>
         </Sheet>
       )}
