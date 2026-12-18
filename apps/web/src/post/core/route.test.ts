@@ -33,6 +33,10 @@ test('a folder address that does not make sense falls back to the list of folder
   assert.deepEqual(parseRoute('#/f/sent/'), { name: 'folder', kind: 'sent' });
 });
 
+test('the privacy and quick-reply settings pages have their own addresses', () => {
+  for (const page of ['privacy', 'snippets'] as const) assert.deepEqual(parseRoute(buildRoute({ name: 'settings', page })), { name: 'settings', page });
+});
+
 test('a new message can be filled in by its address (a mailto: link in a message)', () => {
   const r = { name: 'compose', mode: 'new', to: 'ola@firma.no, kari@x.no', subject: 'Hei på deg & du', body: 'Linje 1\nLinje 2' } as const;
   const hash = buildRoute(r);

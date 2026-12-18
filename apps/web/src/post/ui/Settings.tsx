@@ -4,28 +4,17 @@ import { mailCounts, type State } from '../core/controller.ts';
 import { ACCENTS, ACCOUNT_COLOURS, LOOKS, accountColour, lookChange, type Settings as Cfg } from '../core/settings.ts';
 import { sortingReport } from '../core/report.ts';
 import { asKind, KINDS, KIND_TAB, type Kind } from '../core/types.ts';
-import { Hint, Icon, KIND_ICON, Seg, Switch } from './ui.tsx';
+import { Hint, Icon, KIND_ICON, Pick, Seg, Switch } from './ui.tsx';
 import { go, useC, useNow, useWide } from './ctx.tsx';
 import { Alerts, Hours } from './Alerts.tsx';
 import { Health, dotOf, useHealthLine } from './Health.tsx';
 import { Gone } from './Gone.tsx';
+import { Privacy } from './Privacy.tsx';
+import { Snippets } from './Snippets.tsx';
 import { installPost, useInstall } from '../install.ts';
 import { Subscriptions, useSubscriptionsLine } from './Subscriptions.tsx';
 
 declare const __BUILD__: string;
-
-function Pick<T extends string>({ icon, label, value, options, onChange }: { icon?: string; label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  const shown = options.find(([v]) => v === value)?.[1] ?? '';
-  return (
-    <label className="it" style={{ position: 'relative' }}>
-      {icon && <span className="ico"><Icon n={icon} /></span>}{label}
-      <span className="v">{shown}<Icon n="chev" /></span>
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%' }}>
-        {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-      </select>
-    </label>
-  );
-}
 
 const SWIPE: [Cfg['swipeRight'], string][] = [['archive', 'Archive'], ['read', 'Mark read'], ['flag', 'Flag'], ['delete', 'Delete']];
 const SWIPE_L: [Cfg['swipeLeft'], string][] = [['flag', 'Flag'], ['delete', 'Delete'], ['read', 'Mark read']];
@@ -40,6 +29,8 @@ export function SettingsPage({ s, page, account }: { s: State; page: string; acc
     case 'subscriptions': return <Subscriptions s={s} />;
     case 'gone': return <Gone s={s} />;
     case 'health': return <Health s={s} />;
+    case 'privacy': return <Privacy s={s} />;
+    case 'snippets': return <Snippets s={s} />;
     default: return <Settings s={s} />;
   }
 }
@@ -84,13 +75,13 @@ export function Settings({ s }: { s: State }) {
         <div className="lbl" id="set-privacy">Privacy</div>
         <div className="card">
           <div className="it"><span className="ico"><Icon n="eye" /></span>Block remote images<Switch on={s.settings.blockImages} onChange={(v) => set({ blockImages: v })} label="Block remote images" /></div>
-          <div className="it"><span className="ico"><Icon n="mail" /></span>Send read receipts<span className="v">Never</span></div>
-          <div className="it"><span className="ico"><Icon n="edit" /></span>Add “Sent from Post”<span className="v">Never</span></div>
+          <button className="it" onClick={() => go({ name: 'settings', page: 'privacy' })}><span className="ico"><Icon n="lock" /></span>Privacy and safety<span className="v">{s.settings.lockAfter !== null ? 'Locked' : s.settings.cleanLinks && s.settings.warnLinks ? 'Protected' : 'Some off'}<Icon n="chev" /></span></button>
         </div>
-        <p className="note">Remote images are how senders see that you opened a mail. They stay blocked until you tap Load once, or Always from this sender.</p>
-        {s.settings.trustedImageSenders.length > 0 && <div className="card"><div className="it">Images always load from {s.settings.trustedImageSenders.length} sender{s.settings.trustedImageSenders.length === 1 ? '' : 's'}<button className="btn plain" onClick={() => set({ trustedImageSenders: [] })}>Forget all</button></div></div>}
+        <p className="note">Remote images are how senders see that you opened a mail. They stay blocked until you tap Load once. Tracking in links, suspicious links and senders, and the screen lock are on the next page.</p>
         <div className="lbl" id="set-writing">Writing</div>
         <div className="card">
+          <button className="it" onClick={() => go({ name: 'settings', page: 'snippets' })}><span className="ico"><Icon n="reply" /></span>Quick replies<span className="v">{s.settings.snippets.length || 'None'}<Icon n="chev" /></span></button>
+          <div className="it"><span className="ico"><Icon n="archive" /></span>Archive after replying<Switch on={s.settings.sendArchive} onChange={(v) => set({ sendArchive: v })} label="Archive after replying" /></div>
           <div className="it"><span className="ico"><Icon n="check" /></span>Check before sending<Switch on={s.settings.sendChecks} onChange={(v) => set({ sendChecks: v })} label="Check before sending" /></div>
           <Pick label="Undo send" value={String(s.settings.undoSend)} options={[['0', 'Off'], ['5', '5 seconds'], ['10', '10 seconds'], ['20', '20 seconds'], ['30', '30 seconds']]} onChange={(v) => set({ undoSend: Number(v) })} />
           <div className="it" style={{ alignItems: 'flex-start', flexDirection: 'column', padding: '12px 16px' }}>Signature<textarea className="field" aria-label="Signature" rows={2} placeholder="None" value={s.settings.signature} onChange={(e) => set({ signature: e.target.value })} style={{ minHeight: 64, marginTop: 6 }} /></div>
