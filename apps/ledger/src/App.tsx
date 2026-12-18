@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { CatchUp } from './components/CatchUp';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ScheduleEditor } from './components/ScheduleEditor';
-import { Shell } from './components/Shell';
+import { Page, Shell } from './components/Shell';
 import { Shortcuts } from './components/Shortcuts';
 import { MeetingDialog } from './components/MeetingDialog';
 import { NotificationRunner } from './components/Notifications';
@@ -75,15 +76,18 @@ function Screens({ email }: { email?: string | null }) {
   else if (path === '/review') page = <Review />;
   else if (path === '/settings') page = <Settings email={email} />;
   else page = (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">
-      <p className="text-[15px] font-semibold">Page not found</p>
-      <Button onClick={() => navigate('/')}>Go to Home</Button>
-    </div>
+    <Page title="Page not found" hideTitle>
+      <div className="flex flex-col items-center justify-center gap-3 p-12 text-center">
+        <h1 className="text-[18px] font-semibold">Page not found</h1>
+        <p className="max-w-sm text-[13px] text-ink-2">The link may be old, or the page has moved. Search or pick a page from the menu.</p>
+        <Button onClick={() => navigate('/')}>Go to Home</Button>
+      </div>
+    </Page>
   );
   return (
     <Shell>
       <ErrorBoundary resetKey={path} onHome={() => navigate('/')}>{page}</ErrorBoundary>
-      {state.kind === 'ready' && <><TaskPanel /><NewTaskDialog /><ScheduleEditor /><CommandPalette /><Shortcuts /><MeetingDialog /><NotificationRunner /><ImportTasks /></>}
+      {state.kind === 'ready' && <><TaskPanel /><NewTaskDialog /><ScheduleEditor /><CommandPalette /><Shortcuts /><MeetingDialog /><NotificationRunner /><ImportTasks /><CatchUp /></>}
     </Shell>
   );
 }

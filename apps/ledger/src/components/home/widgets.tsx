@@ -1,6 +1,6 @@
 // The widgets Home can show. Each one fills the cell the dashboard gives it and scrolls inside if it needs to.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, CalendarCheck, FileText, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Pin, Sun, Users } from 'lucide-react';
+import { ArrowRight, CalendarCheck, FileText, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Pin, Sun, Users, Zap } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { addDays, addMonths, diffDays, isISODate, isoWeek, localISODate, minutesNow, monthGrid, parts, startOfMonth, startOfWeek, type ISODate } from '../../lib/dates';
 import { sortTasks } from '../../lib/filters';
@@ -164,11 +164,17 @@ export function TodayWidget() {
 
 export function OverdueWidget() {
   const { today, clientById } = useStore();
+  const ui = useUI();
   const open = useOpenTasks();
   const overdue = useMemo(() => sortTasks(open.filter((o) => o.dueDate < today), 'due', clientById), [open, today, clientById]);
   return (
     <Frame title="Overdue" tone={overdue.length ? 'danger' : undefined} count={overdue.length || undefined}
-      action={overdue.length > 0 && <Link to="/tasks?view=overdue" className={linkCls}>Review all</Link>}>
+      action={overdue.length > 0 && (
+        <span className="flex items-center gap-3">
+          <button onClick={() => ui.setCatchUp(true)} className={cn(linkCls, 'inline-flex items-center gap-1')}><Zap className="size-3.5" /> Catch up</button>
+          <Link to="/tasks?view=overdue" className={linkCls}>Review all</Link>
+        </span>
+      )}>
       {overdue.length ? <TaskTable tasks={overdue} header={false} stacked /> : <QuietLine icon={CheckCircle2}>Nothing overdue. Everything due so far is done or rescheduled.</QuietLine>}
     </Frame>
   );

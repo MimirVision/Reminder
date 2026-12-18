@@ -65,12 +65,14 @@ export function PriorityLabel({ priority, compact }: { priority: Priority; compa
 export function DueDate({ date, today, open }: { date: ISODate; today: ISODate; open: boolean }) {
   const n = diffDays(date, today);
   const overdue = open && n < 0;
+  const label = formatDue(date, today);
+  // Dates are set in the figures' monospace; the words (Today, Tomorrow, Yesterday) in the text face, like other words.
   return (
-    <span className={cn('num inline-flex items-center gap-1 text-[12.5px] whitespace-nowrap',
+    <span className={cn('inline-flex items-center gap-1 text-[12.5px] whitespace-nowrap', /\d/.test(label) && 'num',
       overdue ? 'font-medium text-danger' : open && n === 0 ? 'font-medium text-accent-ink' : open ? 'text-ink-2' : 'text-ink-3')}>
       {overdue && <AlertTriangle className="size-3.5" aria-label="Overdue" />}
-      {formatDue(date, today)}
-      {overdue && n < -1 && <span className="font-normal text-danger/70">· {-n}d</span>}
+      {label}
+      {overdue && n < -1 && <span className="num font-normal">· {-n}d</span>}
     </span>
   );
 }

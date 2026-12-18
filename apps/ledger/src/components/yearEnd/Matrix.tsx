@@ -64,7 +64,7 @@ export function Matrix({ season, highlight, onOpen }: { season: Season; highligh
           {FILTERS.map((f) => (
             <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => setFilter(f.id)}
               className={cn('h-7 rounded-full px-2.5 text-[12px] font-medium transition-colors', filter === f.id ? 'bg-ink text-canvas' : 'text-ink-2 hover:bg-hover')}>
-              {f.label} <span className="num opacity-60">{counts[f.id]}</span>
+              {f.label} <span className={cn('num', filter === f.id ? 'opacity-70' : 'text-ink-3')}>{counts[f.id]}</span>
             </button>
           ))}
         </div>

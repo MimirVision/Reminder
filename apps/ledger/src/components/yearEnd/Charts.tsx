@@ -81,7 +81,7 @@ export function RiskChart({ season, onOpen }: { season: Season; onOpen: (r: Seas
       legend={<Legend items={counts.filter((c) => c.n).map((c) => ({ label: `${RISK_LABEL[c.l]} (${c.n})`, color: RISK_COLOR[c.l] }))} />}>
       <div ref={box} className="relative w-full" style={{ height: H }} onMouseLeave={() => setHover(null)}>
         {size.w > 0 && (
-          <svg width={W} height={H} className="block overflow-visible" role="img" aria-label="Risk chart: clients by days to their next step and hours of work left">
+          <svg width={W} height={H} className="block overflow-visible" role="group" aria-label="Risk chart: clients by days to their next step and hours of work left">
             <rect x={padL} y={padT} width={Math.max(0, zone.x1 - padL)} height={Math.max(0, zone.y1 - padT)} fill="var(--c-danger-soft)" rx={6} />
             <text x={padL + 8} y={padT + 16} className="fill-[var(--c-danger)] text-[11px] font-medium">Act now</text>
             {yTicks.map((t) => (

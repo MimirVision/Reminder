@@ -24,6 +24,7 @@ export function Pulse({ season }: { season: Season }) {
   const days = next ? diffDays(next.open[0].due, season.today) : 0;
   return (
     <div role="group" aria-label="The season so far" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-2.5 animate-fade-in">
+      <h2 className="sr-only">The season so far</h2>
       <span className="flex items-center gap-3">
         <ProgressRing ratio={t.ratio} size={40} stroke={4.5}><span className="num text-[10.5px] font-semibold">{pct(t.ratio)}</span></ProgressRing>
         <span className="flex flex-col">

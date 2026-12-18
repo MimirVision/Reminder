@@ -38,7 +38,7 @@ export function TaskChip({ task, today, compact, stacked, hideClient }: { task: 
         'group flex w-full min-w-0 shrink-0 gap-1.5 rounded-[5px] border-l-[3px] px-1.5 text-left text-[12px] transition-colors',
         stacked ? 'items-start py-1 leading-[16px]' : 'items-center leading-[20px]',
         overdue ? 'border-danger bg-danger-soft text-danger hover:brightness-[0.98]'
-          : !open ? 'bg-transparent text-ink-3 opacity-70 hover:bg-hover'
+          : !open ? 'bg-transparent text-ink-3 hover:bg-hover'
           : 'bg-sunken text-ink hover:bg-hover',
         open && 'cursor-grab active:cursor-grabbing',
       )}

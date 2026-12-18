@@ -101,7 +101,7 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" role="group" aria-label="Documentation so far">
         <Tile icon={FileCheck2} label="In place" value={<><span className="num">{totals.s.done}</span><span className="text-[15px] font-medium text-ink-3"> / <span className="num">{totals.s.total}</span></span></>}
-          sub={totals.s.total ? `${Math.round((totals.s.done / totals.s.total) * 100)} % of the season’s documentation` : 'No lists yet'}>
+          sub={totals.s.total ? `${Math.round((totals.s.done / totals.s.total) * 100)}% of the season’s documentation` : 'No lists yet'}>
           <Bar done={totals.s.done} total={totals.s.total} className="mt-2" />
         </Tile>
         <Tile icon={Hourglass} label="Waiting on clients" tone={totals.overdue.length ? 'warn' : undefined}
@@ -136,7 +136,7 @@ export function DocumentsView({ season, onRequest, onOpen }: { season: Season; o
               <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => setFilter(f.id)}
                 className={cn('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors',
                   filter === f.id ? 'border-accent/40 bg-accent-soft text-accent-ink' : 'border-line text-ink-3 hover:text-ink')}>
-                {f.label}<span className="num text-[11px] opacity-80">{f.n}</span>
+                {f.label}<span className="num text-[11px]">{f.n}</span>
               </button>
             ))}
           </div>

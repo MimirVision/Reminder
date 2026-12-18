@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { NewTaskDefaults } from './ui-state';
-import { CalendarClock, Check, ChevronRight, Clock, CornerDownLeft, Link2, MoreHorizontal, Repeat, RotateCcw, Sun, Copy } from 'lucide-react';
+import { CalendarClock, Check, ChevronRight, Clock, CornerDownLeft, Link2, MoreHorizontal, Plus, Repeat, RotateCcw, Sun, Copy } from 'lucide-react';
 import { waitingOn } from '../lib/chains';
 import { ChecklistBadge } from './Checklist';
 import { QuickAdd } from './QuickAdd';
@@ -277,6 +277,10 @@ export function TaskTable({ tasks, showClient = true, stacked, header = true, li
   const allChecked = !!selection && shown.length > 0 && shown.every((t) => selection.selected.has(t.id));
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const fold = (k: string) => setFolded((f) => { const n = new Set(f); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  // The first group always has an "Add task" row; the others offer one from their heading, so a long list grouped by
+  // day isn't half "Add task" rows.
+  const [adding, setAdding] = useState<Set<string>>(new Set());
+  const addIn = (k: string) => { setAdding((a) => new Set(a).add(k)); setFolded((f) => { const n = new Set(f); n.delete(k); return n; }); };
   return (
     <table className="w-full table-fixed border-collapse">
       {/* Always rendered: a fixed-layout table takes its column widths from this first row. Without headers it is zero-height and only read by screen readers. */}
@@ -302,8 +306,14 @@ export function TaskTable({ tasks, showClient = true, stacked, header = true, li
       {groups.map((g, gi) => (
         <tbody key={g.key} onKeyDown={onKey}>
           {g.label !== null && (
-            <tr className={cn('h-10 border-b border-line bg-surface', gi > 0 && 'border-t-[6px] border-t-canvas')}>
-              <th colSpan={cols} scope="rowgroup" className="p-0 text-left text-[13px] font-semibold text-ink">
+            <tr className={cn('group/head h-10 border-b border-line bg-surface', gi > 0 && 'border-t-[6px] border-t-canvas')}>
+              <th colSpan={cols} scope="rowgroup" className="relative p-0 text-left text-[13px] font-semibold text-ink">
+                {addRow && g.adds && gi > 0 && !adding.has(g.key) && (
+                  <button onClick={() => addIn(g.key)} aria-label={`Add a task to ${typeof g.label === 'string' ? g.label : g.key === 'overdue' ? 'today' : formatDue(g.key, today)}`}
+                    className="peer absolute top-1/2 right-2 z-[1] flex h-7 -translate-y-1/2 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-ink-3 opacity-0 transition-opacity group-hover/head:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100 max-sm:opacity-100">
+                    <Plus className="size-3.5" /> Add
+                  </button>
+                )}
                 {collapsible ? (
                   <button onClick={() => fold(g.key)} aria-expanded={!folded.has(g.key)} className="flex h-10 w-full items-center gap-2 pl-2.5 text-left hover:bg-hover/50">
                     <ChevronRight className={cn('size-3.5 text-ink-3 transition-transform', !folded.has(g.key) && 'rotate-90')} />
@@ -314,10 +324,10 @@ export function TaskTable({ tasks, showClient = true, stacked, header = true, li
               </th>
             </tr>
           )}
-          {addRow && g.adds && !folded.has(g.key) && (
+          {addRow && g.adds && !folded.has(g.key) && (gi === 0 || adding.has(g.key)) && (
             <tr className="border-b border-line">
               <td colSpan={cols} className="p-0">
-                <QuickAdd variant="row" clientId={g.adds.clientId ?? addRow.clientId} dueDate={g.adds.dueDate ?? addRow.dueDate} status={g.adds.status} />
+                <QuickAdd variant="row" autoFocus={gi > 0} clientId={g.adds.clientId ?? addRow.clientId} dueDate={g.adds.dueDate ?? addRow.dueDate} status={g.adds.status} />
               </td>
             </tr>
           )}
