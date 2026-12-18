@@ -9,7 +9,7 @@ import { fitPage, shrinkPicture } from './pictures.ts';
 import { parseUnsubscribe, type Unsub } from '../core/unsubscribe.ts';
 import { isFreemail, orgDomain, ruleFor } from '../core/classify.ts';
 import { isMine, looksLikeReply, replyTarget, threadKey, threadOf } from '../core/threads.ts';
-import { KIND_ONE, KIND_TAB, KINDS, mailKey, type AttachmentRef, type FolderKind, type Mail, type MailBody } from '../core/types.ts';
+import { KIND_TAB, KINDS, mailKey, type AttachmentRef, type FolderKind, type Mail, type MailBody } from '../core/types.ts';
 import { Avatar, Icon, KIND_ICON, Sheet, Switch } from './ui.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { RemindSheet } from './Remind.tsx';
@@ -268,7 +268,7 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
         </div>
         {all.map((x) => (
           <MessageBlock key={x.key} s={s} m={x} open={isOpen(x)} many={many} anchor={x.key === key} onPhone={local.some((y) => y.key === x.key)} editable={local.some((y) => y.key === x.key) || (far && x.key === key)}
-            onToggle={() => toggle(x)} onReply={(mode) => reply(mode, x)} onWhy={() => setSheet('why')}
+            onToggle={() => toggle(x)} onReply={(mode) => reply(mode, x)}
             onBody={x.key === key ? (b) => { setAnchorBody({ key, body: b }); if (here) void c.markRead(c.threadOf(here), { quiet: true }); else if (!m.isRead && !m.draft) void c.markRead([m], { quiet: true }); } : undefined} />
         ))}
         {grouped && m.conversationId && looking === 'loading' && conversationLike && <p className="note" role="status">Looking for the rest of this conversation…</p>}
@@ -321,9 +321,9 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
  * conversation, Reply, Reply all and Forward for this very message; folded up, one line with who and what it starts with. `anchor` is the
  * message that was opened: it carries the "sorted as" bar and the unsubscribe button.
  */
-function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, onReply, onWhy, onBody }: {
+function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, onReply, onBody }: {
   s: State; m: Mail; open: boolean; many: boolean; anchor: boolean; onPhone: boolean; editable: boolean;
-  onToggle: () => void; onReply: (mode: 'reply' | 'replyAll' | 'forward') => void; onWhy: () => void; onBody?: (b: MailBody) => void;
+  onToggle: () => void; onReply: (mode: 'reply' | 'replyAll' | 'forward') => void; onBody?: (b: MailBody) => void;
 }) {
   const c = useC();
   const dark = useDark(s.settings.theme);
@@ -431,10 +431,9 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
           <button className="btn plain" aria-label="Fold this message up" aria-expanded={true} onClick={onToggle}><Icon n="up" /></button>
         ) : editable && <button className="btn plain" aria-label={m.flagged ? 'Remove flag' : 'Flag'} onClick={() => void c.setFlag(m, !m.flagged)} style={{ color: m.flagged ? 'var(--at)' : undefined }}><Icon n="flag" /></button>}
       </div>
-      {anchor && onPhone && m.kind !== 'person' && (
-        <div className="kindbar"><Icon n="inbox" size={18} /><span>Sorted as {KIND_ONE[m.kind]}</span><span className="sp" />
-          {unsub && <button onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button>}
-          <button onClick={onWhy}>Why?</button></div>
+      {anchor && onPhone && m.kind !== 'person' && unsub && (
+        <div className="kindbar"><span className="sp" />
+          <button onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button></div>
       )}
       {body && <FileList m={m} files={files} failed={!!body.attachmentsFailed} onOpen={(a) => setLook({ att: a, list: files })} onRetry={() => { void c.openBody(m).then(setBody).catch(() => {}); }} />}
       {remote && !showImages && (onlyPictures
