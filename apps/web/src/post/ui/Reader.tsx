@@ -4,75 +4,30 @@ import type { State } from '../core/controller.ts';
 import { visibleThreads } from '../core/controller.ts';
 import { displayName, shortTime } from '../core/format.ts';
 import { DELETE_WAY, FOLDER_ICON, FOLDER_NAME, placeActions, type Way } from '../core/folders.ts';
-import { BLANK_PICTURE, cidRefs, frameDocument, hasRemoteImages, inlineCids, isPictureMail, textToHtml, visibleText } from '../core/html.ts';
+import { BLANK_PICTURE, cidRefs, inlineCids } from '../core/html.ts';
 import { loadPictures } from '../core/pictures.ts';
-import { parseMailto } from '../core/mailto.ts';
-import { cleanLinks, linkWarning, type LinkWarning } from '../core/links.ts';
-import { trackerWords, trackersIn } from '../core/trackers.ts';
+import type { LinkWarning } from '../core/links.ts';
 import { senderNotes } from '../core/sender.ts';
 import { noteProtected } from './stats.ts';
-import { fitPage, shrinkPicture } from './pictures.ts';
+import { shrinkPicture } from './pictures.ts';
+import { plainOnDark } from './darkmail.ts';
+import { TEXT_SCALE } from '../core/settings.ts';
+import { Frame, LinkSheet, openMailto, picturesSeen, readied, useGround } from './Frame.tsx';
+import { AboutMail, trackerCount } from './AboutMail.tsx';
 import { parseUnsubscribe, type Unsub } from '../core/unsubscribe.ts';
 import { isFreemail, orgDomain, ruleFor } from '../core/classify.ts';
 import { isMine, looksLikeReply, replyTarget, threadKey, threadOf } from '../core/threads.ts';
 import { KIND_TAB, KINDS, mailKey, type AttachmentRef, type FolderKind, type Mail, type MailBody } from '../core/types.ts';
-import { Avatar, Icon, KIND_ICON, Sheet, Switch } from './ui.tsx';
+import { Avatar, Icon, KIND_ICON, Sheet, Switch, overlay } from './ui.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { RemindSheet } from './Remind.tsx';
-import { back, folderContext, folderTitle, go, labelOf, openMail, routeOfFolder, useBadge, useC, useDark, useNow, useRoomyPane } from './ctx.tsx';
+import type { Route } from '../core/route.ts';
+import { back, folderContext, folderTitle, go, labelOf, openMail, routeOfFolder, useBadge, useC, useNow, useRoomyPane } from './ctx.tsx';
+import { openedFromSearch } from './searchKeep.ts';
 import { copyText } from './clipboard.ts';
 import { AttachmentViewer, FileList, PhotoStrip, PictureViewer } from './Attachments.tsx';
 import { BlockSheet, SweepSheet } from './SenderSheets.tsx';
 import { canMute } from '../core/tidy.ts';
-
-function Frame({ html, remote, dark, quotes, warn, onPicture, onMailto, onLink }: { html: string; remote: boolean; dark: boolean; quotes: boolean; warn?: boolean; onPicture?: (src: string, alt: string) => void; onMailto?: (href: string) => void; onLink?: (href: string, w: LinkWarning) => void }) {
-  const ref = useRef<HTMLIFrameElement>(null);
-  const doc = useMemo(() => frameDocument(html, { remoteImages: remote, dark, collapseQuotes: quotes }), [html, remote, dark, quotes]);
-  const pictureRef = useRef(onPicture);
-  pictureRef.current = onPicture;
-  const mailtoRef = useRef(onMailto);
-  mailtoRef.current = onMailto;
-  const linkRef = useRef(onLink);
-  linkRef.current = onLink;
-  const warnRef = useRef(warn);
-  warnRef.current = warn;
-  // The frame is as tall as the mail. Pictures arrive after the page loads, so the height is re-measured whenever anything changes size
-  // or a picture finishes (or fails); a picture that fails is tried once more before being left alone. A design wider than the screen is
-  // shrunk to fit (fitPage) instead of being cut off at the right edge.
-  const fit = () => { const d = ref.current?.contentDocument; if (d && ref.current) { const h = fitPage(d); if (ref.current.style.height !== `${h}px`) ref.current.style.height = `${h}px`; } };
-  const watch = () => {
-    const f = ref.current; const d = f?.contentDocument; const w = f?.contentWindow;
-    if (!f || !d || !w) return;
-    fit();
-    const RO = (w as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
-    if (RO && d.body) new RO(fit).observe(d.body);
-    d.addEventListener('load', fit, true);
-    d.addEventListener('error', (e) => {
-      const img = e.target as HTMLImageElement;
-      if (img?.tagName === 'IMG' && !img.dataset.retried && img.src.startsWith('https:')) { img.dataset.retried = '1'; const src = img.src; setTimeout(() => { img.src = ''; img.src = src; }, 1500); }
-      fit();
-    }, true);
-    // A picture that is not a link opens full size, to look at, zoom and save. One that is a link keeps doing what the link says.
-    d.addEventListener('click', (e) => {
-      // A link to an address writes a message here, in Post, instead of handing it to whatever mail app the phone has.
-      const link = (e.target as Element | null)?.closest?.('a');
-      const href = link?.getAttribute('href') ?? '';
-      if (link && /^mailto:/i.test(href) && mailtoRef.current) { e.preventDefault(); mailtoRef.current(href); return; }
-      // A link that is not going where it says is stopped with a question first.
-      if (link && warnRef.current && linkRef.current && /^https?:/i.test(href)) {
-        const w = linkWarning(href, link.textContent ?? '');
-        if (w) { e.preventDefault(); linkRef.current(href, w); return; }
-      }
-      const img = e.target as HTMLElement | null;
-      if (!img || img.tagName !== 'IMG' || img.closest('a')) return;
-      const el = img as HTMLImageElement;
-      if (el.clientWidth < 80 || el.clientHeight < 60 || !el.currentSrc) return;
-      pictureRef.current?.(el.currentSrc, el.alt);
-    });
-  };
-  useEffect(() => { const t = setTimeout(fit, 150); return () => clearTimeout(t); }, [doc]);
-  return <iframe ref={ref} className="frame" title="Message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} scrolling="no" onLoad={watch} />;
-}
 
 /** Prints the message that is open (the newest one when a conversation has several), with who it is from and when above the text. */
 function printOpenMessage(m: Mail | undefined) {
@@ -96,9 +51,6 @@ function printOpenMessage(m: Mail | undefined) {
   win.focus();
   win.print();
 }
-
-/** Pictures inside a message, remembered while Post is open so going back and forth between messages does not fetch them again. */
-const picturesSeen = new Map<string, { pics: { cids: Record<string, string>; from: Record<string, string>; failed: number }; embedded: string[] }>();
 
 const newestFirst = (a: Mail, b: Mail) => b.received.localeCompare(a.received);
 const NONE: ReadonlySet<string> = new Set();
@@ -212,10 +164,11 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
   const total = rows ? rows.length : list.length;
   const next: Mail | null = idx < 0 ? null : (rows ? rows[idx + 1] : list[idx + 1]?.latest) ?? null;
   const prev: Mail | null = idx <= 0 ? null : rows ? rows[idx - 1] : list[idx - 1].latest;
-  const home = far && view ? routeOfFolder(view.target) : { name: 'inbox' as const };
-  const homeName = far ? (view ? folderTitle(s, view.target) : 'Back') : 'Inbox';
+  const fromSearch = openedFromSearch(); // one of the results of a search: done with it, the search is where you go on
+  const home: Route = fromSearch ? { name: 'search', q: '' } : far && view ? routeOfFolder(view.target) : { name: 'inbox' };
+  const homeName = fromSearch ? 'Search' : far ? (view ? folderTitle(s, view.target) : 'Back') : 'Inbox';
   // Moving on after archiving or deleting replaces the screen, so Back goes to the list and not to a message that is gone.
-  const open = (n: Mail | null, replace = false) => (n ? openMail(n, { replace }) : go(home, { replace }));
+  const open = (n: Mail | null, replace = false) => (n && !(fromSearch && replace) ? openMail(n, { replace }) : go(home, { replace }));
 
   if (!m || !target) {
     const gone = asked?.key === key && asked.state === 'done';
@@ -258,7 +211,7 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
   const canDelete = far ? ways.canDelete : canTriage;
   const deleteIt = () => (far ? wayNext(DELETE_WAY) : deleteNext());
   const movable = far || canTriage; // "Move to a folder" is for everything that can be moved: the inbox mail and the mail seen in a folder
-  const backLabel = far ? (view ? `Back to ${homeName}` : 'Back') : 'Back to inbox';
+  const backLabel = fromSearch ? 'Back to search' : far ? (view ? `Back to ${homeName}` : 'Back') : 'Back to inbox';
 
   return (
     <div className="pg">
@@ -292,7 +245,7 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
         </div>
         {all.map((x) => (
           <MessageBlock key={x.key} s={s} m={x} open={isOpen(x)} many={many} anchor={x.key === key} onPhone={local.some((y) => y.key === x.key)} editable={local.some((y) => y.key === x.key) || (far && x.key === key)}
-            onToggle={() => toggle(x)} onReply={(mode) => reply(mode, x)}
+            onToggle={() => toggle(x)} onReply={(mode) => reply(mode, x)} onBlock={here && x.key === key && canTriage ? () => setSheet('block') : undefined}
             onBody={x.key === key ? (b) => { setAnchorBody({ key, body: b }); if (here) void c.markRead(c.threadOf(here), { quiet: true }); else if (!m.isRead && !m.draft) void c.markRead([m], { quiet: true }); } : undefined} />
         ))}
         {grouped && m.conversationId && looking === 'loading' && conversationLike && <p className="note" role="status">Looking for the rest of this conversation…</p>}
@@ -303,7 +256,9 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
           <button className="ib" aria-label={many && !isMine(target) ? `Reply to ${displayName(target.fromName, target.fromAddress)}` : 'Reply'} onClick={() => reply('reply')}><Icon n="reply" /><span className="lb">Reply</span></button>
           {canTriage && <button className="go" onClick={archiveNext}><Icon n="archive" />Archive{next ? <small>· next</small> : null}</button>}
           {primary && <button className="go" onClick={() => wayNext(primary)}><Icon n={primary.icon} />{primary.label}{next ? <small>· next</small> : null}</button>}
-          {far && <button className="ib" aria-label="Move to a folder" onClick={() => setSheet('move')}><Icon n="folder" /><span className="lb">Move</span></button>}
+          {canDelete
+            ? <button className="ib" aria-label={many && !far ? 'Delete conversation' : 'Delete'} onClick={deleteIt}><Icon n="trash" /><span className="lb">Delete</span></button>
+            : far && <button className="ib" aria-label="Move to a folder" onClick={() => setSheet('move')}><Icon n="folder" /><span className="lb">Move</span></button>}
           <button className="ib" aria-label="More" onClick={() => setSheet('more')}><Icon n="more" /><span className="lb">More</span></button>
         </div>
       )}
@@ -314,22 +269,23 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
       {sheet === 'sweep' && here && <SweepSheet s={s} m={here} onClose={() => setSheet(null)} onSwept={(gone) => { if (gone) open(next, true); }} />}
       {sheet === 'more' && (
         <Sheet title={labelOf(s, email)} onClose={() => setSheet(null)}>
-          <div className="card">
-            <button className="it" onClick={() => reply('replyAll')}><span className="ico"><Icon n="replyAll" /></span>Reply all</button>
-            <button className="it" onClick={() => reply('forward')}><span className="ico"><Icon n="forward" /></span>Forward</button>
-            <button className="it" onClick={() => { setSheet(null); setTimeout(() => printOpenMessage(m), 0); }}><span className="ico"><Icon n="print" /></span>Print</button>
-            <button className="it" onClick={() => setSheet('remind')}><span className="ico"><Icon n="home" /></span>Remind me<span className="v">in Home Memory</span></button>
+          {/* What is used most is on top, as buttons side by side; Reply, Archive and Delete are in the bar already. */}
+          <div className="tiles">
+            <button type="button" className="tile" onClick={() => reply('replyAll')}><Icon n="replyAll" /><span>Reply all</span></button>
+            <button type="button" className="tile" onClick={() => reply('forward')}><Icon n="forward" /><span>Forward</span></button>
+            {(canTriage || far) && <button type="button" className={`tile${anyFlag ? ' on' : ''}`} aria-label={anyFlag ? 'Remove flag' : 'Flag'} onClick={() => { void c.toggleFlag(mine); setSheet(null); }}><Icon n="flag" /><span>{anyFlag ? 'Unflag' : 'Flag'}</span></button>}
+            {(canTriage || far) && <button type="button" className="tile" aria-label={anyUnread ? 'Mark as read' : 'Mark as unread'} onClick={() => { void c.toggleRead(mine); setSheet(null); if (!anyUnread) go(home); }}><Icon n="mail" /><span>{anyUnread ? 'Read' : 'Unread'}</span></button>}
           </div>
           <div className="card">
-            {(canTriage || far) && <button className="it" onClick={() => { void c.toggleRead(mine); setSheet(null); if (!anyUnread) go(home); }}><span className="ico"><Icon n="mail" /></span>{anyUnread ? 'Mark as read' : 'Mark as unread'}</button>}
-            {(canTriage || far) && <button className="it" onClick={() => { void c.toggleFlag(mine); setSheet(null); }}><span className="ico"><Icon n="flag" /></span>{anyFlag ? 'Remove flag' : 'Flag'}</button>}
             {movable && <button className="it" onClick={() => setSheet('move')}><span className="ico"><Icon n="folder" /></span>Move to a folder<span className="v"><Icon n="chev" size={16} /></span></button>}
-            {here && <button className="it" onClick={() => setSheet('why')}><span className="ico"><Icon n="inbox" /></span>Sorted as {KIND_TAB[here.kind]}<span className="v">Change</span></button>}
+            <button className="it" onClick={() => setSheet('remind')}><span className="ico"><Icon n="home" /></span>Remind me<span className="v">in Home Memory</span></button>
+            <button className="it" onClick={() => { setSheet(null); setTimeout(() => printOpenMessage(m), 0); }}><span className="ico"><Icon n="print" /></span>Print</button>
           </div>
           <div className="card">
+            {here && <button className="it" onClick={() => setSheet('why')}><span className="ico"><Icon n="inbox" /></span>Sorted as {KIND_TAB[here.kind]}<span className="v">Change</span></button>}
             {canTriage && here && canMute(here) && !s.muted.some((x) => x.key === threadKey(here)) && <button className="it" onClick={() => { void c.muteConversation(here); setSheet(null); open(next, true); }}><span className="ico"><Icon n="bellOff" /></span>Mute conversation<span className="v"><Icon n="chev" size={16} /></span></button>}
-            {canTriage && here && !isMine(here) && <button className="it" onClick={() => setSheet('block')}><span className="ico"><Icon n="ban" /></span>Block sender<span className="v"><Icon n="chev" size={16} /></span></button>}
             {canTriage && here && !isMine(here) && <button className="it" onClick={() => setSheet('sweep')}><span className="ico"><Icon n="sparkle" /></span>Sweep this sender<span className="v"><Icon n="chev" size={16} /></span></button>}
+            {canTriage && here && !isMine(here) && <button className="it" onClick={() => setSheet('block')}><span className="ico"><Icon n="ban" /></span>Block sender<span className="v"><Icon n="chev" size={16} /></span></button>}
           </div>
           {!isMine(m) && m.fromAddress && (
             <div className="card">
@@ -337,9 +293,6 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
               <button className="it" onClick={() => { setSheet(null); go({ name: 'compose', mode: 'new', to: m.fromAddress }); }}><span className="ico"><Icon n="edit" /></span>Write a new message to them</button>
             </div>
           )}
-          <div className="card">
-            {canDelete && <button className="it danger" onClick={() => { setSheet(null); deleteIt(); }}><span className="ico"><Icon n="trash" /></span>Delete{many && !far ? ' conversation' : ''}</button>}
-          </div>
         </Sheet>
       )}
     </div>
@@ -351,12 +304,11 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
  * conversation, Reply, Reply all and Forward for this very message; folded up, one line with who and what it starts with. `anchor` is the
  * message that was opened: it carries the "sorted as" bar and the unsubscribe button.
  */
-function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, onReply, onBody }: {
+function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, onReply, onBody, onBlock }: {
   s: State; m: Mail; open: boolean; many: boolean; anchor: boolean; onPhone: boolean; editable: boolean;
-  onToggle: () => void; onReply: (mode: 'reply' | 'replyAll' | 'forward') => void; onBody?: (b: MailBody) => void;
+  onToggle: () => void; onReply: (mode: 'reply' | 'replyAll' | 'forward') => void; onBody?: (b: MailBody) => void; onBlock?: () => void;
 }) {
   const c = useC();
-  const dark = useDark(s.settings.theme);
   const mine = isMine(m);
   const [body, setBody] = useState<MailBody | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -409,22 +361,30 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
     setLook(att ? { att, list: [att] } : { src, name: alt || 'Picture' });
   };
 
-  const openMailto = (href: string) => {
-    const r = parseMailto(href);
-    if (r) go({ name: 'compose', mode: 'new', to: r.to.join(', '), ...(r.cc.length ? { cc: r.cc.join(', ') } : {}), ...(r.subject ? { subject: r.subject } : {}), ...(r.body ? { body: r.body } : {}) });
-  };
-
   const [det, setDet] = useState(false);
+  const [about, setAbout] = useState(false); // "About this message": what Post noticed and kept away
+  const [asSent, setAsSent] = useState(false); // dark mode: this one message in the colours it was sent in
+  const [trustedNow, setTrustedNow] = useState(false); // "always show" was tapped just now: the line says so, and can take it back
   const [linkAsk, setLinkAsk] = useState<{ href: string; w: LinkWarning } | null>(null); // a link that is not what it says, waiting for an answer
-  const trackers = useMemo(() => (body && body.contentType === 'html' ? trackersIn(body.content) : { count: 0, who: [] as string[] }), [body]);
-  const imagesNow = loadImages || s.settings.trustedImageSenders.includes(m.fromAddress.toLowerCase()) || !s.settings.blockImages;
+  // The earlier messages a reply quotes fold away behind a small button (not in a forward: what it forwards is the message).
+  const foldQuotes = looksLikeReply(m.subject) && !/^\s*(fw|fwd|vb)\s*:/i.test(m.subject);
+  const mail = useMemo(() => (body ? readied(body, { foldQuotes, cleanLinks: s.settings.cleanLinks }) : null), [body, foldQuotes, s.settings.cleanLinks]);
+  // In dark mode a plain message is written on the dark page; a designed one keeps the colours it was made in.
+  const ground = useGround(s);
+  const night = useMemo(() => (open && mail && ground && s.settings.darkMail ? plainOnDark(mail.html, ground) : null), [open, mail, ground, s.settings.darkMail]);
+  const isNight = night !== null && !asSent;
+  const html = useMemo(() => (mail ? inlineCids(isNight ? night : mail.html, cids, BLANK_PICTURE) : ''), [mail, isNight, night, cids]);
   // What Post kept away from this message is counted once, for the Privacy page.
+  useEffect(() => { if (open && mail && (mail.trackers.count || mail.links)) noteProtected(m.key, { trackers: mail.trackers.count, links: mail.links }); }, [open, mail]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Somebody who has never written before is worth knowing about; Outlook knows, because the phone only holds the inbox. (Not asked for promotions.)
+  const [first, setFirst] = useState(false);
   useEffect(() => {
-    if (!open || !body) return;
-    const links = s.settings.cleanLinks ? cleanLinks(body.contentType === 'html' ? body.content : textToHtml(body.content)).removed : 0;
-    const t = imagesNow ? 0 : trackers.count;
-    if (t || links) noteProtected(m.key, { trackers: t, links });
-  }, [open, body, imagesNow]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!open || mine || m.kind === 'promo') return;
+    let live = true;
+    void c.isFirstFrom(m).then((v) => { if (live) setFirst(v); });
+    return () => { live = false; };
+  }, [m.key, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const known = useMemo(() => new Set(c.contacts()), [m.key, body]); // eslint-disable-line react-hooks/exhaustive-deps
   const who = mine ? 'You' : displayName(m.fromName, m.fromAddress);
   const unread = editable && !m.isRead;
 
@@ -440,24 +400,33 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
     );
   }
 
-  // The earlier messages a reply quotes fold away behind a small button (not in a forward: what it forwards is the message).
-  const foldQuotes = looksLikeReply(m.subject) && !/^\s*(fw|fwd|vb)\s*:/i.test(m.subject);
-  const html = body ? (body.contentType === 'html' ? inlineCids(body.content, cids, BLANK_PICTURE) : textToHtml(body.content, { collapseQuotes: foldQuotes })) : '';
-  const tidy = s.settings.cleanLinks && html ? cleanLinks(html) : { html, removed: 0 };
   // Pictures that belong to the text are not files; until it is known which are which, they are kept out of the list rather than flashing in it.
   const files = (body?.attachments ?? []).filter((a) => !(embedded ? embedded.has(a.id) : a.inline && a.contentType.startsWith('image/')));
-  // A message that is only pictures (a newsletter made of one image, a photo sent without a word) is looked at differently: the pictures are the message.
-  const onlyPictures = !!body && body.contentType === 'html' && isPictureMail(body.content);
-  // With little to read, pictures attached to the message are shown right in it, so a mail that says "here are the photos" shows them.
-  const shortText = !!body && (body.contentType === 'html' ? visibleText(body.content).length : body.content.trim().length) <= 500;
-  const remote = !!body && body.contentType === 'html' && hasRemoteImages(body.content);
+  const remote = !!mail?.remote, onlyPictures = !!mail?.onlyPictures, trackers = mail?.trackers ?? { count: 0, who: [] };
   const sender = m.fromAddress.toLowerCase();
   const trusted = !!sender && s.settings.trustedImageSenders.includes(sender);
   const showImages = loadImages || trusted || !s.settings.blockImages;
+  const canTrust = !mine && !!sender && s.settings.blockImages;
+  const trust = (on: boolean) => {
+    const rest = s.settings.trustedImageSenders.filter((a) => a !== sender);
+    if (trusted && !on) setLoadImages(true); // what is on the screen stays there: only the next mail waits again
+    setTrustedNow(on);
+    c.setSettings({ trustedImageSenders: on ? [...rest, sender] : rest });
+  };
   // Nothing to show yet: the whole message is pictures that are not loaded. The question above is the message; an empty white box under it would only look broken.
   const waiting = onlyPictures && remote && !showImages && !/\b(?:src|background)\s*=\s*["']?(?:data:|cid:)/i.test(html);
+  // The one line above the message: what is blocked, and the button that goes with it. It stays when the button is tapped, so the text under it does not jump.
+  const tracked = trackers.count ? `${trackerCount(trackers.count)} blocked` : '';
+  const line: { text: string; button?: string; more?: string; onButton?: () => void } | null =
+    remote && !showImages ? (onlyPictures ? null : { text: trackers.count ? `Pictures and ${tracked}` : 'Pictures blocked', button: 'Show', onButton: () => setLoadImages(true) })
+      : remote && trusted && trustedNow ? { text: 'Always shown from this sender', button: 'Undo', onButton: () => trust(false) }
+        : remote && loadImages && !trusted && canTrust ? { text: tracked || 'Pictures shown', button: 'Always show', more: 'pictures', onButton: () => trust(true) }
+          : remote && loadImages && !trusted && !tracked ? { text: 'Pictures shown' }
+            : tracked ? { text: tracked } : null;
   const to = body ? body.to.map((r) => displayName(r.name, r.address).split(' ')[0]).join(', ') : '';
-  const notes = senderNotes(m, { known: new Set(c.contacts()), earlier: !onPhone || s.mail.some((x) => x.key !== m.key && x.fromAddress.toLowerCase() === m.fromAddress.toLowerCase()), mine });
+  const notes = senderNotes(m, { known, first, mine, me: m.account, fine: s.settings.fineSenders });
+  const warnings = notes.filter((n) => n.level === 'warn');
+  const isNew = notes.some((n) => n.id === 'first');
   const named = m.fromName.trim() && m.fromName.trim().toLowerCase() !== m.fromAddress.toLowerCase();
 
   return (
@@ -467,7 +436,7 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
         <div className="w">
           {mine ? <div className="n">You</div> : <>{named && <div className="n">{m.fromName.trim()}</div>}{m.fromAddress ? <CopyAddress address={m.fromAddress} bold={!named} /> : <div className="n">{displayName(m.fromName, m.fromAddress)}</div>}</>}
           {/* Who it went to is behind a tap: "to me" on every message is noise, and the full list is one tap away when it matters. */}
-          <div className="s">{shortTime(m.received)}{many && m.flagged && <span className="fl"><Icon n="flag" size={13} /></span>}{to && <> · <button type="button" className="det-btn" aria-expanded={det} onClick={() => setDet(!det)}>{det ? 'Hide details' : `to ${to}`}<Icon n={det ? 'up' : 'down'} size={13} /></button></>}{anchor && onPhone && m.kind !== 'person' && unsub && <> · <button type="button" className="det-btn unsub" onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button></>}</div>
+          <div className="s">{shortTime(m.received)}{many && m.flagged && <span className="fl"><Icon n="flag" size={13} /></span>}{body && <> · <button type="button" className="det-btn" aria-expanded={det} onClick={() => setDet(!det)}>{det ? 'Hide details' : to ? `to ${to}` : 'Details'}<Icon n={det ? 'up' : 'down'} size={13} /></button></>}{isNew && <> · <button type="button" className="det-btn newbie" onClick={() => setAbout(true)}>New sender</button></>}{anchor && onPhone && m.kind !== 'person' && unsub && <> · <button type="button" className="det-btn unsub" onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button></>}</div>
           {det && body && (
             <dl className="det">
               <dt>To</dt><dd>{body.to.map((r) => r.name && r.name.toLowerCase() !== r.address.toLowerCase() ? `${r.name} <${r.address}>` : r.address).join(', ') || 'nobody'}</dd>
@@ -475,36 +444,41 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
               <dt>Date</dt><dd>{new Date(m.received).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}</dd>
             </dl>
           )}
+          {det && ((trusted && canTrust) || night !== null) && (
+            <div className="det-acts">
+              {trusted && canTrust && <button type="button" className="link" onClick={() => trust(false)}>Stop always showing pictures</button>}
+              {night !== null && <button type="button" className="link" onClick={() => setAsSent(!asSent)}>{asSent ? 'Show it dark' : 'Show it in its own colours'}</button>}
+            </div>
+          )}
         </div>
         {many ? (
           <button className="btn plain" aria-label="Fold this message up" aria-expanded={true} onClick={onToggle}><Icon n="up" /></button>
         ) : editable && <button className="btn plain" aria-label={m.flagged ? 'Remove flag' : 'Flag'} onClick={() => void c.setFlag(m, !m.flagged)} style={{ color: m.flagged ? 'var(--at)' : undefined }}><Icon n="flag" /></button>}
       </div>
-      {notes.length > 0 || trackers.count > 0 ? (
-        <div className="safety" role="note" aria-label="About this message">
-          {notes.map((n) => <div key={n.id} className={`sf ${n.level}`}><Icon n={n.level === 'warn' ? 'warn' : 'user'} size={16} /><span>{n.text}</span></div>)}
-          {trackers.count > 0 && <div className={`sf ${showImages ? 'warn' : 'ok'}`}><Icon n={showImages ? 'eye' : 'check'} size={16} /><span>{showImages ? `${trackerWords(trackers)} loaded: the sender can tell you opened this.` : `Blocked ${trackerWords(trackers)}.`}</span></div>}
+      {warnings.length > 0 && (
+        <div className="safety" role="note" aria-label="Warning about the sender">
+          {warnings.map((n) => <button key={n.id} type="button" className="sf warn" onClick={() => setAbout(true)}><Icon n="warn" size={16} /><span>{n.text}</span><Icon n="chev" size={16} /></button>)}
         </div>
-      ) : null}
-      {body && <FileList m={m} files={files} failed={!!body.attachmentsFailed} onOpen={(a) => setLook({ att: a, list: files })} onRetry={() => { void c.openBody(m).then(setBody).catch(() => {}); }} />}
-      {remote && !showImages && (onlyPictures
-        ? <div className="banner pics"><Icon n="eye" size={20} /><span className="bt"><b>This message is made of pictures</b><small>They are not loaded until you ask, so the sender cannot tell you opened it.</small></span><span className="ba"><button className="go" onClick={() => setLoadImages(true)}>Show pictures</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>
-        : <div className="banner"><Icon n="eye" size={18} /><span className="bt">Images are blocked</span><span className="ba"><button onClick={() => setLoadImages(true)}>Load once</button>{!mine && sender && <button onClick={() => { setLoadImages(true); c.setSettings({ trustedImageSenders: [...s.settings.trustedImageSenders, sender] }); }}>Always from this sender</button>}</span></div>)}
-      {pics.failed > 0 && <div className="banner"><Icon n="eye" size={18} /><span className="bt">{pics.failed === 1 ? 'A picture' : `${pics.failed} pictures`} could not be loaded</span><span className="ba"><button onClick={() => { picturesSeen.delete(m.key); setPics({ cids: {}, from: {}, failed: 0 }); setEmbedded(null); setAgain((n) => n + 1); }}>Try again</button></span></div>}
-      {remote && trusted && !mine && <div className="banner"><Icon n="eye" size={18} />Images always load from this sender<button onClick={() => c.setSettings({ trustedImageSenders: s.settings.trustedImageSenders.filter((a) => a !== sender) })}>Stop</button></div>}
-      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={tidy.html} remote={showImages} dark={dark} quotes={foldQuotes} warn={s.settings.warnLinks} onPicture={openPicture} onMailto={openMailto} onLink={(href, w) => setLinkAsk({ href, w })} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
-      {body && shortText && <PhotoStrip m={m} files={files} onOpen={(a) => setLook({ att: a, list: files })} />}
-      {linkAsk && createPortal(
-        <Sheet title="Check this link" onClose={() => setLinkAsk(null)}>
-          <div className="card"><div className="it"><span className="ico warnico"><Icon n="warn" /></span><span className="rw">{linkAsk.w.message}<small className="linkto">{linkAsk.href.length > 140 ? `${linkAsk.href.slice(0, 140)}…` : linkAsk.href}</small></span></div></div>
-          <div className="btns" style={{ marginTop: 14 }}>
-            <button className="p" onClick={() => setLinkAsk(null)}>Do not open</button>
-            <button className="q" onClick={() => { const h = linkAsk.href; setLinkAsk(null); window.open(h, '_blank', 'noopener,noreferrer'); }}>Open anyway</button>
-          </div>
-          <button className="alt" style={{ margin: '10px 16px 0', width: 'calc(100% - 32px)' }} onClick={() => { void copyText(linkAsk.href).then((ok) => c.toast(ok ? 'Link copied' : 'Could not copy')); setLinkAsk(null); }}>Copy the link</button>
-        </Sheet>,
-        document.querySelector('.post') ?? document.body,
       )}
+      {body && <FileList m={m} files={files} failed={!!body.attachmentsFailed} onOpen={(a) => setLook({ att: a, list: files })} onRetry={() => { void c.openBody(m).then(setBody).catch(() => {}); }} />}
+      {remote && !showImages && onlyPictures && <div className="banner pics"><Icon n="eye" size={20} /><span className="bt"><b>This message is made of pictures</b><small>They are not loaded until you ask, so the sender cannot tell you opened it.</small></span><span className="ba"><button className="go" onClick={() => setLoadImages(true)}>Show pictures</button>{canTrust && <button onClick={() => { setLoadImages(true); trust(true); }}>Always from this sender</button>}</span></div>}
+      {line && (
+        <div className="pline">
+          <button type="button" className="pl-t" aria-label={`${line.text}. About this message`} onClick={() => setAbout(true)}><Icon n="shield" size={16} /><span>{line.text}</span></button>
+          {line.button && <button type="button" className="pl-b" onClick={line.onButton}>{line.button}{line.more && <span className="more-w"> {line.more}</span>}</button>}
+        </div>
+      )}
+      {pics.failed > 0 && <div className="pline" role="status"><span className="pl-t"><Icon n="warn" size={16} /><span>{pics.failed === 1 ? 'A picture' : `${pics.failed} pictures`} could not be loaded</span></span><button type="button" className="pl-b" onClick={() => { picturesSeen.delete(m.key); setPics({ cids: {}, from: {}, failed: 0 }); setEmbedded(null); setAgain((n) => n + 1); }}>Try again</button></div>}
+      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} ground={isNight ? ground : undefined} scale={TEXT_SCALE[s.settings.textSize]} quotes={foldQuotes} warn={s.settings.warnLinks} from={m.fromAddress} onPicture={openPicture} onMailto={openMailto} onLink={(href, w) => setLinkAsk({ href, w })} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
+      {mail?.short && <PhotoStrip m={m} files={files} onOpen={(a) => setLook({ att: a, list: files })} />}
+      {about && createPortal(
+        <AboutMail address={sender} notes={notes} pictures={!remote ? 'none' : showImages ? 'shown' : 'held'} always={canTrust ? trusted : null} trackers={trackers} links={mail?.links ?? 0}
+          onAlways={trust} onClose={() => setAbout(false)}
+          onFine={() => { setAbout(false); c.setSettings({ fineSenders: [...s.settings.fineSenders, sender] }); c.toast(`Post will not warn about ${sender} again`, () => c.setSettings({ fineSenders: s.settings.fineSenders.filter((a) => a !== sender) })); }}
+          onBlock={onBlock ? () => { setAbout(false); onBlock(); } : undefined} />,
+        overlay(),
+      )}
+      {linkAsk && createPortal(<LinkSheet ask={linkAsk} onClose={() => setLinkAsk(null)} />, overlay())}
       {look && ('att' in look ? <AttachmentViewer m={m} a={look.att} list={look.list} onClose={() => setLook(null)} /> : <PictureViewer src={look.src} name={look.name} onClose={() => setLook(null)} />)}
       {many && (
         <div className="macts" role="group" aria-label={`Answer or forward ${mine ? 'your message' : `the message from ${who}`}`}>

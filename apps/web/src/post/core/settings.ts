@@ -6,6 +6,10 @@ export type RowSize = 'compact' | 'comfortable' | 'roomy';
 /** Two ways the same screens can look: Refined (warm, rounded cards) and Calm (plain, like the system apps). The stylesheet reads it as data-look on the app root. */
 export type Look = 'refined' | 'calm';
 export const LOOKS: [Look, string][] = [['refined', 'Refined'], ['calm', 'Calm']];
+/** How big the text of a message is shown, and how much bigger (or smaller) than it was written that is. */
+export type TextSize = 'small' | 'normal' | 'large' | 'larger' | 'largest';
+export const TEXT_SIZES: [TextSize, string][] = [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger'], ['largest', 'Largest']];
+export const TEXT_SCALE: Record<TextSize, number> = { small: 0.9, normal: 1, large: 1.15, larger: 1.3, largest: 1.5 };
 /** The accent each look is shown with until somebody picks another colour. */
 export const LOOK_ACCENT: Record<Look, string> = { refined: 'ember', calm: 'ocean' };
 /** What to save when the look changes: the look, and the accent with it when it is still the old look's own colour (a colour somebody picked stays). */
@@ -47,12 +51,17 @@ export interface Settings {
   accent: string;
   pureBlack: boolean;
   rowSize: RowSize;
+  textSize: TextSize;
+  /** In dark mode, show a plain message on the dark page too. Designed mail keeps its own colours either way. */
+  darkMail: boolean;
   accountColours: Record<string, string>;
   swipeRight: 'archive' | 'read' | 'flag' | 'delete';
   swipeLeft: 'flag' | 'delete' | 'read';
   blockImages: boolean;
   /** Sender addresses (lower case) whose remote images always load, even while images are blocked. */
   trustedImageSenders: string[];
+  /** Senders (lower case) you have said are fine, so Post does not warn about them again. */
+  fineSenders: string[];
   signature: string;
   undoSend: number; // seconds
   /** Take the tracking out of the addresses in a message's links (utm_source, fbclid ...). */
@@ -78,8 +87,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'system', look: 'refined', accent: 'ember', pureBlack: false, rowSize: 'comfortable', accountColours: {},
-  swipeRight: 'archive', swipeLeft: 'flag', blockImages: true, trustedImageSenders: [], signature: '', undoSend: 10, sendChecks: true, cleanLinks: true, warnLinks: true, lockAfter: null, coverScreen: false, snippets: STARTER_SNIPPETS, sendArchive: false, threads: true, digest: true, autoClean: 0,
+  theme: 'system', look: 'refined', accent: 'ember', pureBlack: false, rowSize: 'comfortable', textSize: 'normal', darkMail: true, accountColours: {},
+  swipeRight: 'archive', swipeLeft: 'flag', blockImages: true, trustedImageSenders: [], fineSenders: [], signature: '', undoSend: 10, sendChecks: true, cleanLinks: true, warnLinks: true, lockAfter: null, coverScreen: false, snippets: STARTER_SNIPPETS, sendArchive: false, threads: true, digest: true, autoClean: 0,
 };
 
 const ONE_OF = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
@@ -97,6 +106,9 @@ export function readSnippets(list: unknown[]): Snippet[] {
   return out;
 }
 
+/** A list of addresses as saved: lower case, each once, at most 500. */
+const readAddresses = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((a): a is string => typeof a === 'string' && a.includes('@')).map((a) => a.toLowerCase()))].slice(0, 500) : []);
+
 /** Reads saved settings defensively: anything unknown or corrupt falls back to the default instead of breaking the app. */
 export function loadSettings(raw: unknown): Settings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -111,11 +123,14 @@ export function loadSettings(raw: unknown): Settings {
     accent: ACCENTS.some((a) => a.id === o.accent) ? String(o.accent) : d.accent,
     pureBlack: o.pureBlack === true,
     rowSize: ONE_OF(o.rowSize, ['compact', 'comfortable', 'roomy'], d.rowSize),
+    textSize: ONE_OF(o.textSize, TEXT_SIZES.map(([v]) => v), d.textSize),
+    darkMail: o.darkMail !== false,
     accountColours: colours,
     swipeRight: ONE_OF(o.swipeRight, ['archive', 'read', 'flag', 'delete'], d.swipeRight),
     swipeLeft: ONE_OF(o.swipeLeft, ['flag', 'delete', 'read'], d.swipeLeft),
     blockImages: o.blockImages !== false,
-    trustedImageSenders: Array.isArray(o.trustedImageSenders) ? [...new Set((o.trustedImageSenders as unknown[]).filter((a): a is string => typeof a === 'string' && a.includes('@')).map((a) => a.toLowerCase()))].slice(0, 500) : [],
+    trustedImageSenders: readAddresses(o.trustedImageSenders),
+    fineSenders: readAddresses(o.fineSenders),
     signature: typeof o.signature === 'string' ? o.signature.slice(0, 500) : '',
     undoSend: [0, 5, 10, 20, 30].includes(Number(o.undoSend)) ? Number(o.undoSend) : d.undoSend,
     sendChecks: o.sendChecks !== false,

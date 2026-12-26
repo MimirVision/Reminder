@@ -2,6 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLANK_PICTURE, collapseQuoted, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
 
+const NIGHT = { bg: '#1A1F27', ink: '#EEF0F3', mu: '#A3ABB8', line: '#2A303A', chip: '#2A303A', link: '#8AB4F8' };
+test('a message is a white page unless it is given the colours of a dark one, and a dark one prints black on white', () => {
+  const day = frameDocument('<p>x</p>', { remoteImages: false }), night = frameDocument('<p>x</p>', { remoteImages: false, ground: NIGHT });
+  assert.match(day, /color-scheme:light/); assert.match(day, /background:#fff/); assert.doesNotMatch(day, /@media print/);
+  assert.match(night, /color-scheme:dark/); assert.match(night, /color:#EEF0F3;background:#1A1F27/); assert.match(night, /@media print\{html\{color-scheme:light\}body,body \*\{color:#000!important/);
+});
+
+test('bigger text: the page, the sizes the sender wrote and <font> tags all grow; as written, nothing is touched', () => {
+  const html = '<p style="font-size:12px">x</p><font size="2">y</font>';
+  assert.match(frameDocument(html, { remoteImages: false }), /font:15px\/1\.5 [\s\S]*<p style="font-size:12px">/);
+  const big = frameDocument(html, { remoteImages: false, scale: 1.3 });
+  assert.match(big, /font:19\.5px\/1\.5 /); assert.match(big, /<p style="font-size:15\.6px">/); assert.match(big, /font\[size="2"\]\{font-size:16\.9px\}/);
+});
+
 test('scripts, iframes, forms, handlers and javascript: links are removed', () => {
   const out = stripDangerous('<p onclick="x()">a</p><script>alert(1)</script><iframe src="https://e"></iframe><form action="/"><input></form><a href="javascript:alert(1)">l</a><meta http-equiv="refresh" content="0;url=https://e">');
   assert.doesNotMatch(out, /<script|<iframe|<form|onclick|javascript:|refresh/i);
@@ -9,12 +23,12 @@ test('scripts, iframes, forms, handlers and javascript: links are removed', () =
 });
 
 test('the frame blocks remote images by default and allows them on request', () => {
-  assert.match(frameDocument('<p>x</p>', { remoteImages: false, dark: false }), /img-src data:;/);
-  assert.match(frameDocument('<p>x</p>', { remoteImages: true, dark: false }), /img-src data: https: http:;/);
+  assert.match(frameDocument('<p>x</p>', { remoteImages: false }), /img-src data:;/);
+  assert.match(frameDocument('<p>x</p>', { remoteImages: true }), /img-src data: https: http:;/);
 });
 
 test('the frame allows no scripts and opens links in a new tab', () => {
-  const d = frameDocument('<a href="https://x">x</a>', { remoteImages: false, dark: false });
+  const d = frameDocument('<a href="https://x">x</a>', { remoteImages: false });
   assert.match(d, /default-src 'none'/);
   assert.doesNotMatch(d, /script-src/);
   assert.match(d, /<base target="_blank">/);
@@ -95,7 +109,7 @@ test('hostile messages made of thousands of unfinished tags are handled in no ti
   // Each function on its own, with room for a slow machine: work that grows with the square of the input would take minutes here, not seconds.
   const each: Record<string, (h: string) => unknown> = {
     stripDangerous, hasRemoteImages, fixPictureUrls, isPictureMail, visibleText, countPictures,
-    frameDocument: (h) => frameDocument(h, { remoteImages: false, dark: false }),
+    frameDocument: (h) => frameDocument(h, { remoteImages: false }),
   };
   for (const h of nasty) {
     for (const [name, f] of Object.entries(each)) {
@@ -116,14 +130,14 @@ test('the tag-by-tag reading keeps what it did: remote pictures found and fixed,
 });
 
 test('the page for a message has the two boxes the frame needs to shrink a wide design, and no stretched spacer rule', () => {
-  const d = frameDocument('<p>hi</p>', { remoteImages: false, dark: false });
+  const d = frameDocument('<p>hi</p>', { remoteImages: false });
   assert.match(d, /<body><div id="pw"><div id="pwi"><p>hi<\/p><\/div><\/div><\/body>/);
   assert.doesNotMatch(d, /img\{[^}]*height:auto/);
 });
 
 test('while pictures are blocked they are not drawn as broken pictures; once allowed they are', () => {
-  assert.match(frameDocument('<img src="https://a/x.png">', { remoteImages: false, dark: false }), /img:not\(\[src\^="data:"\]\)\{visibility:hidden\}/);
-  assert.doesNotMatch(frameDocument('<img src="https://a/x.png">', { remoteImages: true, dark: false }), /visibility:hidden/);
+  assert.match(frameDocument('<img src="https://a/x.png">', { remoteImages: false }), /img:not\(\[src\^="data:"\]\)\{visibility:hidden;max-height:48px!important\}/, 'a picture that is not shown leaves only a small gap');
+  assert.doesNotMatch(frameDocument('<img src="https://a/x.png">', { remoteImages: true }), /visibility:hidden/);
 });
 
 test('visibleText: what a person would read', () => {
@@ -203,8 +217,8 @@ test('an unbalanced blockquote is left alone rather than swallowing the message'
 });
 
 test('a frame folds quotes only when asked, and the text of a plain reply folds its ">" lines', () => {
-  assert.doesNotMatch(frameDocument(GMAIL, { remoteImages: false, dark: false }), /class="pq"/);
-  assert.match(frameDocument(GMAIL, { remoteImages: false, dark: false, collapseQuotes: true }), /<details class="pq">/);
+  assert.doesNotMatch(frameDocument(GMAIL, { remoteImages: false }), /class="pq"/);
+  assert.match(frameDocument(GMAIL, { remoteImages: false, collapseQuotes: true }), /<details class="pq">/);
   const t = textToHtml('Takk!\n\nOla skrev:\n> Hei\n> Kommer du?\n\nMvh Maja', { collapseQuotes: true });
   assert.match(t, /Ola skrev:<details class="pq"><summary><\/summary>&gt; Hei<br>&gt; Kommer du\?<\/details><br>Mvh Maja/);
   assert.equal(textToHtml('Takk!\n> én linje', { collapseQuotes: true }).includes('<details'), false);

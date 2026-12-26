@@ -6,6 +6,8 @@ import { clearBadge, hasPush, markSeen, registerWorker } from './push.ts';
 import { watchInstall } from './install.ts';
 import { App } from './ui/App.tsx';
 import { showFatal } from './ui/recover.ts';
+import { hasLockKey, setShut, whenOpen } from './ui/lock.ts';
+import { loadSettings } from './core/settings.ts';
 import './post.css';
 
 watchInstall(); // the browser offers installing early, before the app has finished starting
@@ -36,13 +38,15 @@ async function boot() {
     serverUrl: base ? `${base}/functions/v1/post-alerts` : null,
     // Files over 3 MB go to Outlook in slices; if the browser may not do that itself, this site's own server passes them on (worker/upload-relay.js).
     uploadRelay: new URL('/api/post-upload', location.origin).href,
-    seen: markSeen,
+    seen: async (d) => { whenOpen(() => void markSeen(d).catch(() => {})); },
     pushState: hasPush,
   });
   ctl = c;
   for (const fn of waiting.splice(0)) fn(c);
   void registerWorker();
-  void clearBadge();
+  // With the screen lock on, Post starts locked: nothing has been looked at yet, and the number on the icon stays until it has been unlocked.
+  try { setShut(hasLockKey() && loadSettings(JSON.parse(kv.get('post.settings') ?? 'null')).lockAfter !== null); } catch { /* unreadable settings: no lock */ }
+  whenOpen(() => void clearBadge());
   // Both crash screens are in the app (see ui/Crash.tsx); this is the last resort, for when even those could not be drawn.
   createRoot(document.getElementById('root')!, { onUncaughtError: (e) => { c.note('screen', e); showFatal(e); } }).render(<StrictMode><App controller={c} /></StrictMode>);
   void c.init();

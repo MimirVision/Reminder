@@ -181,7 +181,8 @@ function Themed({ controller }: { controller: Controller }) {
   return (
     <div className={`post${dark ? ' dark' : ''}${wide ? ' wide' : ''}`} data-look={s.settings.look} style={vars as React.CSSProperties}>
       <ErrorBoundary controller={controller}>
-        {lock.locked ? <LockScreen onUnlock={lock.unlock} /> : <><Shell /><Toasts /><Announcer /></>}
+        {lock.drawn && <div className="inside" inert={lock.locked}><Shell /><Toasts /><Announcer /></div>}
+        {lock.locked && <LockScreen onUnlock={lock.unlock} />}
         {lock.covered && <div className="cover" aria-hidden="true"><Mark size={44} /></div>}
       </ErrorBoundary>
     </div>

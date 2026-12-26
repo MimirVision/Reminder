@@ -1,4 +1,6 @@
 import { orgDomain } from './classify.ts';
+import { imitated, isBrand, isTheirs, labelOf, written } from './brands.ts';
+import { foreignLetters, readable } from './idn.ts';
 
 // Links in a message: taking the tracking off them, and telling when a link is not going where it says. Pure, so it is tested in Node.
 
@@ -16,31 +18,22 @@ export function cleanLink(href: string): { href: string; removed: number } {
   return { href: `${m[1]}${keep.length ? `?${keep.join('&')}` : ''}${m[3] ?? ''}`, removed };
 }
 
-/** Every address in the message's links, cleaned. Only `href` of a link is touched, and only up to a reasonable length. Returns the new text and how many pieces were removed in all. */
-export function cleanLinks(html: string): { html: string; removed: number } {
-  let removed = 0;
+/** Every address in the message's links, cleaned. Only `href` of a link is touched, and only up to a reasonable length. `removed` is how many pieces were taken out, `links` how many links had any. */
+export function cleanLinks(html: string): { html: string; removed: number; links: number } {
+  let removed = 0, links = 0;
   const out = html.replace(/(<a\b[^>]{0,1500}?\bhref\s*=\s*)(["'])(https?:\/\/[^"']{1,2000})\2/gi, (all, pre: string, q: string, url: string) => {
     const c = cleanLink(url.replace(/&amp;/g, '&'));
     if (!c.removed) return all;
     removed += c.removed;
+    links++;
     return `${pre}${q}${c.href.replace(/&/g, '&amp;')}${q}`;
   });
-  return { html: out, removed };
+  return { html: out, removed, links };
 }
 
 // ---- links that are not what they say ---------------------------------------------------------------------------------------------------
 
 export interface LinkWarning { kind: 'mismatch' | 'ip' | 'userinfo' | 'lookalike'; /** What the link says it is (mismatch only). */ shown?: string; /** The place it really goes. */ host: string; message: string }
-
-/** Names that are pretended most (banks, payments, the big mail and shop accounts): a link whose text says one of these, going elsewhere, is worth a second look. */
-const BRANDS = ['paypal', 'apple', 'icloud', 'microsoft', 'outlook', 'office365', 'google', 'gmail', 'amazon', 'netflix', 'facebook', 'instagram', 'linkedin', 'dhl', 'fedex', 'posten', 'bring', 'dnb', 'vipps', 'bankid', 'nets', 'nordea', 'sparebank1', 'skatteetaten', 'nav', 'telenor', 'telia', 'altibox', 'klarna', 'visa', 'mastercard', 'spotify', 'dropbox', 'docusign'];
-
-const labelOf = (host: string) => orgDomain(host).split('.')[0];
-
-/** "paypa1", "g00gle", "rnicrosoft": the letters people swap for ones that look the same. */
-export function deLeet(label: string): string {
-  return label.toLowerCase().replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/0/g, 'o').replace(/1/g, 'l').replace(/3/g, 'e').replace(/5/g, 's').replace(/\$/g, 's');
-}
 
 function hostOf(href: string): { host: string; userinfo: boolean } | null {
   const m = /^https?:\/\/([^/?#]*)/i.exec(href);
@@ -53,27 +46,50 @@ function hostOf(href: string): { host: string; userinfo: boolean } | null {
 
 const DOMAINISH = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/:?#]|$)/i;
 
+const decoded = (v: string): string => { try { return decodeURIComponent(v); } catch { return ''; } };
+const param = (query: string, name: string): string => decoded(new RegExp(`(?:^|&)${name}=([^&]*)`, 'i').exec(query)?.[1] ?? '');
+
+/**
+ * The address behind a filter. Many companies have every link in their mail rewritten to go through a check first (Microsoft's Safe Links, Proofpoint,
+ * Barracuda), and Google's own mail and searches do the same: the link then starts with the filter's address, and the real one is inside it. Null for any other link.
+ */
+export function behindFilter(href: string): string | null {
+  const m = /^https?:\/\/([^/?#]+)([^?#]*)(?:\?([^#]*))?/i.exec(href.slice(0, 8000));
+  if (!m) return null;
+  const host = m[1].toLowerCase(), path = m[2], query = (m[3] ?? '').replace(/&amp;/g, '&');
+  let to = '';
+  if (/(^|\.)safelinks\.protection\.(outlook\.com|office365\.us|partner\.outlook\.cn)$/.test(host)) to = param(query, 'url');
+  else if (host === 'linkprotect.cudasvc.com') to = param(query, 'a');
+  else if (/^www\.google\.[a-z.]{2,6}$/.test(host) && path === '/url') to = param(query, 'q') || param(query, 'url');
+  else if (/(^|\.)urldefense(\.proofpoint)?\.(com|us)$/.test(host)) {
+    const v3 = /\/v3\/__(.+?)__;/.exec(href);
+    to = v3 ? v3[1].replace(/^(https?:\/)([^/])/i, '$1/$2') : decoded((/(?:^|&)u=([^&]*)/i.exec(query)?.[1] ?? '').replace(/-/g, '%').replace(/_/g, '/'));
+  }
+  return /^https?:\/\//i.test(to) ? to : null;
+}
+
 /**
  * Whether tapping this link deserves a pause. `text` is what the link says (what the person reads). Warned about, and nothing else:
  * an address with a name in front of the "@" (the real place is after it), a bare IP address, letters swapped for look-alikes, and a
- * link whose text names a bank or a big brand but goes somewhere that is not theirs.
+ * link whose text names a bank or a big brand but goes somewhere that is not theirs. A link that goes through a company's filter is judged by the
+ * place behind it. `from`: who the message is from; a company's own mail may send its links through a mailing service.
  */
-export function linkWarning(href: string, text: string): LinkWarning | null {
-  const h = hostOf(href.trim());
+export function linkWarning(href: string, text: string, o: { from?: string } = {}): LinkWarning | null {
+  let to = href.trim();
+  for (let i = 0; i < 3; i++) { const next = behindFilter(to); if (!next) break; to = next; } // a filter may sit in front of another
+  const h = hostOf(to);
   if (!h) return null;
   const { host } = h;
   if (h.userinfo) return { kind: 'userinfo', host, message: `This address has a name in front of an @, a trick to look like another site. It really goes to ${host}.` };
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return { kind: 'ip', host, message: `This link goes to a bare number address (${host}), not to a named site.` };
-  const real = labelOf(host);
-  if (host.split('.').some((l) => l.startsWith('xn--'))) return { kind: 'lookalike', host, message: `${host} is written with look-alike letters that can pass for another site.` };
-  const brand = BRANDS.find((b) => deLeet(real) === b && real !== b);
-  if (brand) return { kind: 'lookalike', host, message: `${host} imitates ${brand}: it is not their address.` };
+  const brand = imitated(host);
+  if (brand) return { kind: 'lookalike', host, message: `${readable(host)} imitates ${written(brand)}: it is not their address.` };
+  if (foreignLetters(host)) return { kind: 'lookalike', host, message: `${host} is written with letters of another alphabet that can pass for ordinary ones.` };
   const said = DOMAINISH.exec(text.trim());
   if (said) {
-    const shown = said[1].toLowerCase();
-    const shownLabel = labelOf(shown);
-    if (orgDomain(shown) !== orgDomain(host) && BRANDS.includes(shownLabel) && shownLabel !== real) {
-      return { kind: 'mismatch', shown: shown, host, message: `The link says ${shown}, but it goes to ${host}.` };
+    const shown = said[1].toLowerCase(), says = labelOf(shown);
+    if (isBrand(says) && orgDomain(shown) !== orgDomain(host) && !isTheirs(says, labelOf(host)) && !(o.from && isTheirs(says, labelOf(o.from)))) {
+      return { kind: 'mismatch', shown, host, message: `The link says ${shown}, but it goes to ${host}.` };
     }
   }
   return null;

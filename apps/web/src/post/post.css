@@ -102,6 +102,9 @@ button.find::after { content: ''; position: absolute; inset: -3px 0; } /* the se
 .swipe-fg.settle { transition: transform .22s ease; }
 .empty { text-align: center; color: var(--mu); padding: 44px 32px; line-height: 1.5; }
 .empty .big { font: 700 22px var(--font-h); color: var(--ink); margin-bottom: 8px; display: block; }
+/* search: what is still being looked for, or could not be, under what was found */
+.finding { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 18px 24px; font-size: 14px; line-height: 1.4; color: var(--mu); } .finding .spin { width: 18px; height: 18px; border-width: 2px; flex: none; } .finding .link { flex: none; min-height: 44px; margin: -12px 0; }
+.card.stale { opacity: .55; }
 .more { display: block; margin: 14px auto; height: 44px; padding: 0 20px; border-radius: var(--r-ctl); border: 0; background: var(--card); font-weight: 600; font-size: 14px; }
 
 /* What floats over the list sits above its date headings (z-index 3): a heading that scrolls under the bar must not paint over it or take the tap meant for it. */
@@ -165,6 +168,8 @@ button.find::after { content: ''; position: absolute; inset: -3px 0; } /* the se
 .field { width: 100%; height: 52px; border-radius: var(--r-ctl); border: 2px solid var(--ln); background: var(--card); padding: 0 16px; }
 .field:focus { border-color: var(--ac); outline: none; }
 textarea.field { height: auto; min-height: 120px; padding: 12px 16px; resize: vertical; }
+.it-link { margin: -4px 0 -4px auto; flex: none; align-self: stretch; white-space: nowrap; }
+.seg.sizes button { padding: 0; line-height: 1; } .size-try { display: flex; align-items: center; min-height: 36px; margin: 10px 6px 0; font-family: -apple-system, system-ui, 'DM Sans', sans-serif; }
 .accent-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 12px 16px; }
 .accent { height: 64px; border-radius: var(--r-ctl); border: 2px solid transparent; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; font-weight: 600; }
 .accent i { width: 24px; height: 24px; border-radius: 12px; display: block; } .accent.on { border-color: var(--ink); }
@@ -213,7 +218,8 @@ textarea.field { height: auto; min-height: 120px; padding: 12px 16px; resize: ve
 .banner button { margin-left: auto; height: 44px; border: 0; background: transparent; font-size: 13px; font-weight: 700; padding: 0 12px; text-decoration: underline; }
 .frame { display: block; width: 100%; border: 0; background: #fff; margin-top: 12px; min-height: 80px; }
 /* Mail is written for a white page, so it stays white in dark mode. Inset and rounded, it reads as a sheet of paper on purpose instead of a slab cut off at the edges. */
-.post.dark .frame { width: calc(100% - 24px); margin: 12px 12px 0; border-radius: 10px; }
+.post.dark .frame:not(.night) { width: calc(100% - 24px); margin: 12px 12px 0; border-radius: 10px; }
+.frame.night { background: var(--card); }
 /* files attached to a message, and the viewer that opens them */
 .files { margin: 12px 12px 0; background: var(--bg); border-radius: calc(var(--r-card) - 2px); overflow: hidden; }
 .file { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 9px 14px; border: 0; border-top: 1px solid var(--ln); background: transparent; color: var(--ink); text-align: left; font-size: 14px; }
@@ -250,25 +256,44 @@ textarea.field { height: auto; min-height: 120px; padding: 12px 16px; resize: ve
 .vzoom span { min-width: 52px; text-align: center; font-size: 13.5px; font-weight: 700; }
 
 /* compose */
-.attach { margin: 10px 16px 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.attach-btn { height: 44px; border-radius: var(--r-ctl); border: 0; background: var(--card); color: var(--ink); padding: 0 16px; font-size: 14.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.attach { padding: 10px 20px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.attach-btn { height: 44px; border-radius: var(--r-ctl); border: 0; background: var(--bg); color: var(--ink); padding: 0 16px; font-size: 14.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
 .attach-total { font-size: 12.5px; color: var(--mu); }
 .btn.att { position: relative; }
 .btn.att .cnt { position: absolute; top: 3px; right: 1px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ac); color: var(--on); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
-.files.out { margin: 10px 16px 0; background: var(--card); }
+.files.out { margin: 10px 20px 0; background: var(--bg); }
 .files.out .file { cursor: default; }
 .rm { width: 44px; height: 44px; margin: -6px -8px -6px 0; border: 0; background: transparent; color: var(--mu); display: flex; align-items: center; justify-content: center; border-radius: 22px; flex: none; }
 .note.warn { color: var(--wi); background: var(--wb); border-radius: 12px; padding: 8px 12px; margin: 8px 16px 0; }
 .dropzone { position: absolute; inset: 8px; z-index: 60; border: 2.5px dashed var(--at); border-radius: 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font: 700 20px var(--font-h); color: var(--at); pointer-events: none; }
-/* writing: the fields and the text are one plain sheet, edge to edge, like a letter (on a computer they are cards again) */
-.fields { margin: 10px 0 0; background: var(--card); overflow: hidden; border-top: var(--hair) solid var(--ln); }
+/* writing: the fields, the text and the files are one plain sheet, edge to edge, like a letter (a card on a computer). A new message fills the screen;
+   an answer is as tall as its text, with the message it answers under it. It all scrolls as one page. */
+.writing .scroll { display: flex; flex-direction: column; padding-bottom: 0; }
+.letter { flex: 1 0 auto; display: flex; flex-direction: column; margin-top: 10px; background: var(--card); border-top: var(--hair) solid var(--ln); }
+.answering .letter { flex: none; }
+.writing .scroll > :last-child { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+.writing.kb .scroll > :last-child { padding-bottom: 0; } /* the keyboard is where the bottom edge of the phone was */
+.fields { flex: none; }
 .f { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 20px; border-top: var(--hair) solid var(--ln); }
 .f:first-child { border-top: 0; } .f .k { width: 56px; font-size: 13.5px; color: var(--mu); flex: none; }
-.f input, .f select { flex: 1; min-width: 0; border: 0; background: transparent; height: 50px; outline: none; font-size: 16px; color: var(--ink); }
-.write { margin: 0; background: var(--card); padding: 6px 20px; border-top: var(--hair) solid var(--ln); border-bottom: var(--hair) solid var(--ln); }
-.write textarea { width: 100%; border: 0; background: transparent; min-height: 220px; outline: none; resize: none; line-height: 1.5; padding: 10px 0; }
-.sugg { margin: 8px 16px 0; background: var(--card); border-radius: var(--r-ctl); overflow: hidden; }
-.sg { display: flex; gap: 10px; align-items: center; padding: 8px 14px; min-height: 52px; border: 0; background: transparent; width: 100%; text-align: left; border-top: 1px solid var(--ln); }
+.f.slim { min-height: 40px; } .f.slim .ro { padding: 10px 0; }
+.f input, .f select { flex: 1; min-width: 0; border: 0; padding: 0; border-radius: 0; background: transparent; height: 50px; outline: none; font-size: 16px; color: var(--ink); }
+.f select { appearance: none; -webkit-appearance: none; padding-right: 26px; text-overflow: ellipsis; } .f select + .ic { width: 17px; height: 17px; margin-left: -27px; flex: none; color: var(--mu); pointer-events: none; }
+/* the text is laid out twice, on top of each other: once in the field, and once unseen, which makes the field as tall as its text */
+.write { flex: 1 0 auto; display: grid; padding: 0 20px; border-top: var(--hair) solid var(--ln); font-size: 16px; }
+.write textarea, .write .copy { grid-area: 1 / 1; width: 100%; min-width: 0; margin: 0; border: 0; padding: 14px 0 10px; font: inherit; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; }
+.write textarea { background: transparent; color: var(--ink); min-height: 150px; outline: none; resize: none; overflow: hidden; }
+.write .copy { visibility: hidden; pointer-events: none; }
+@supports (-webkit-touch-callout: none) { .write .copy { padding-inline: 3px; } } /* an iPhone draws the text of a field three pixels in from its edges */
+.sugg { border-top: var(--hair) solid var(--ln); background: var(--bg); }
+.sg { display: flex; gap: 10px; align-items: center; padding: 8px 20px; min-height: 52px; border: 0; background: transparent; width: 100%; text-align: left; border-top: 1px solid var(--ln); }
+.sg.on { background: color-mix(in srgb, var(--ac) 9%, var(--bg)); } .sg.on span { color: var(--ink); }
+/* the message being answered, under the text */
+.orig { flex: none; background: var(--card); border-top: var(--hair) solid var(--ln); }
+.orig-h { padding: 14px 20px 0; } .orig-h b { display: block; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; } .orig-h span { display: block; margin-top: 2px; font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
+.orig-h .orig-f .ic { display: inline-block; vertical-align: -2px; margin-right: 5px; }
+.orig .frame { width: calc(100% - 8px); margin: -2px 4px 0; } /* its words start where the words above it do */
+.orig .note { margin: 10px 20px 16px; }
 .sg:first-child { border-top: 0; } .sg b { display: block; font-size: 14.5px; } .sg span { font-size: 12.5px; color: var(--mu); }
 .send { position: relative; height: 40px; border-radius: 20px; border: 0; background: var(--ac); color: var(--on); padding: 0 18px; font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
 .send::after { content: ''; position: absolute; inset: -4px; }
@@ -464,8 +489,11 @@ body.resizing { cursor: col-resize; user-select: none; } body.resizing * { curso
 .post.wide .dsk-list .hd .h1 { font-size: 24px; }
 .post.wide .dsk-list .card { margin: 0; border-radius: 0; }
 .post.wide .dsk-list .sec { padding: 14px 20px 6px; }
-.post.wide .fields, .post.wide .write { margin: 12px 16px 0; border-radius: var(--r-card); border: 0; }
-.post.wide .write { margin-top: 10px; }
+/* writing on a computer: a card with air around it, the one it answers in a card of its own */
+.dsk-main .writing > .scroll > .letter { flex: 1 0 auto; } .dsk-main .writing.answering > .scroll > .letter { flex: none; }
+.dsk-main .writing > .scroll > .letter, .dsk-main .writing > .scroll > .orig { width: calc(100% - 32px); margin: 14px 0 0; border: 0; border-radius: var(--r-card); overflow: hidden; }
+.dsk-main .writing > .scroll > :last-child { margin-bottom: 16px; padding-bottom: 4px; }
+.dsk-main .answering .write textarea { min-height: 210px; }
 .post.wide .scrim { position: fixed; }
 .post.wide .sheet { position: fixed; left: 50%; top: 50%; bottom: auto; right: auto; width: min(480px, 92vw); max-height: 82vh; border-radius: 26px; padding-bottom: 18px; animation: pop .18s ease; transform: translate(-50%, -50%); }
 @keyframes pop { from { opacity: 0; transform: translate(-50%, -47%); } }
@@ -620,7 +648,7 @@ body.resizing { cursor: col-resize; user-select: none; } body.resizing * { curso
 .post.wide[data-look="calm"] .sec { background: var(--card); }
 .post.wide[data-look="calm"] .row.active { background: color-mix(in srgb, var(--ac) 11%, var(--card)); box-shadow: none; }
 .post.wide[data-look="calm"] .msg { box-shadow: inset 0 0 0 var(--hair) var(--ln); }
-.post.wide[data-look="calm"] .fields, .post.wide[data-look="calm"] .write { box-shadow: inset 0 0 0 var(--hair) var(--ln); }
+.post.wide[data-look="calm"] .letter, .post.wide[data-look="calm"] .orig { box-shadow: inset 0 0 0 var(--hair) var(--ln); }
 .post.wide[data-look="calm"] .dsk-main .pg > .nav { background: var(--card); }
 .post[data-look="calm"] .it.fr .cnt { color: var(--mu); font-weight: 400; }
 .post[data-look="calm"] .tg.dr { border-color: transparent; background: var(--tint); color: var(--ti); }
@@ -742,7 +770,7 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .fold .un { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); height: 30px; padding: 0 10px; font-size: 12.5px; background: var(--bg); box-shadow: none; z-index: 2; }
 .fold .un.on { background: var(--ink); }
 .post.wide .fold .un { right: 24px; }
-.find { padding-right: 96px; }
+button.find { padding-right: 96px; } /* room for Unread at its right */ div.find { padding-right: 5px; }
 .tabsfold.min { pointer-events: none; }
 .fold .un::after { content: ''; position: absolute; inset: -7px -6px; }
 .tabsfold { grid-template-columns: minmax(0, 1fr); } .tabsfold > div { min-width: 0; }
@@ -883,7 +911,7 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .chip.tap { position: relative; cursor: pointer; }
 .chip.tap::after { content: ''; position: absolute; inset: -8px -4px; }
 /* Dark mode: the mail's own white page is dimmed a little so it does not glare. */
-.post.dark .frame { filter: brightness(.9); }
+.post.dark .frame:not(.night) { filter: brightness(.9); }
 /* One mailbox only: "All accounts" is the only choice, so it is not lit like the selected folder above. */
 .sb-it.sel { color: var(--ink); }
 .tools .tool:not(.icon):not(.opt) { padding: 0 12px; }
@@ -928,7 +956,9 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 .set-one { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .set-one > .scroll { flex: 1; min-height: 0; }
 
-/* the screen lock and the cover that hides mail in the app switcher */
+/* the screen lock and the cover that hides mail in the app switcher. The app stays where it was underneath: not drawn, and out of reach (inert) */
+.inside { display: contents; }
+.inside[inert] { visibility: hidden; }
 .lockscreen { position: absolute; inset: 0; z-index: 200; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; }
 .lockscreen .mark { width: 76px; height: 76px; border-radius: 22px; background: var(--card); display: flex; align-items: center; justify-content: center; margin-bottom: 8px; box-shadow: var(--sh); }
 .lockscreen p { color: var(--mu); margin: 0; max-width: 300px; line-height: 1.45; }
@@ -946,16 +976,21 @@ body.dragging-mail .sb-it > * { pointer-events: none; }
 
 /* what Post has noticed about a message: a sender that pretends, trackers */
 .safety { margin: 12px 12px 0; display: flex; flex-direction: column; gap: 6px; }
-.sf { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: var(--r-ctl); font-size: 13.5px; line-height: 1.4; background: var(--bg); color: var(--mu); }
-.sf .ic { margin-top: 2px; }
+.sf { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r-ctl); font-size: 13.5px; line-height: 1.4; text-align: left; background: var(--bg); color: var(--mu); }
+.sf .ic { margin-top: 2px; } .sf > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sf.warn { background: var(--wb); color: var(--wi); font-weight: 600; }
-.sf.ok { background: var(--tint); color: var(--ti); }
-.linkto { display: block; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; margin-top: 6px; }
-
-/* what Post has noticed about a message: a sender that pretends, trackers */
-.safety { margin: 12px 12px 0; display: flex; flex-direction: column; gap: 6px; }
-.sf { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: var(--r-ctl); font-size: 13.5px; line-height: 1.4; background: var(--bg); color: var(--mu); }
-.sf .ic { margin-top: 2px; }
-.sf.warn { background: var(--wb); color: var(--wi); font-weight: 600; }
-.sf.ok { background: var(--tint); color: var(--ti); }
+/* The one slim line between a message's name and its text: what was blocked, and the button that goes with it. Always the same height, so the text under it stays where it is. */
+.pline { display: flex; align-items: center; height: 38px; margin: 12px 12px 0; border-radius: var(--r-ctl); background: var(--bg); color: var(--mu); font-size: 13px; }
+.pline + .pline { margin-top: 6px; }
+.pline .pl-t { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.pline .pl-t > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pline .pl-b { flex: none; height: 100%; padding: 0 14px 0 10px; border: 0; background: transparent; color: var(--at); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.pline button { position: relative; } .pline button::after { content: ''; position: absolute; inset: -4px 0; }
+@media (max-width: 359px) { .pline .more-w { display: none; } }
+.mh .s .det-btn.newbie { color: var(--at); font-weight: 600; }
+.det-acts { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 2px; } .det-acts .link { min-height: 40px; padding: 0; font-size: 13px; }
+/* More, in an open message: the four most used things side by side, the rest in the list under them. */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 16px 12px; }
+.tile { height: 66px; border: 0; border-radius: var(--r-ctl); background: var(--card); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; font-weight: 600; min-width: 0; }
+.tile .ic { width: 21px; height: 21px; color: var(--at); } .tile.on { background: var(--tint); color: var(--ti); }
 .linkto { display: block; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; margin-top: 6px; }

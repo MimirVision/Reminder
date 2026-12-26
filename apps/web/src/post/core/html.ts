@@ -2,6 +2,9 @@
 // Content-Security-Policy inside the page allows no scripts and, by default, no remote images (which is what tracking pixels are),
 // (3) the obvious dangerous tags are removed here too.
 
+import type { Ground } from './darkmail.ts';
+import { fontTagRules, grown, scaleText } from './textsize.ts';
+
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function textToHtml(text: string, o: { collapseQuotes?: boolean } = {}): string {
@@ -181,7 +184,17 @@ export function collapseQuoted(html: string): string {
   return out;
 }
 
-export interface FrameOptions { remoteImages: boolean; dark: boolean; /** Fold away the earlier messages a reply quotes. */ collapseQuotes?: boolean }
+export interface FrameOptions {
+  remoteImages: boolean;
+  /** Fold away the earlier messages a reply quotes. */
+  collapseQuotes?: boolean;
+  /** The colours of a dark page, for a message whose own colours have been made to fit it (see darkmail.ts). Left out: the white page mail is written for. */
+  ground?: Ground;
+  /** How much bigger or smaller than it was written the text is shown (1: as written). */
+  scale?: number;
+}
+
+const PAPER: Ground = { bg: '#fff', ink: '#1E2430', mu: '#5B6472', line: '#D5D9E0', chip: '#E9ECF1', link: '#1F5FBF' };
 
 /**
  * The full document for the iframe's srcdoc. Links open in a new tab; nothing can run. The message sits in two boxes (`#pw`, `#pwi`) so the
@@ -190,10 +203,13 @@ export interface FrameOptions { remoteImages: boolean; dark: boolean; /** Fold a
 export function frameDocument(bodyHtml: string, o: FrameOptions): string {
   const img = o.remoteImages ? "img-src data: https: http:;" : 'img-src data:;';
   const csp = `default-src 'none'; ${img} style-src 'unsafe-inline'; font-src data:;`;
+  const g = o.ground ?? PAPER, k = o.scale ?? 1;
+  // On paper a dark page would print as light text on white, so it is printed the way it was before: black.
+  const print = o.ground ? '@media print{html{color-scheme:light}body,body *{color:#000!important;background:transparent!important}}' : '';
   // A picture never grows past the page. Its height is left to the sender here, because a spacer picture stretched to a size must stay that
   // size; the page corrects pictures that were squeezed (see `unsqueeze` in Reader).
-  const css = `html{color-scheme:light}body{margin:0;padding:14px 16px;font:15px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:#1E2430;background:#fff;word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:#1F5FBF}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #D5D9E0;color:#5B6472}pre{white-space:pre-wrap}details.pq>summary{list-style:none;display:inline-block;cursor:pointer;margin:6px 0;padding:1px 12px;border-radius:12px;background:#E9ECF1;color:#5B6472;font:600 12.5px/1.6 -apple-system,system-ui,sans-serif}details.pq>summary::-webkit-details-marker{display:none}details.pq>summary::before{content:'Show quoted text'}details.pq[open]>summary::before{content:'Hide quoted text'}details.pq[open]>summary{margin-bottom:8px}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden}'}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(o.collapseQuotes ? collapseQuoted(bodyHtml) : bodyHtml))}</div></div></body></html>`;
+  const css = `html{color-scheme:${o.ground ? 'dark' : 'light'}}body{margin:0;padding:14px 16px;font:${grown(15, k)}px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:${g.ink};background:${g.bg};word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:${g.link}}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid ${g.line};color:${g.mu}}pre{white-space:pre-wrap}details.pq>summary{list-style:none;display:inline-block;cursor:pointer;margin:6px 0;padding:1px 12px;border-radius:12px;background:${g.chip};color:${g.mu};font:600 12.5px/1.6 -apple-system,system-ui,sans-serif}details.pq>summary::-webkit-details-marker{display:none}details.pq>summary::before{content:'Show quoted text'}details.pq[open]>summary::before{content:'Hide quoted text'}details.pq[open]>summary{margin-bottom:8px}${fontTagRules(k)}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden;max-height:48px!important}'}${print}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(scaleText(o.collapseQuotes ? collapseQuoted(bodyHtml) : bodyHtml, k)))}</div></div></body></html>`;
 }
 
 // ---- messages that are only pictures --------------------------------------------------------------------------------------------------

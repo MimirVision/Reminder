@@ -45,12 +45,12 @@ export function Privacy({ s }: { s: State }) {
         <div className="lbl">What a sender can learn</div>
         <div className="card">
           <div className="it"><span className="ico"><Icon n="eye" /></span>Block remote images<Switch on={s.settings.blockImages} onChange={(v) => set({ blockImages: v })} label="Block remote images" /></div>
+          {s.settings.trustedImageSenders.length > 0 && <div className="it"><span className="ico"><Icon n="check" /></span><span className="rw">Always shown<small>from {things(s.settings.trustedImageSenders.length, 'sender')}</small></span><button type="button" className="link it-link" onClick={() => set({ trustedImageSenders: [] })}>Forget all</button></div>}
           <div className="it"><span className="ico"><Icon n="ban" /></span>Take tracking out of links<Switch on={s.settings.cleanLinks} onChange={(v) => set({ cleanLinks: v })} label="Take tracking out of links" /></div>
           <div className="it"><span className="ico"><Icon n="mail" /></span>Send read receipts<span className="v">Never</span></div>
           <div className="it"><span className="ico"><Icon n="edit" /></span>Add “Sent from Post”<span className="v">Never</span></div>
         </div>
-        <Hint short="Pictures tell senders you opened a mail; links tell them what you clicked.">Pictures from the internet are how a sender sees that you opened a mail, and when. They stay blocked until you tap Load once. Links often carry a code (utm_source, fbclid, mc_eid and the like) that says who you are; with this on, Post takes the codes out before you tap. A message that has a tracker says so at the top.</Hint>
-        {s.settings.trustedImageSenders.length > 0 && <div className="card"><div className="it">Images always load from {s.settings.trustedImageSenders.length} sender{s.settings.trustedImageSenders.length === 1 ? '' : 's'}<button className="btn plain" onClick={() => set({ trustedImageSenders: [] })}>Forget all</button></div></div>}
+        <Hint short="Pictures tell senders you opened a mail; links tell them what you clicked.">Pictures from the internet are how a sender sees that you opened a mail, and when. They stay blocked until you tap Show, and those that are only there to follow you are never loaded. Links often carry a code (utm_source, fbclid, mc_eid and the like) that says who you are; with this on, Post takes the codes out before you tap. A message that has a tracker says so.</Hint>
 
         <div className="lbl">Kept away so far</div>
         <div className="card">
@@ -61,6 +61,7 @@ export function Privacy({ s }: { s: State }) {
         <div className="lbl">Links and senders</div>
         <div className="card">
           <div className="it"><span className="ico"><Icon n="warn" /></span>Check links before opening<Switch on={s.settings.warnLinks} onChange={(v) => set({ warnLinks: v })} label="Check links before opening" /></div>
+          {s.settings.fineSenders.length > 0 && <div className="it"><span className="ico"><Icon n="check" /></span><span className="rw">Never warned about<small>{things(s.settings.fineSenders.length, 'sender')} you said {s.settings.fineSenders.length === 1 ? 'is' : 'are'} fine</small></span><button type="button" className="link it-link" onClick={() => set({ fineSenders: [] })}>Forget all</button></div>}
         </div>
         <Hint short="A link that says one place and goes to another is stopped.">A link that says paypal.com and goes somewhere else, an address with a name before an @ (a trick to look like another site), a bare number address and look-alike letters are stopped with a question before they open. A message from a name that pretends to be a company or another address gets a warning at the top. Nothing is hidden or moved because of it.</Hint>
 

@@ -222,10 +222,11 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
   const holds = infos.length ? infos.reduce((n, f) => n + f.total, 0) : null;
   const busy = !!s.erasing;
 
-  const local = target.kind === 'drafts' ? c.loadDraft() : null;
+  // What was begun here and not sent: the new message, and every answer. (Edits to a draft that is at Outlook are not a message of their own: they come back when the draft is opened.)
   const sig = (s.settings.signature ?? '').trim();
-  // Edits to a draft that is at Outlook are not a message of their own: they come back when the draft is opened.
-  const unsent = local && local.mode !== 'draft' && (!target.account || local.account === target.account) && (local.to.trim() || local.cc.trim() || local.subject.trim() || (local.body.trim() && local.body.trim() !== sig)) ? local : null;
+  const begun = target.kind === 'drafts' ? [c.loadDraft(), ...c.answersKept()] : [];
+  const unsent = begun.filter((d): d is Draft => !!d && d.mode !== 'draft' && (!target.account || d.account === target.account)
+    && (d.mode !== 'new' ? !!d.body.trim() && d.body.trim() !== sig : !!(d.to.trim() || d.cc.trim() || d.subject.trim() || (d.body.trim() && d.body.trim() !== sig))));
 
   const failedNow = v?.state === 'failed';
   const noNet = v?.error === 'No connection.';
@@ -254,18 +255,20 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
             <button disabled={busy} aria-label={`Empty ${title}`} onClick={() => setErase('all')}>Empty</button>
           </div>
         )}
-        {unsent && (
+        {unsent.length > 0 && (
           <section>
             <div className="sec">On this phone</div>
             <div className="card">
-              <button type="button" className="row" onClick={() => go(unsentRoute(unsent))} aria-label={`Unsent message: ${unsent.subject.trim() || 'no subject'}`}>
-                <div className="avw"><div className="av sq"><Icon n="edit" size={18} /></div></div>
-                <span className="rb">
-                  <span className="r1"><span className="who">{unsent.subject.trim() || '(no subject)'}</span><span className="tg dr">Not in Outlook yet</span></span>
-                  <span className="sj">{unsent.to.trim() ? `To: ${unsent.to.trim()}` : 'No recipient yet'}</span>
-                  <span className="r1"><span className="pv">{unsent.body.replace(/\s+/g, ' ').trim()}</span></span>
-                </span>
-              </button>
+              {unsent.map((d) => (
+                <button key={`${d.mode}|${d.account}|${d.replyTo ?? ''}`} type="button" className="row" onClick={() => go(unsentRoute(d))} aria-label={`Unsent message: ${d.subject.trim() || 'no subject'}`}>
+                  <div className="avw"><div className="av sq"><Icon n={d.mode === 'new' ? 'edit' : d.mode === 'forward' ? 'forward' : 'reply'} size={18} /></div></div>
+                  <span className="rb">
+                    <span className="r1"><span className="who">{d.subject.trim() || '(no subject)'}</span><span className="tg dr">Not in Outlook yet</span></span>
+                    <span className="sj">{d.to.trim() ? `To: ${d.to.trim()}` : 'No recipient yet'}</span>
+                    <span className="r1"><span className="pv">{d.body.replace(/\s+/g, ' ').trim()}</span></span>
+                  </span>
+                </button>
+              ))}
             </div>
           </section>
         )}
@@ -286,7 +289,7 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
           </section>
         ))}
         {v?.more && <div ref={sentinel}>{v.paging ? <p className="note" role="status" style={{ textAlign: 'center', margin: '16px 0' }}>Reading more…</p> : <button className="more" onClick={() => void c.moreInFolder()}>Show more</button>}</div>}
-        {v && v.state === 'ready' && !items.length && !unsent && <div className="empty"><EmptyIcon n={FOLDER_ICON[target.kind] ?? 'folder'} /><span className="big">{EMPTY[target.kind][0]}</span>{EMPTY[target.kind][1]}</div>}
+        {v && v.state === 'ready' && !items.length && !unsent.length && <div className="empty"><EmptyIcon n={FOLDER_ICON[target.kind] ?? 'folder'} /><span className="big">{EMPTY[target.kind][0]}</span>{EMPTY[target.kind][1]}</div>}
         {v && failedNow && (
           <div className="empty">
             <span className="big">{noNet ? 'No connection' : `Could not open ${title}`}</span>

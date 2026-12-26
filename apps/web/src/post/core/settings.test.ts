@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STARTER_SNIPPETS, readSnippets, ACCENTS, ACCOUNT_COLOURS, DEFAULT_SETTINGS, LOOKS, LOOK_ACCENT, accountColour, avatarTone, lookChange, loadSettings, themeVars } from './settings.ts';
+import { TEXT_SCALE, TEXT_SIZES, STARTER_SNIPPETS, readSnippets, ACCENTS, ACCOUNT_COLOURS, DEFAULT_SETTINGS, LOOKS, LOOK_ACCENT, accountColour, avatarTone, lookChange, loadSettings, themeVars } from './settings.ts';
 import { AVATAR_HUES } from './format.ts';
 
 const lum = (hex: string) => {
@@ -149,4 +149,15 @@ test('quick replies are read back with a name and a text each, no empties, no re
   assert.equal(readSnippets(Array.from({ length: 30 }, (_, i) => ({ name: `n${i}`, text: 't' }))).length, 12);
   assert.equal(readSnippets([{ name: 'x'.repeat(100), text: 'y'.repeat(5000) }])[0].name.length, 40);
   assert.equal(readSnippets([{ name: 'x', text: 'y'.repeat(5000) }])[0].text.length, 2000);
+});
+
+test('text size, dark mail and the senders you said are fine are read back safely', () => {
+  assert.deepEqual([DEFAULT_SETTINGS.textSize, DEFAULT_SETTINGS.darkMail, DEFAULT_SETTINGS.fineSenders], ['normal', true, []]);
+  assert.equal(loadSettings({ textSize: 'larger' }).textSize, 'larger');
+  assert.equal(loadSettings({ textSize: 'huge' }).textSize, 'normal');
+  assert.equal(loadSettings({ darkMail: false }).darkMail, false);
+  assert.equal(loadSettings({}).darkMail, true);
+  assert.deepEqual(loadSettings({ fineSenders: ['Ola@Firma.no', 'ola@firma.no', 7, 'nobody'] }).fineSenders, ['ola@firma.no']);
+  assert.deepEqual(loadSettings({ fineSenders: 'x@y.no' }).fineSenders, []);
+  for (const [size] of TEXT_SIZES) assert.ok(TEXT_SCALE[size] >= 0.9 && TEXT_SCALE[size] <= 1.5, size);
 });

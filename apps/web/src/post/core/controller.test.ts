@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUpList, cleanUpThreads, createController, mailCounts, replyLaterThreads, triageThreads, visibleMail, visibleThreads, type Deps } from './controller.ts';
+import { answerPlace, cleanUpList, cleanUpThreads, createController, mailCounts, replyLaterThreads, triageThreads, visibleMail, visibleThreads, type Deps } from './controller.ts';
 import { memoryStore, type Store } from './store.ts';
 import { rulesDigest } from './classify.ts';
 
@@ -602,21 +602,22 @@ test('search: local first, then older mail from Outlook, without duplicates', as
   await c.init();
   assert.equal(c.searchLocal('faktura').length, 1);
   const remote = await c.searchRemote('faktura');
-  assert.deepEqual(remote.map((m) => m.id), ['old1']);
+  assert.deepEqual(remote.mail.map((m) => m.id), ['1', 'old1'], 'newest first; the one on the phone is the phone\'s own');
+  assert.equal(remote.mail[0], c.searchLocal('faktura')[0]);
 });
 
 test('search beyond the phone: Outlook is asked for the words only, and Post\'s own filters apply to what comes back', async () => {
   const w = world();
   const { c } = make(w);
   await c.init();
-  assert.deepEqual((await c.searchRemote('faktura after:2026-01-01')).map((m) => m.id), [], 'the 2025 message is before the limit');
-  assert.deepEqual((await c.searchRemote('faktura before:2026-01-01')).map((m) => m.id), ['old1']);
-  assert.deepEqual((await c.searchRemote('"faktura" is:read')).length, 0, 'is:read: the old message has not been read');
+  assert.deepEqual((await c.searchRemote('faktura after:2026-01-01')).mail.map((m) => m.id), [], 'the 2025 message is before the limit');
+  assert.deepEqual((await c.searchRemote('faktura before:2026-01-01')).mail.map((m) => m.id), ['old1']);
+  assert.deepEqual((await c.searchRemote('"faktura" is:read')).mail.length, 0, 'is:read: the old message has not been read');
   const asked = w.log.filter((l) => l.startsWith('graph search')).join('\n');
-  assert.ok(asked.includes('$search="faktura"'), asked);
-  assert.ok(!/after:|before:|is:/.test(asked), 'no Post operator reaches Outlook: ' + asked);
+  assert.ok(decodeURIComponent(asked).includes('$search="faktura* AND received>=2025-12-31"'), decodeURIComponent(asked));
+  assert.ok(!/after:|before:|is:/.test(decodeURIComponent(asked)), 'no Post operator reaches Outlook: ' + asked);
   w.log.length = 0;
-  assert.deepEqual(await c.searchRemote('is:unread'), [], 'only filters, no words: nothing to ask Outlook');
+  assert.deepEqual((await c.searchRemote('is:unread')).mail, [], 'only filters, no words: nothing to ask Outlook');
   assert.equal(w.log.filter((l) => l.startsWith('graph search')).length, 0);
 });
 
@@ -1353,7 +1354,7 @@ test('search in Outlook: what it finds can be opened, and acted on only as far a
   const w = world(); w.add('1', { subject: 'Faktura oktober' });
   const { c } = make(w);
   await c.init();
-  const [old] = await c.searchRemote('faktura');
+  const old = (await c.searchRemote('faktura')).mail.find((m) => m.id === 'old1')!;
   assert.equal(c.remoteMail(ME, old.id)?.subject, 'Gammel faktura');
   assert.equal(c.remoteMail(ME, 'nope'), undefined);
   assert.equal((await c.openBody(old)).contentType, 'html');
@@ -1625,9 +1626,43 @@ test('sending: a reply whose message is really gone (nobody is moving it) is han
   await c.send({ account: ME, kind: 'reply', to: ['anna@x.no'], cc: [], subject: 'Re', body: 'Ja', replyTo: 'm1' });
   w.flags.moved.add('m1');                      // deleted somewhere else
   advance(11_000); await c.flushOutbox();
-  assert.equal(c.loadDraft()!.subject, 'Re');
+  assert.equal(c.loadDraft(answerPlace('reply', ME, 'm1'))!.subject, 'Re');
+  assert.deepEqual(c.answersKept().map((d) => [d.mode, d.replyTo, d.body]), [['reply', 'm1', 'Ja']], 'and it is listed among the drafts');
   assert.deepEqual(await outboxOf(store), []);
   assert.match(c.getState().toast!.text, /Could not send/);
+});
+
+test('writing: a new message and every answer have a place of their own; sending, undoing or throwing away one never touches the others', async () => {
+  const w = world(); w.add('m1'); w.add('m2');
+  const { c, advance } = make(w);
+  await c.init();
+  const at1 = answerPlace('reply', ME, 'm1'), at2 = answerPlace('forward', ME, 'm2');
+  const fresh = { account: ME, to: 'anna@x.no', cc: '', subject: 'Viktig', body: 'En lang tekst', mode: 'new' as const };
+  c.saveDraft(fresh); await c.saveDraftFiles([out('plan.pdf', 5)]);
+  c.saveDraft({ account: ME, to: 'ola@x.no', cc: '', subject: 'Re', body: 'Ja', mode: 'reply', replyTo: 'm1' }, at1); await c.saveDraftFiles([out('svar.pdf', 3)], at1);
+  advance(1000);
+  c.saveDraft({ account: ME, to: 'per@x.no', cc: '', subject: 'Fwd', body: 'Se her', mode: 'forward', replyTo: 'm2' }, at2);
+  const untouched = async () => { assert.equal(c.loadDraft()?.body, 'En lang tekst'); assert.deepEqual((await c.loadDraftFiles()).map((f) => f.name), ['plan.pdf']); };
+  await untouched();
+  assert.deepEqual(c.answersKept().map((d) => d.subject), ['Fwd', 'Re'], 'the latest first, and not the new message');
+  await c.send({ account: ME, kind: 'reply', to: ['ola@x.no'], cc: [], subject: 'Re', body: 'Ja', replyTo: 'm1' }, await c.loadDraftFiles(at1));
+  assert.equal(c.loadDraft(at1), null); assert.equal(c.loadDraft(at2)?.body, 'Se her'); await untouched();
+  await c.cancelSend(c.getState().outbox[0].id);
+  assert.equal(c.loadDraft(at1)?.body, 'Ja', 'Undo brings the answer back to its own place'); assert.deepEqual((await c.loadDraftFiles(at1)).map((f) => f.name), ['svar.pdf']); await untouched();
+  c.saveDraft(null, at2);
+  assert.deepEqual(c.answersKept().map((d) => d.subject), ['Re']); await untouched();
+});
+
+test('an answer kept from before, in the one place there was, is moved to its own with its files', async () => {
+  const w = world(); w.add('m1');
+  const first = make(w);
+  first.kv.set('post.draft', JSON.stringify({ account: ME, to: 'ola@x.no', cc: '', subject: 'Re', body: 'halvferdig', mode: 'reply', replyTo: 'm1' }));
+  await first.store.setMeta('draft-files', [out('a.pdf', 4)]);
+  await first.c.init();
+  assert.equal(first.c.loadDraft(), null);
+  assert.equal(first.c.loadDraft(answerPlace('reply', ME, 'm1'))?.body, 'halvferdig');
+  assert.deepEqual((await first.c.loadDraftFiles(answerPlace('reply', ME, 'm1'))).map((f) => f.name), ['a.pdf']);
+  assert.deepEqual(await first.c.loadDraftFiles(), []);
 });
 
 test('leaving: what waits for its undo time goes at once, and Undo then says it is too late', async () => {

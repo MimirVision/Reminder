@@ -1,27 +1,37 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { keepSpot, spotOf } from './scrollMemory.ts';
-import type { State } from '../core/controller.ts';
-import { replyLaterThreads } from '../core/controller.ts';
+import type { Found, State } from '../core/controller.ts';
+import { replyLaterThreads, SEARCH_TOP_MAX } from '../core/controller.ts';
 import { ARCHIVE_WAY, DELETE_WAY, FOLDER_NAME, placeActions } from '../core/folders.ts';
+import { outlookQuery } from '../core/search.ts';
 import type { FolderKind, Mail } from '../core/types.ts';
 import { EmptyIcon, Icon } from './ui.tsx';
 import { Row, SwipeRow } from './Inbox.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { useCarry } from './Carry.tsx';
 import { Tabs } from './Tabs.tsx';
-import { keepSearch, openedFromSearch, searchKept, touchSearch } from './searchKeep.ts';
+import { keepSearch, openedFromSearch, searchKept, touchSearch, type Answer } from './searchKeep.ts';
 import { forgetSearch, forgetSearches, loadRecent, rememberSearch } from './recent.ts';
 import { go, openMail, useC, useNow } from './ctx.tsx';
 
 const TIPS = ['from:anna', 'is:unread', 'has:attachment', 'in:promotions', 'subject:faktura', 'after:2026-10', 'before:30d', 'account:work'];
 
+/** How long after the last letter Outlook is asked (Enter asks at once). */
+const ASK_AFTER_MS = 450;
+
+/**
+ * Search. The inbox on this phone answers while you type; the rest (every folder of every mailbox, and the text inside the messages) is asked at
+ * Outlook by itself as soon as you stop, and comes in under it.
+ */
 export function Search({ s, q: initial, pane = false }: { s: State; q: string; pane?: boolean }) {
   const c = useC();
   const back = searchKept(); // the search you left to read a result
   const [q, setQ] = useState(initial || back?.q || '');
-  const [remote, setRemote] = useState<Mail[] | null>(back && back.q === (initial || back.q) ? back.remote : null);
+  const [answer, setAnswer] = useState<Answer | null>(back && back.q === (initial || back.q) ? back.remote : null);
   const was = useRef(q);
-  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const turn = useRef(0);   // only the answer to the last question counts: an earlier one may come later
+  const due = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); // Outlook is about to be asked
   const ref = useRef<HTMLInputElement>(null);
   const [recent, setRecent] = useState<string[]>(loadRecent);
   // Back from a result, the results are where they were left.
@@ -37,13 +47,42 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
   const [moving, setMoving] = useState(false);
   const carried = useRef<Mail[]>([]);
   useEffect(() => { ref.current?.focus(); }, []);
+  useEffect(() => { void c.loadFolders(); }, [c]); // the results say which folder they are in
   useEffect(() => {
-    if (was.current !== q) { was.current = q; setRemote(null); setGone(new Set()); setSelecting(false); setPicked(new Set()); }
+    if (was.current !== q) { was.current = q; setGone(new Set()); setSelecting(false); setPicked(new Set()); }
   }, [q]);
-  useEffect(() => { keepSearch(q, remote); }, [q, remote]);
+  const term = q.trim();
+  const words = outlookQuery(term);
+  const can = words.plain.length > 1 || (!words.plain && !!words.query); // one letter, or only is:unread, is nothing Outlook can look for
+  const ask = async (top?: number) => {
+    clearTimeout(due.current); due.current = undefined;
+    const mine = ++turn.current;
+    setAsking(true);
+    const r = await c.searchRemote(term, top).catch((): Found => ({ mail: [], failed: s.accounts.map((a) => a.label), more: false, top: top ?? 25, at: 0 }));
+    if (turn.current === mine) { setAnswer({ ...r, q: term }); setAsking(false); }
+  };
+  useEffect(() => {
+    setAsking(false);
+    if (can && s.online && answer?.q !== term) due.current = setTimeout(() => void ask(), ASK_AFTER_MS);
+    return () => { clearTimeout(due.current); due.current = undefined; turn.current++; };
+  }, [term, s.online]); // eslint-disable-line react-hooks/exhaustive-deps
+  const current = answer?.q === term;
+  const looking = asking || (can && s.online && !current);
+  // While more is typed, what was found for the shorter word stays until the new answer is there, so the list does not blink.
+  const showing = answer && (current || (looking && term.startsWith(answer.q))) ? answer : null;
+  useEffect(() => { keepSearch(q, current ? answer : null); }, [q, answer]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = () => touchSearch(); const v = () => { if (document.visibilityState === 'hidden') t(); }; document.addEventListener('visibilitychange', v); return () => { document.removeEventListener('visibilitychange', v); t(); }; }, []);
-  const local = q.trim() ? c.searchLocal(q) : [];
-  const older = (remote ?? []).filter((m) => !gone.has(m.key));
+  const local = term ? c.searchLocal(q).filter((m) => !gone.has(m.key)) : [];
+  // What Outlook found, as it is now (read, flagged), without what has been moved or deleted since.
+  const inbox = new Map(s.mail.map((m) => [m.key, m])), here = new Set(local.map((m) => m.key));
+  const older = (showing?.mail ?? []).flatMap((m) => {
+    if (gone.has(m.key) || here.has(m.key)) return [];
+    const live = inbox.get(m.key);
+    if (live) return [live];
+    return m.folder === 'inbox' || c.movedSince(m.key, showing!.at) ? [] : [c.remoteMail(m.account, m.id) ?? m];
+  });
+  // Once a move has been made, the lists above know; and that it is back, after Undo.
+  useEffect(() => { setGone((p) => { const n = new Set([...p].filter((k) => !c.movedSince(k, showing?.at ?? 0))); return n.size === p.size ? p : n; }); }, [s, gone]); // eslint-disable-line react-hooks/exhaustive-deps
   const hide = (rows: Mail[]) => setGone((p) => new Set([...p, ...rows.map((m) => m.key)]));
   const cr = useCarry(s, () => { hide(carried.current); exit(); });
   const kindOf = (m: Mail): FolderKind => m.fk ?? c.folderOf(m)?.kind ?? 'inbox';
@@ -75,14 +114,15 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
       </SwipeRow>
     );
   };
-  const askOutlook = async () => { setRecent(rememberSearch(q)); setBusy(true); try { setRemote(await c.searchRemote(q)); } finally { setBusy(false); } };
+  const failed = current ? answer.failed : [];
+  const none = failed.length > 0 && failed.length === s.accounts.length;
 
   return (
     <div className="pg">
       <div className="nav" style={{ paddingBottom: 4 }}>
         <div className="find" style={{ margin: 0, flex: 1, minWidth: 0, width: 'auto', color: 'var(--ink)' }}>
           <Icon n="search" />
-          <input ref={ref} aria-label="Search mail" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) { setRecent(rememberSearch(q)); ref.current?.blur(); } }} placeholder="Search mail" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', height: 44 }} />
+          <input ref={ref} aria-label="Search mail" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && term) { setRecent(rememberSearch(q)); ref.current?.blur(); if (due.current !== undefined) void ask(); } }} placeholder="Search mail" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', height: 44 }} />
           {q && <button className="btn plain" style={{ width: 32, height: 32 }} aria-label="Clear" onClick={() => { setQ(''); ref.current?.focus(); }}><Icon n="x" size={18} /></button>}
         </div>
         {everything.length > 0 && <button className="btn" aria-label={selecting ? 'Done selecting' : 'Select messages'} onClick={() => { if (selecting) exit(); else { ref.current?.blur(); setSelecting(true); } }}><Icon n={selecting ? 'x' : 'select'} /></button>}
@@ -105,19 +145,20 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
             )}
             <div className="lbl">Try</div>
             <div className="pills" style={{ flexWrap: 'wrap', overflow: 'visible' }}>{TIPS.map((t) => <button key={t} className="pill" onClick={() => { setQ((x) => `${x}${x && !x.endsWith(' ') ? ' ' : ''}${t}${t.endsWith(':') ? '' : ' '}`); ref.current?.focus(); }}>{t}</button>)}</div>
-            <p className="note">Search runs on this phone, so it is instant and works offline. It understands æ ø å. Use the button under the results to search all of Outlook.</p>
+            <p className="note">Everything is searched: your inbox at once, then every folder and the text inside the messages. Without a connection only the inbox on this {pane ? 'computer' : 'phone'} is searched.</p>
           </>
         )}
         {q.trim() && (
           <>
-            <div className="sec">{local.length ? `${local.length} on this phone` : 'Nothing on this phone'}</div>
-            {local.length > 0 && <div className="card">{local.map((m) => result(m))}</div>}
-            {remote === null ? <button className="more" disabled={busy} onClick={() => void askOutlook()}>{busy ? 'Searching Outlook…' : 'Search all of Outlook'}</button> : (
-              <>
-                <div className="sec">{older.length ? 'Older, from Outlook' : 'Nothing older in Outlook'}</div>
-                {older.length > 0 && <div className="card">{older.map((m) => result(m, placeOf(m)))}</div>}
-              </>
-            )}
+            {local.length > 0 && <><div className="sec">In your inbox</div><div className="card">{local.map((m) => result(m))}</div></>}
+            {older.length > 0 && <><div className="sec">{local.length ? 'More from all your mail' : 'From all your mail'}</div><div className={`card${current ? '' : ' stale'}`} aria-busy={!current}>{older.map((m) => result(m, placeOf(m)))}</div></>}
+            <div role="status">
+              {looking ? <p className="finding"><i className="spin" />Searching all your mail…</p>
+                : !s.online && can && !current ? <p className="finding"><Icon n="warn" size={18} /><span>No connection, so only your inbox was searched. The rest follows by itself.</span></p>
+                  : failed.length > 0 && <p className="finding"><Icon n="warn" size={18} /><span>{none ? 'Outlook could not be asked just now, so only your inbox was searched.' : `Could not search ${failed.join(' and ')}.`}</span><button type="button" className="link" onClick={() => void ask(answer!.top)}>Try again</button></p>}
+              {!looking && !local.length && !older.length && !none && (s.online || !can) && !answer?.more && <div className="empty"><EmptyIcon n="search" /><span className="big">No mail found</span>{can ? <>Nothing matches “{term}”.</> : 'Nothing in your inbox matches this.'}</div>}
+            </div>
+            {!looking && current && answer.more && <button className="more" onClick={() => void ask(Math.min(SEARCH_TOP_MAX, answer.top * 4))}>Show more</button>}
           </>
         )}
       </div>

@@ -99,10 +99,11 @@ test('sendMail builds recipients and saves to sent items', async () => {
   assert.deepEqual(b.message.bccRecipients, []);
 });
 
-test('search strips quotes so the query cannot break out of $search', async () => {
+test('quotes inside a search are marked, so the query cannot break out of $search', async () => {
   const { g, calls } = setup([res(200, { value: [] })]);
-  await g.search('he"llo');
-  assert.match(calls[0].url, /\$search="hello"/);
+  await g.search('"stor regning" & a\\');
+  assert.equal(new URL(calls[0].url).searchParams.get('$search'), '"\\"stor regning\\" & a\\\\"');
+  assert.equal(new URL(calls[0].url).searchParams.get('$top'), '25');
 });
 
 test('attachmentBlob decodes base64', async () => {
@@ -123,9 +124,27 @@ test('sentRecipients collects each address you have written to once, in lower ca
     res(200, { value: [msg('Anna@X.no', 'per@x.no'), msg('anna@x.no')], '@odata.nextLink': 'https://graph/next?p=2' }),
     res(200, { value: [msg('kari@x.no', 'not-an-address', '')] }),
   ]);
-  assert.deepEqual((await g.sentRecipients()).sort(), ['anna@x.no', 'cc@x.no', 'kari@x.no', 'per@x.no']);
+  assert.deepEqual((await g.sentRecipients()).map((p) => p.address).sort(), ['anna@x.no', 'cc@x.no', 'kari@x.no', 'per@x.no']);
   assert.match(calls[0].url, /mailFolders\/sentitems\/messages\?\$select=toRecipients,ccRecipients&\$orderby=sentDateTime desc&\$top=100/);
   assert.equal(calls[1].url, 'https://graph/next?p=2');
+});
+
+test('sentRecipients keeps the names Outlook gives, and does not take an address for a name', async () => {
+  const to = (name: string, address: string) => ({ emailAddress: { name, address } });
+  const { g } = setup([res(200, { value: [{ toRecipients: [to('per@x.no', 'per@x.no'), to('Kari Johansen', 'kj82@x.no')] }, { toRecipients: [to('Per Olsen', 'per@x.no'), to('', 'uten@x.no')] }] })]);
+  assert.deepEqual(await g.sentRecipients(), [{ address: 'per@x.no', name: 'Per Olsen' }, { address: 'kj82@x.no', name: 'Kari Johansen' }, { address: 'uten@x.no', name: '' }]);
+});
+
+test('earlierFrom: whether the mailbox holds older mail from an address, whatever folder it is in', async () => {
+  const row = (address: string, at: string) => ({ id: at, receivedDateTime: at, from: { emailAddress: { address } } });
+  const ask = async (rows: unknown[]) => { const { g, calls } = setup([res(200, { value: rows })]); return { said: await g.earlierFrom('Ola@X.no', '2026-12-20T10:00:00Z'), url: decodeURIComponent(calls[0].url) }; };
+  const old = await ask([row('ola@x.no', '2026-12-20T10:00:00Z'), row('OLA@x.no', '2026-03-01T10:00:00Z')]);
+  assert.equal(old.said, true);
+  assert.match(old.url, /\/me\/messages\?\$search="from:ola@x\.no"&\$top=10&\$select=id,receivedDateTime,from$/);
+  assert.equal((await ask([row('ola@x.no', '2026-12-20T10:00:00Z')])).said, false, 'only the message itself');
+  assert.equal((await ask([])).said, false);
+  assert.equal((await ask([row('nola@x.no', '2026-03-01T10:00:00Z')])).said, false, 'the search is loose: somebody else does not count');
+  assert.equal((await ask(Array.from({ length: 10 }, (_, i) => row('ola@x.no', `2026-12-2${i % 9 + 1}T10:00:00Z`)))).said, null, 'ten later ones: it cannot be told');
 });
 
 test('sentRecipients stops after the pages it was asked for', async () => {
@@ -236,6 +255,13 @@ test('a reply, a reply all and a forward are made with their own calls, so the c
   await fwd.g.deliver({ kind: 'forward', replyTo: 'o', to: ['z@y.no'], body: 'se her' }, [file('f.pdf', 10)]);
   assert.deepEqual(steps(fwd.calls), ['POST /me/messages/o/createForward', 'POST /me/messages/F1/attachments', 'POST /me/messages/F1/send']);
   assert.deepEqual(JSON.parse(String(fwd.calls[0].init.body)), { comment: 'se her', toRecipients: [{ emailAddress: { address: 'z@y.no' } }] });
+});
+
+test('a forward is called what was typed as its subject, set before it is sent', async () => {
+  const { g, calls } = setup([res(201, { id: 'F1' }), res(200, {}), res(202)]);
+  await g.deliver({ kind: 'forward', replyTo: 'o', to: ['z@y.no'], body: '', subject: 'Se på dette' });
+  assert.deepEqual(steps(calls), ['POST /me/messages/o/createForward', 'PATCH /me/messages/F1', 'POST /me/messages/F1/send']);
+  assert.deepEqual(JSON.parse(String(calls[1].init.body)), { subject: 'Se på dette' });
 });
 
 test('people typed on a reply (Cc, Bcc, more To) come on top of the ones Outlook put on it, and nobody is taken off', async () => {

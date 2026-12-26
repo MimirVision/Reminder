@@ -15,6 +15,13 @@ export async function lockSupported(): Promise<boolean> {
   } catch { return false; }
 }
 
+// Opening Post means "I have looked", and that clears the number on the icon. While Post is locked nothing has been looked at yet, so it waits until it is opened.
+let shut = false;
+let held: (() => void) | null = null;
+export function setShut(v: boolean): void { shut = v; if (!v && held) { const fn = held; held = null; fn(); } }
+/** Does it now, or once Post has been unlocked. Only the last one is kept: they all say the same thing, that everything has been looked at. */
+export function whenOpen(fn: () => void): void { if (shut) held = fn; else fn(); }
+
 export const hasLockKey = (): boolean => { try { return !!localStorage.getItem(CRED); } catch { return false; } };
 export function forgetLockKey(): void { try { localStorage.removeItem(CRED); } catch { /* nothing to forget */ } }
 
