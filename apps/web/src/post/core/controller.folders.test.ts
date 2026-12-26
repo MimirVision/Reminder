@@ -29,6 +29,7 @@ function outlook(emails: string[] = [A]) {
     /** Calls that Outlook carries out and then loses the answer to (the connection drops on the way back). */ loseAfter: [] as string[],
     /** Messages Outlook has moved away (a rule): the next look at the inbox says so, once. */ removed: [] as string[],
     /** Searches Outlook will not take. */ refuse: null as null | ((q: string) => boolean),
+    /** Searches Outlook takes without understanding them: it finds nothing, and does not say why. */ deaf: null as null | ((q: string) => boolean),
     /** A folder whose pages are held back until the gate opens. */ hold: null as null | { folder: string; until: Promise<void> },
   };
   const boxes = new Map<string, Box>(emails.map((e) => [e, { folders: new Map(STANDARD.map(([n, name]) => [`ID-${n}`, { id: `ID-${n}`, name, parent: 'ROOT' }])), msgs: new Map() }]));
@@ -107,6 +108,7 @@ function outlook(emails: string[] = [A]) {
       const asked = (q.get('$search') ?? '').replace(/^"|"$/g, '').replace(/\\(.)/g, '$1');
       log.push(`search ${asked}`);
       if (flags.refuse?.(asked)) return fail(400, 'BadRequest', `Syntax error in '${asked}'.`);
+      if (flags.deaf?.(asked)) return ok({ value: [] });
       const has = (hay: string, t: string) => {
         const x = t.toLowerCase();
         if (x.startsWith('"')) return hay.includes(x.split('"').join(''));
@@ -752,15 +754,32 @@ test('what Outlook will not take is asked in plain words, and what was searched 
   assert.ok(!/hemmelig/i.test(JSON.stringify(c.problems())), JSON.stringify(noted));
 });
 
-test('a mailbox that has understood a search before is asked once, also when it finds nothing', async () => {
+test('a mailbox that has understood every part of a search before is asked once, also when it finds nothing', async () => {
   const w = outlook();
   w.put(A, 'archive', { id: 'a1', subject: 'Faktura gammel' });
   const { c } = make(w);
   await c.init();
   const asked = async (q: string) => { w.log.length = 0; await c.searchRemote(q); return w.log.filter((l) => l.startsWith('search')); };
   assert.deepEqual(await asked('finnesikke'), ['search finnesikke*', 'search finnesikke'], 'not known yet');
-  assert.deepEqual(await asked('faktura'), ['search faktura*']);
+  assert.deepEqual(await asked('faktura'), ['search faktura*', 'search faktura'], 'both at once: nobody waits for one after the other');
   assert.deepEqual(await asked('finnesikke'), ['search finnesikke*']);
+  assert.equal((await asked('faktura gammel')).length, 2, 'two words are something new');
+  assert.equal((await asked('from:anna')).length, 2, 'and so is a sender');
+  assert.deepEqual(await asked('from:anna finnesikke'), ['search from:anna* AND finnesikke*'], 'but not the two together');
+});
+
+test('finding nothing is only believed of a search the mailbox has shown it understands', async () => {
+  const w = outlook();
+  w.put(A, 'archive', { id: 'a1', subject: 'Faktura gammel', fromName: 'Kari Berg', attachments: [{ id: 'f1', name: 'faktura.pdf' }] });
+  const { c } = make(w);
+  await c.init();
+  const found = async (q: string) => (await c.searchRemote(q)).mail.map((m) => m.id);
+  assert.deepEqual(await found('faktura'), ['a1']);
+  for (const [sign, q] of [['received', 'faktura after:2020-01-01'], [' AND ', 'faktura gammel'], ['from:', 'from:kari'], ['hasAttachments', 'faktura has:attachment'], ['"', '"faktura gammel"']]) {
+    w.flags.deaf = (asked) => asked.includes(sign);
+    assert.deepEqual(await found(q), ['a1'], `${q}: a word is understood, but this is not`);
+  }
+  assert.deepEqual(await found('faktura before:2020-01-01'), [], 'the dates still count');
 });
 
 test('there is more to show when a mailbox gave as many as were asked for, and more is asked for when Post itself thins the answer out', async () => {
@@ -784,7 +803,7 @@ test('when the newest hits are all in the inbox on this phone, the search goes o
   w.log.length = 0;
   const found = await c.searchRemote('faktura');
   assert.deepEqual([found.mail.length, found.mail.at(-1)!.id, found.more, found.top], [41, 'old', false, 100]);
-  assert.equal(w.log.filter((l) => l.startsWith('search')).length, 2);
+  assert.equal(w.log.filter((l) => l === 'search faktura*').length, 2);
   assert.deepEqual((await c.searchRemote('finnesikke')).mail, [], 'nothing at all is not searched for again and again');
 });
 

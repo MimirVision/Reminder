@@ -61,7 +61,7 @@ export function parseQuery(input: string): Query {
 const OPERATOR = /^(from|subject|is|has|in|account|after|before|newer|older):/i;
 
 /** What to ask Outlook. `query`: in its own search language. `plain`: only the words, for when Outlook will not take the other or finds nothing with it. Both empty: there is nothing to ask. */
-export interface OutlookQuery { query: string; plain: string }
+export interface OutlookQuery { query: string; plain: string; /** The parts of that language the query uses (a star, AND, dates ...). */ uses: string[] }
 
 /** What was typed, down to the letters, the digits and the signs that belong inside a word or an address. The rest means something in Outlook's language, or nothing. */
 const clean = (raw: string): string => raw.replace(/[^\p{L}\p{M}\p{N}@._'-]+/gu, ' ').split(' ').map((w) => w.replace(/^[@._'-]+|[@._'-]+$/g, '')).filter(Boolean).join(' ');
@@ -92,7 +92,9 @@ export function outlookQuery(input: string): OutlookQuery {
   // A day to spare on either side: Outlook counts days in another time zone, and the exact limit is applied to what comes back.
   if (q.after) parts.push(`received>=${plusDays(q.after, -1)}`);
   if (q.before) parts.push(`received<=${plusDays(q.before, 1)}`);
-  return { query: parts.join(' AND '), plain: (words.length ? words : values).join(' ') };
+  const query = parts.join(' AND ');
+  const uses = [...new Set(query.match(/\*|"| AND |from:|subject:|hasAttachments:|received[<>]=/g))];
+  return { query, plain: (words.length ? words : values).join(' '), uses };
 }
 
 /** Whether an answer to a search belongs there. Outlook has looked in the text of the message, which is not here, so it is trusted for the words; the rest is checked. */

@@ -125,6 +125,15 @@ test('the plain words are there for when Outlook will not take the rest', () => 
   assert.equal(outlookQuery('is:unread has:attachment').plain, '');
 });
 
+test('a search says which parts of the language it uses', () => {
+  const uses = (t: string) => outlookQuery(t).uses.sort();
+  assert.deepEqual(uses('faktura is:unread'), ['*'], 'what Outlook is not asked about is no part of it');
+  assert.deepEqual(uses('from:anna "din regning"'), [' AND ', '"', '*', 'from:']);
+  assert.deepEqual(uses('subject:faktura has:attachment'), [' AND ', '*', 'hasAttachments:', 'subject:']);
+  assert.deepEqual(uses('faktura after:2026-10 before:2026-11'), [' AND ', '*', 'received<=', 'received>=']);
+  assert.deepEqual([uses('ola@firma.no'), uses('')], [[], []], 'an address is a plain word');
+});
+
 test('an answer from Outlook is trusted for the words, and checked for the rest', () => {
   const found = m({ subject: 'Møte', preview: 'Hei', fromName: 'Anna Larsen', received: '2026-10-05T10:00:00Z' });
   assert.equal(belongs(found, parseQuery('strømavtale')), true, 'the word stands further down in the message, which is not here');

@@ -352,7 +352,7 @@ export function createController(deps: Deps) {
     setView((v) => (v.items.some((m) => m.key === key) ? { ...v, items: v.items.filter((m) => m.key !== key) } : v));
   };
 
-  /** The mailboxes that have found something for a search in Outlook's own language. */
+  /** The parts of Outlook's own search language (see `OutlookQuery.uses`) that each mailbox has found something with. */
   const understood = new Set<string>();
   /** When a message was last sent somewhere else from here (Undo takes it out again): what was found before that no longer shows where it is. */
   const movedAt = new Map<string, number>();
@@ -1660,16 +1660,21 @@ export function createController(deps: Deps) {
       const listing = state.folders.length ? undefined : api.loadFolders().catch(() => {}); // asked side by side with the search; a failure only means the results do not say their folder
       const other = ask.plain !== ask.query ? ask.plain : '';
       const one = async (email: string, g: Graph, count: number): Promise<RawMessage[]> => {
+        const parts = ask.uses.map((u) => `${email}|${u}`);
+        const main = ask.query ? g.search(ask.query, count) : Promise.resolve([]);
+        // "Nothing found" is only believed from a mailbox that has shown it understands every part of the question. Until then it is asked for the
+        // plain words as well, at the same time, so that nobody waits for two answers in a row.
+        const spare = other && !parts.every((p) => understood.has(p)) ? g.search(other, count) : null;
+        spare?.catch(() => {});
         try {
-          const rows = ask.query ? await g.search(ask.query, count) : [];
-          if (rows.length) understood.add(email);
-          // Nothing found: that is the answer from a mailbox that is known to understand the question; any other is asked for the plain words too.
-          if (rows.length || !other || understood.has(email)) return rows;
+          const rows = await main;
+          if (rows.length) parts.forEach((p) => understood.add(p));
+          if (rows.length || !spare) return rows;
         } catch (e) {
           // Outlook did not understand it: the plain words are tried. (Not signed in, asked too often, or no connection is another matter.)
           if (!other || !(e instanceof GraphError) || e.status < 400 || [401, 403, 429].includes(e.status)) throw e;
         }
-        return g.search(other, count);
+        return spare ?? g.search(other, count);
       };
       const asked = state.accounts.filter((a) => !parsed.account || a.email.toLowerCase() === parsed.account || fold(a.label) === fold(parsed.account));
       // What only Post can tell (is:unread, in: ...) is taken from the answer afterwards, so more is asked for from the start when that thins it out.
