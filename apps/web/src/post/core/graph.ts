@@ -3,6 +3,8 @@
 // counts as a dropped connection. Sending is made safe against lost answers (see deliver). The fetch and the token source are injected so
 // it is tested without a network.
 
+import type { Person } from './people.ts';
+
 export type Fetcher = typeof fetch;
 
 export class GraphError extends Error {
@@ -79,7 +81,7 @@ export interface AttachmentInfo { id: string; name: string; size: number; conten
 export type Outgoing =
   | { kind: 'new'; subject: string; body: string; to: string[]; cc?: string[]; bcc?: string[] }
   | { kind: 'reply' | 'replyAll'; replyTo: string; body: string; /** people added on top of the ones Outlook put on the answer */ to?: string[]; cc?: string[]; bcc?: string[] }
-  | { kind: 'forward'; replyTo: string; to: string[]; body: string; cc?: string[]; bcc?: string[] }
+  | { kind: 'forward'; replyTo: string; to: string[]; body: string; /** what it should be called (Outlook gives it "Fw: " and the old subject when this is not said) */ subject?: string; cc?: string[]; bcc?: string[] }
   /** A draft that is already at Outlook (made in another app, or left behind): what was changed (`edited`; everything when it is not said) is replaced by this, then it is sent. */
   | { kind: 'draft'; draftId: string; subject: string; body: string; to: string[]; cc?: string[]; edited?: DraftField[] };
 
@@ -473,6 +475,7 @@ export function createGraph(deps: GraphDeps) {
       else if (resume!.phase === 'made' && files.length) have = await listed(id);
       if (!(resume && resume.id === id && resume.phase === 'sending')) {
         if (msg.kind !== 'new') await addRecipients(id, msg.kind === 'forward' ? { cc: msg.cc, bcc: msg.bcc } : msg); // (a forward has its To from the start)
+        if (msg.kind === 'forward' && msg.subject) await request('PATCH', `/me/messages/${enc(id)}`, { subject: msg.subject });
         for (const f of files) if (!without(have, f)) await attachSafely(id, f);
         await saved?.({ id, phase: 'sending' });
       }
@@ -621,21 +624,32 @@ export function createGraph(deps: GraphDeps) {
       return (j?.value ?? []) as RawMessage[];
     },
 
+    /** Whether the mailbox holds anything from this address that came before `receivedIso`, in whatever folder. Null when it cannot be told (the ten newest are looked at, and all of them came later). */
+    async earlierFrom(address: string, receivedIso: string): Promise<boolean | null> {
+      const a = address.toLowerCase();
+      const j = await request('GET', `/me/messages?$search="${encodeURIComponent(`from:${a.replace(/["\\\s]/g, '')}`)}"&$top=10&$select=id,receivedDateTime,from`);
+      const rows = ((j?.value ?? []) as RawMessage[]).filter((r) => String(r?.from?.emailAddress?.address ?? '').toLowerCase() === a);
+      if (rows.some((r) => String(r.receivedDateTime ?? '') < receivedIso)) return true;
+      return rows.length < 10 ? false : null;
+    },
+
     /** The addresses you have written to, from Sent Items (newest messages first, `pages` of 100). Post treats mail from them as personal. */
-    async sentRecipients(pages = 3): Promise<string[]> {
-      const out = new Set<string>();
+    async sentRecipients(pages = 3): Promise<Person[]> {
+      const out = new Map<string, string>();
       let link: string | undefined = '/me/mailFolders/sentitems/messages?$select=toRecipients,ccRecipients&$orderby=sentDateTime desc&$top=100';
       for (let i = 0; link && i < pages; i++) {
         const j = await request('GET', link);
         for (const m of (j?.value ?? []) as any[]) {
           for (const r of [...(m?.toRecipients ?? []), ...(m?.ccRecipients ?? [])]) {
             const a = String(r?.emailAddress?.address ?? '').trim().toLowerCase();
-            if (a.includes('@')) out.add(a);
+            const name = String(r?.emailAddress?.name ?? '').trim();
+            // Outlook gives the address again when it knows no name.
+            if (a.includes('@')) out.set(a, out.get(a) || (name.toLowerCase() === a || name.includes('@') ? '' : name));
           }
         }
         link = j?.['@odata.nextLink'];
       }
-      return [...out];
+      return [...out].map(([address, name]) => ({ address, name }));
     },
 
     async unreadCount(folder: WellKnownFolder = 'inbox'): Promise<number> {

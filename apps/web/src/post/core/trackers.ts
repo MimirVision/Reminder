@@ -33,38 +33,66 @@ const SERVICES: [RegExp, string][] = [
   [/facebook(mail)?\.com\/email|fbcdn\.net\/.*track|facebook\.com\/tr/i, 'Facebook'],
   [/google-analytics\.com|doubleclick\.net|googleadservices|googlesyndication/i, 'Google ads'],
   [/amazonses\.com/i, 'Amazon SES'],
+  [/emltrk\.com/i, 'Litmus'],
 ];
 
-// What tracking pictures are called in the address, wherever they come from.
-const PIXEL_PATH = /(?:^|[/._-])(?:open|opens|pixel|beacon|track|tracking|trk|wf\/open|e\/o|o\.gif|spacer\.gif|1x1|blank\.gif|read|impression|imp)(?:[/._?=-]|$)/i;
+// What tracking pictures are called in the address, wherever they come from ("/wf/open?upn=...", "/email/open/abc123", "pixel.gif?id=1"), or the name of the server they come from.
+const CALLED = /(?:^|[/._-])(?:opens?|pixel|beacon|track|tracking|trk|e\/o|o\.gif|1x1|impression)(?:[/._?=-]|$)/i;
+const SERVER = /^(?:open|opens|pixel|beacon|track|tracking|trk)\d*\./i;
+/** A picture file somebody is meant to look at ("open-house.jpg", "track-order.png"). */
+const PICTURE = /\.(?:png|jpe?g|webp|avif|svg|heic)$/i;
+/** An empty picture designs use to make room: the same file for everyone, so it tells nobody who opened the mail. */
+const SPACER = /(?:^|\/)(?:spacer|blank|clear|transparent|trans|shim|empty)[\w-]*\.(?:gif|png)$/i;
 
-function srcOf(tag: string): string {
-  const m = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
-  return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim();
+const attr = (tag: string, name: string): string => { const m = new RegExp(`[\\s"'/]${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim(); };
+/** A size in pixels as the tag gives it (its style first, as a browser does); null when it does not say, or says it in %. */
+function px(tag: string, style: string, side: 'width' | 'height'): number | null {
+  const m = new RegExp(`(?:^|[;\\s])${side}\\s*:\\s*(\\d+)(?:\\.\\d+)?(?:px)?\\s*(?:!important\\s*)?(?:;|$)`, 'i').exec(style) ?? /^(\d+)(?:\.\d+)?(?:px)?$/i.exec(attr(tag, side));
+  return m ? Number(m[1]) : null;
 }
 
-const tiny = (tag: string) => [/\bwidth\s*=\s*["']?(\d+)(?!\d|%)/i, /\bheight\s*=\s*["']?(\d+)(?!\d|%)/i, /(?:[;"'\s])width\s*:\s*(\d+)px/i, /(?:[;"'\s])height\s*:\s*(\d+)px/i].some((r) => { const v = r.exec(tag); return !!v && Number(v[1]) <= 2; });
+/** Who a picture reports to, or null for one that is only a picture. A dot nobody can see is a tracker; so is one that is hidden or called one, unless it is a picture file or has a size to look at. */
+function trackerOf(tag: string): { key: string; who: string } | null {
+  const src = attr(tag, 'src').replace(/&amp;/g, '&');
+  const m = /^(?:https?:)?\/\/([^/?#]+)([^?#]*)(\?[^#]*)?/i.exec(src);
+  if (!m) return null; // a picture that is part of the message itself (cid:, data:) tracks nobody
+  const host = m[1].toLowerCase().replace(/:\d+$/, ''), path = m[2], query = m[3] ?? '';
+  const style = attr(tag, 'style');
+  const w = px(tag, style, 'width'), h = px(tag, style, 'height');
+  const dot = (w !== null || h !== null) && (w ?? 0) <= 2 && (h ?? 0) <= 2;
+  const hidden = /display\s*:\s*none|visibility\s*:\s*hidden/i.test(style);
+  const sized = (w ?? 0) > 2 || (h ?? 0) > 2;
+  const file = PICTURE.test(path);
+  // Room in a design, and the second copy of a picture that a design shows on a phone and hides on a computer (a real file, with a class to switch it by), are not trackers.
+  if (!query && (SPACER.test(path) || (file && attr(tag, 'class')))) return null;
+  if (!dot && (sized || file || !(hidden || CALLED.test(path) || SERVER.test(host)))) return null;
+  const service = SERVICES.find(([re]) => re.test(host) || re.test(src))?.[1];
+  return { key: `${host}${path}`, who: service ?? host.replace(/^(www|track|tracking|open|click|email|mail|links?|e|t|trk|pixel|img|images?|cdn)\.(?=[^.]+\.)/, '') };
+}
 
-/** The tracking pictures in a message: one or two pixels in size, from a known mailing service, or named like one ("open.gif"). The same address counted once. */
-export function trackersIn(html: string): TrackerReport {
+const IMG = /<img\b[^>]{0,2000}>/gi;
+
+/**
+ * The message without its tracking pictures, how many there were (the same address counted once) and whose. They are taken out before anything is
+ * shown, so they stay blocked when you choose to see the pictures: what is taken out is nothing anyone could have looked at.
+ */
+export function withoutTrackers(html: string): TrackerReport & { html: string } {
   const seen = new Set<string>();
   const who: string[] = [];
-  for (const tag of html.match(/<img\b[^>]{0,2000}>/gi) ?? []) {
-    const src = srcOf(tag).replace(/&amp;/g, '&');
-    const m = /^(?:https?:)?\/\/([^/?#]+)([^?#]*)/i.exec(src);
-    if (!m) continue; // a picture that is part of the message itself (cid:, data:) tracks nobody
-    const host = m[1].toLowerCase().replace(/:\d+$/, '');
-    const service = SERVICES.find(([re]) => re.test(host) || re.test(src))?.[1];
-    // A mailing service's own picture that is big and meant to be seen (a logo) is not a tracker; its tiny or "open"-named one is.
-    const isTracker = tiny(tag) || PIXEL_PATH.test(m[2]) || (!!service && !/\.(png|jpe?g|webp|svg)(?:$|\?)/i.test(src) && !/\bwidth\s*=\s*["']?\d{3,}/i.test(tag));
-    if (!isTracker) continue;
-    const key = `${host}${m[2]}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const name = service ?? host.replace(/^(www|track|tracking|open|click|email|mail|links?|e|t|trk|pixel|img|images?|cdn)\./, '');
-    if (!who.includes(name)) who.push(name);
-  }
-  return { count: seen.size, who };
+  const out = html.replace(IMG, (tag) => {
+    const t = trackerOf(tag);
+    if (!t) return tag;
+    seen.add(t.key);
+    if (!who.includes(t.who)) who.push(t.who);
+    return '';
+  });
+  return { html: out, count: seen.size, who };
+}
+
+/** The tracking pictures in a message. */
+export function trackersIn(html: string): TrackerReport {
+  const { count, who } = withoutTrackers(html);
+  return { count, who };
 }
 
 /** "1 tracker (Mailchimp)", "3 trackers (Mailchimp, HubSpot and 1 more)". */

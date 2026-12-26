@@ -49,6 +49,7 @@ const P: Record<string, string> = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   pulse: 'M3 12h4l2.5-6 4 12 2.5-6H21',
   folder: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
+  shield: 'M12 21.5c5-2 8-5.2 8-10v-6L12 3 4 5.5v6c0 4.8 3 8 8 10zM9 11.5l2.2 2.2 4.3-4.2',
   ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8',
   cards: 'M8 5h8M6 9h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', // a card with the next one behind it: Triage mode
 };
@@ -123,6 +124,9 @@ export function useDialog(ref: RefObject<HTMLElement | null>) {
     };
   }, [ref]);
 }
+
+/** Where something that floats over a whole screen (the file viewer, a question from inside a message) is drawn: with the app, so the screen lock hides it too. */
+export const overlay = (): Element => document.querySelector('.inside') ?? document.body;
 
 export function Sheet({ title, onClose, children, action }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);

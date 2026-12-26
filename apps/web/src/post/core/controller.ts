@@ -3,13 +3,14 @@ import { createDiag, worth } from './diag.ts';
 import { createByteCache, emlName, mimeOf, saveName } from './files.ts';
 import { buildFolders, folderMail, folderOfMail, FOLDER_NAME, GRAPH_NAME, recipientsOf } from './folders.ts';
 import { createGraph, GraphError, type AttachmentInfo, type DraftContent, type DraftField, type DraftProgress, type Graph, type Outgoing, type OutFile, type RawMessage } from './graph.ts';
+import type { Person } from './people.ts';
 import { UNDO_WINDOW_MS, createQueue, isMove, type OpType } from './queue.ts';
 import { createServer, createTokens, ServerError, type AccountStatus, type AlertExtra, type DeviceApi, type Server, type SignedIn } from './server.ts';
 import { DEFAULT_SETTINGS, loadSettings, type Settings } from './settings.ts';
-import { enrichHeaders, loadKnown, reclassifyAll, refreshKnown, rememberKnown, syncAccount } from './sync.ts';
+import { enrichHeaders, loadKnown, loadPeople, reclassifyAll, refreshKnown, rememberKnown, syncAccount } from './sync.ts';
 import { matches as matchesQuery, parseQuery, remoteText, search as searchLocal } from './search.ts';
 import type { PendingOp, Store, StoreStatus } from './store.ts';
-import { groupThreads, singles, threadKey, threadOf, type Thread } from './threads.ts';
+import { groupThreads, isMine, singles, threadKey, threadOf, type Thread } from './threads.ts';
 import { addLeft, diffInbox, loadLeft, type LeftEntry, type LeftWhy } from './leftlog.ts';
 import { unsubscribedAgain } from './unsubscribed.ts';
 import { blockedMail, canMute, keepMore, keptKey, muteName, MUTED_MAX, mutedMail, type Muted } from './tidy.ts';
@@ -56,6 +57,9 @@ export interface OutboxItem { id: string; account: string; sendAt: number; kind:
 export interface Draft { account: string; to: string; cc: string; bcc?: string; subject: string; body: string; replyTo?: string; mode: OutboxItem['kind']; modified?: string }
 /** A draft that lives at Outlook. What was changed in it here is kept apart from the message being written (see `saveDraft`). */
 export interface DraftOf { account: string; id: string }
+/** Where a half-written answer is kept: every message, and every way of answering it, has a place of its own, so one answer never takes the place of another or of a new message. */
+export const answerPlace = (kind: 'reply' | 'replyAll' | 'forward', account: string, id: string): DraftOf => ({ account, id: `${kind}>${id}` });
+const isAnswerKey = (key: string) => /\|(?:reply|replyAll|forward)>/.test(key);
 
 export interface AppAccount extends AccountStatus { needsSignIn: boolean }
 
@@ -233,6 +237,8 @@ export function createController(deps: Deps) {
   // Every message of a conversation as Outlook last said (all folders except Drafts, Deleted Items and Junk), and when. What is in the inbox on
   // this phone, or has just left it, is taken out each time a conversation is asked for, so this stays right while mail moves.
   const conversations = new Map<string, { at: number; items: Mail[] }>();
+  /** Whether a message was the first from its sender, as Outlook said (see `isFirstFrom`). */
+  const firsts = new Map<string, boolean>();
   const keepLatest = <T,>(map: Map<string, T>, key: string, value: T, max: number) => { map.delete(key); map.set(key, value); while (map.size > max) map.delete(map.keys().next().value!); };
   const remember = (list: Mail[]) => { for (const m of list) keepLatest(remote, m.key, m, 600); };
   /** Deleted messages are no longer part of any conversation, even in what was remembered a moment ago. */
@@ -788,8 +794,21 @@ export function createController(deps: Deps) {
     if (changed) writeEdits(all);
   }
 
-  /** Where the text of a message that comes back from the outbox is kept: a draft that lives at Outlook has a place of its own, everything else is the message being written. */
-  const placeOf = (it: OutboxItem): DraftOf | undefined => (it.kind === 'draft' && it.replyTo ? { account: it.account, id: it.replyTo } : undefined);
+  /** Before every answer had a place of its own, the one place for a message being written could hold an answer: it is moved to where answers are now, with its files. */
+  async function moveOldAnswer() {
+    try {
+      const d = api.loadDraft();
+      if (!d?.replyTo || d.mode === 'new' || d.mode === 'draft') return;
+      const place = answerPlace(d.mode, d.account, d.replyTo);
+      const files = await api.loadDraftFiles();
+      api.saveDraft(d, place);
+      if (files.length) await api.saveDraftFiles(files, place);
+      api.saveDraft(null);
+    } catch { /* it stays where it was */ }
+  }
+
+  /** Where the text of a message that comes back from the outbox is kept: a draft that lives at Outlook and an answer have a place of their own, a new message is the one being written. */
+  const placeOf = (it: OutboxItem): DraftOf | undefined => (!it.replyTo || it.kind === 'new' ? undefined : it.kind === 'draft' ? { account: it.account, id: it.replyTo } : answerPlace(it.kind, it.account, it.replyTo));
   const textOf = (it: OutboxItem): Draft => ({ account: it.account, to: it.to.join(', '), cc: it.cc.join(', '), ...(it.bcc?.length ? { bcc: it.bcc.join(', ') } : {}), subject: it.subject, body: it.body, replyTo: it.replyTo, mode: it.kind, ...(it.kind === 'draft' && it.modified ? { modified: it.modified } : {}) });
 
   /**
@@ -832,7 +851,7 @@ export function createController(deps: Deps) {
   const outgoing = (it: OutboxItem, replyTo: string | undefined): Outgoing =>
     it.kind === 'draft' && replyTo ? { kind: 'draft', draftId: replyTo, subject: it.subject, body: it.body, to: it.to, cc: it.cc, ...(it.edited ? { edited: it.edited } : {}) }
     : it.kind === 'new' || it.kind === 'draft' || !replyTo ? { kind: 'new', subject: it.subject, body: it.body, to: it.to, cc: it.cc, bcc: it.bcc }
-    : it.kind === 'forward' ? { kind: 'forward', replyTo, to: it.to, body: it.body, cc: it.cc, bcc: it.bcc }
+    : it.kind === 'forward' ? { kind: 'forward', replyTo, to: it.to, body: it.body, ...(it.subject ? { subject: it.subject } : {}), cc: it.cc, bcc: it.bcc }
     : { kind: it.kind, replyTo, body: it.body, to: moreThanSender(it, replyTo), cc: it.cc, bcc: it.bcc };
 
   async function putInOutbox(item: Omit<OutboxItem, 'id' | 'sendAt' | 'files' | 'attempts'>, files: OutFile[]): Promise<boolean> {
@@ -961,6 +980,7 @@ export function createController(deps: Deps) {
         taughtSent = sentOf(savedSent);
         { const ms = await store.getMeta<unknown>('mutedSent').catch(() => null); mutedSent = ms && typeof ms === 'object' && !Array.isArray(ms) ? Object.fromEntries(Object.entries(ms as Record<string, unknown>).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, (v as unknown[]).filter((x): x is string => typeof x === 'string')])) : {}; }
         try { sweepEdits(); } catch { /* only tidying */ }
+        await moveOldAnswer();
         known = await loadKnown(store, cachedAccounts.map((a) => a.email));
         await reclassifyAll(store, sortCtx()); // every start: a better rule applies to mail already on the phone, and older saved kinds are renamed
         await reload();
@@ -1645,9 +1665,29 @@ export function createController(deps: Deps) {
     /** The messages that go with this one: the whole conversation when conversations are on (just this message when they are off), newest first, inbox only. */
     threadOf(m: Mail): Mail[] { return threadOf(state.mail, m, state.settings.threads); },
 
-    /** A message Post has seen in Outlook this time it was open (the rest of a conversation, a search result), though it is not in the inbox on this phone. */
     /** Addresses any signed-in mailbox has written to (for suggestions while writing). */
     contacts(): string[] { return [...known]; },
+    /** The people any signed-in mailbox has written to, with their names, the latest first (for suggestions while writing). */
+    people(): Promise<Person[]> { return loadPeople(store, state.accounts.map((a) => a.email)).catch(() => []); },
+    /**
+     * Whether nobody at this address has written to this mailbox before. Outlook is asked, because the phone only holds the inbox: with the earlier
+     * mail archived, an old friend would look like a stranger. Anything but a clear answer (no connection, an error) counts as no.
+     */
+    async isFirstFrom(m: Mail): Promise<boolean> {
+      const a = m.fromAddress.trim().toLowerCase();
+      if (!a.includes('@') || known.has(a) || isMine(m)) return false;
+      if (state.mail.some((x) => x.key !== m.key && x.received < m.received && x.fromAddress.trim().toLowerCase() === a)) return false;
+      const said = firsts.get(m.key);
+      if (said !== undefined) return said;
+      const g = graphFor(m.account);
+      if (!g) return false;
+      try {
+        const first = (await g.earlierFrom(a, m.received)) === false;
+        keepLatest(firsts, m.key, first, 200);
+        return first;
+      } catch { return false; }
+    },
+    /** A message Post has seen in Outlook this time it was open (the rest of a conversation, a search result), though it is not in the inbox on this phone. */
     remoteMail(account: string, id: string): Mail | undefined { return remote.get(mailKey(account, id)); },
 
     /**
@@ -1859,8 +1899,8 @@ export function createController(deps: Deps) {
     },
 
     // ---- writing ----------------------------------------------------------------------------------------------------------------
-    // Two kinds of half-written text are kept on the phone, apart from each other: the message being written here (new, a reply or a forward; one
-    // at a time) and, for each draft that is open from Outlook (`of`), what was changed in it. Opening or editing one never touches the other.
+    // Half-written text is kept on the phone, each message in a place of its own: the new message being written (one at a time), every answer
+    // (`of`: see `answerPlace`), and what was changed in each draft that is open from Outlook (`of`). Opening or editing one never touches the others.
     saveDraft(d: Draft | null, of?: DraftOf) {
       if (!of) { if (d) kv.set('post.draft', JSON.stringify(d)); else { kv.del('post.draft'); void store.setMeta(DRAFT_FILES, undefined).catch(() => {}); } return; }
       const all = readEdits();
@@ -1875,6 +1915,11 @@ export function createController(deps: Deps) {
       const d: Draft & { at?: number } = { ...kept };
       delete d.at;
       return d;
+    },
+
+    /** The answers that were begun and not sent, newest first (the Drafts folder lists them). */
+    answersKept(): Draft[] {
+      return Object.entries(readEdits()).filter(([k]) => isAnswerKey(k)).sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).map(([, d]) => { const { at: _at, ...draft } = d; return draft; });
     },
 
     /** The files attached to the draft being written. They live next to the text, so closing the app loses neither. */

@@ -9,7 +9,7 @@ import { zipList, zipLocked, zipRead, ZipError, type ZipEntry } from '../core/zi
 import { describeWhen, parseIcs, parseVcf } from '../core/cards.ts';
 import { useC } from './ctx.tsx';
 import { openPdf, PdfLocked, type PdfDoc } from './pdf.ts';
-import { Icon, useDialog } from './ui.tsx';
+import { Icon, overlay, useDialog } from './ui.tsx';
 
 // What is attached to a message: a list of files, and a viewer that shows a PDF, a picture, a text file or what is inside a zip, in Post, and
 // lets you save or share any file (on an iPhone: Save to Files, or open it in another app). A file locked with a password (a PDF, a zip) asks
@@ -149,7 +149,7 @@ interface ShellProps {
 
 /** The frame of the viewer: the header (close, name, save, share, next and previous file), the body and the zoom buttons. */
 function Shell({ title, sub, onClose, closeLabel = 'Close', back, actions, zoomable, zoom, setZoom, nav, children }: ShellProps) {
-  const host = document.querySelector('.post') ?? document.body;
+  const host = overlay();
   const keys = useRef({ onClose, nav, zoomable, setZoom });
   keys.current = { onClose, nav, zoomable, setZoom };
   const root = useRef<HTMLDivElement>(null);

@@ -1,5 +1,6 @@
 import { classify, CLASSIFIER_VERSION, signalsFromHeaders, type ClassifyContext } from './classify.ts';
 import { GraphError, type Graph, type RawMessage } from './graph.ts';
+import type { Person } from './people.ts';
 import type { Store } from './store.ts';
 import { mailKey, type Mail } from './types.ts';
 
@@ -259,7 +260,8 @@ export async function reclassifyAll(store: Store, ctx: ClassifyContext): Promise
 
 export const KNOWN_MAX_AGE_MS = 6 * 3_600_000;
 const KNOWN_CAP = 8000;
-type KnownSaved = { at: number; addrs: string[] };
+/** `addrs`: from the ones written to longest ago to the latest. `names`: what they are called, as Outlook has it (kept since people are suggested by name). */
+type KnownSaved = { at: number; addrs: string[]; names?: Record<string, string> };
 
 /** Everyone any signed-in mailbox has written to. Mail from them is personal unless it plainly is not. */
 export async function loadKnown(store: Store, accounts: string[]): Promise<Set<string>> {
@@ -268,24 +270,38 @@ export async function loadKnown(store: Store, accounts: string[]): Promise<Set<s
   return out;
 }
 
+/** The same people with their names, the ones written to latest first. */
+export async function loadPeople(store: Store, accounts: string[]): Promise<Person[]> {
+  const out = new Map<string, string>();
+  for (const a of accounts) {
+    const saved = await store.getMeta<KnownSaved>(`${a}|known`);
+    for (const address of [...(saved?.addrs ?? [])].reverse()) out.set(address, out.get(address) || (saved?.names?.[address] ?? ''));
+  }
+  return [...out].map(([address, name]) => ({ address, name }));
+}
+
 /** Reads Sent Items (the first time a few hundred messages, after that the newest hundred at most every six hours). Returns true when the list grew. */
 export async function refreshKnown(p: { graph: Graph; store: Store; account: string; now?: () => number; maxAgeMs?: number }): Promise<boolean> {
   const key = `${p.account}|known`;
   const now = (p.now ?? Date.now)();
   const saved = await p.store.getMeta<KnownSaved>(key);
-  if (saved && now - saved.at < (p.maxAgeMs ?? KNOWN_MAX_AGE_MS)) return false;
-  const fresh = await p.graph.sentRecipients(saved?.at ? 1 : 3); // at 0: only addresses added by rememberKnown so far, Sent Items has never been read
-  const merged = [...new Set([...(saved?.addrs ?? []), ...fresh])].slice(-KNOWN_CAP);
-  await p.store.setMeta(key, { at: now, addrs: merged } satisfies KnownSaved);
-  return merged.length !== (saved?.addrs.length ?? 0);
+  if (saved?.names && now - saved.at < (p.maxAgeMs ?? KNOWN_MAX_AGE_MS)) return false;
+  const fresh = await p.graph.sentRecipients(saved?.at && saved.names ? 1 : 3); // at 0: only addresses added by rememberKnown so far, Sent Items has never been read (nor have the names, when there are none)
+  const again = new Set(fresh.map((x) => x.address));
+  const merged = [...(saved?.addrs ?? []).filter((a) => !again.has(a)), ...fresh.map((x) => x.address).reverse()].slice(-KNOWN_CAP);
+  const names: Record<string, string> = {};
+  const got = new Map(fresh.map((x) => [x.address, x.name]));
+  for (const a of merged) { const n = got.get(a) || saved?.names?.[a]; if (n) names[a] = n.slice(0, 120); }
+  await p.store.setMeta(key, { at: now, addrs: merged, names } satisfies KnownSaved);
+  return merged.length !== (saved?.addrs.length ?? 0) || !saved?.names;
 }
 
 /** Adds people you have just written to, without waiting for the next look at Sent Items. Returns true when someone new was added. */
 export async function rememberKnown(store: Store, account: string, addresses: string[]): Promise<boolean> {
   const key = `${account}|known`;
   const saved = (await store.getMeta<KnownSaved>(key)) ?? { at: 0, addrs: [] };
-  const add = addresses.map((a) => a.trim().toLowerCase()).filter((a) => a.includes('@') && !saved.addrs.includes(a));
-  if (!add.length) return false;
-  await store.setMeta(key, { at: saved.at, addrs: [...saved.addrs, ...new Set(add)].slice(-KNOWN_CAP) } satisfies KnownSaved);
-  return true;
+  const wrote = new Set(addresses.map((a) => a.trim().toLowerCase()).filter((a) => a.includes('@')));
+  const someoneNew = [...wrote].some((a) => !saved.addrs.includes(a));
+  if (wrote.size) await store.setMeta(key, { ...saved, addrs: [...saved.addrs.filter((a) => !wrote.has(a)), ...wrote].slice(-KNOWN_CAP) } satisfies KnownSaved); // the last one written to is the first one suggested
+  return someoneNew;
 }

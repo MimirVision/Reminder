@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GraphError, type Graph, type RawMessage } from './graph.ts';
 import { memoryStore } from './store.ts';
-import { ensureClassifierVersion, enrichHeaders, loadKnown, reclassifyAll, refreshKnown, rememberKnown, syncAccount } from './sync.ts';
+import { ensureClassifierVersion, enrichHeaders, loadKnown, loadPeople, reclassifyAll, refreshKnown, rememberKnown, syncAccount } from './sync.ts';
 import { CLASSIFIER_VERSION } from './classify.ts';
 
 type Page = { value: RawMessage[]; next?: string; delta?: string };
+/** What Sent Items calls the people in these tests. */
+const NAMES: Record<string, string> = { 'anna@x.no': 'Anna Berg', 'per@x.no': 'Per Olsen' };
 const raw = (id: string, o: Partial<RawMessage> = {}): RawMessage => ({ id, subject: `s${id}`, receivedDateTime: '2026-10-01T10:00:00Z', from: { emailAddress: { name: 'Anna', address: 'anna@x.no' } }, isRead: false, ...o });
 
 type Answer = { status: number; body: any; retryAfter?: number };
@@ -20,7 +22,7 @@ function fakeGraph(pages: (Page | Error)[], headers: Record<string, { name: stri
       if (o.batch) return await o.batch(calls);
       return calls.map((c) => { const id = idOf(c); return { status: 200, body: { internetMessageHeaders: headers[id] ?? [] } }; });
     },
-    async sentRecipients(pagesWanted: number) { batches.push([`sent:${pagesWanted}`]); return (o.sent ?? []).flat(); },
+    async sentRecipients(pagesWanted: number) { batches.push([`sent:${pagesWanted}`]); return (o.sent ?? []).flat().map((address) => ({ address, name: NAMES[address] ?? '' })); },
   } as unknown as Graph;
   return { g, asked, batches };
 }
@@ -258,6 +260,7 @@ test('people you have written to: first a few hundred sent messages, then the ne
   assert.deepEqual(later.batches, [['sent:1']]);
   assert.deepEqual([...await loadKnown(store, ['a'])].sort(), ['anna@x.no', 'new@x.no', 'per@x.no']);
   assert.deepEqual([...await loadKnown(store, ['a', 'b'])].length, 3);
+  assert.deepEqual(await loadPeople(store, ['a', 'b']), [{ address: 'new@x.no', name: '' }, { address: 'anna@x.no', name: 'Anna Berg' }, { address: 'per@x.no', name: 'Per Olsen' }], 'with their names, the last one written to first');
 });
 
 test('writing to someone makes them known at once, and the address is lower-cased', async () => {
@@ -270,6 +273,23 @@ test('writing to someone makes them known at once, and the address is lower-case
   assert.equal(await refreshKnown({ graph: look.g, store, account: 'a', now: () => Date.parse('2026-10-05T10:00:00Z') }), true);
   assert.deepEqual(look.batches, [['sent:3']]);
   assert.deepEqual([...await loadKnown(store, ['a'])].sort(), ['kari@x.no', 'per@x.no']);
+});
+
+test('people saved before names were kept: Sent Items is read once more for the names, and then as always', async () => {
+  const store = memoryStore(), t0 = Date.parse('2026-10-05T10:00:00Z');
+  await store.setMeta('a|known', { at: t0 - 1000, addrs: ['per@x.no', 'old@x.no'] });
+  const g = fakeGraph([], {}, { sent: [['per@x.no']] });
+  assert.equal(await refreshKnown({ graph: g.g, store, account: 'a', now: () => t0 }), true);
+  assert.deepEqual(g.batches, [['sent:3']]);
+  assert.deepEqual(await loadPeople(store, ['a']), [{ address: 'per@x.no', name: 'Per Olsen' }, { address: 'old@x.no', name: '' }]);
+  assert.equal(await refreshKnown({ graph: g.g, store, account: 'a', now: () => t0 + 60_000 }), false);
+});
+
+test('somebody you write to again is suggested first', async () => {
+  const store = memoryStore();
+  await store.setMeta('a|known', { at: 1, addrs: ['per@x.no', 'anna@x.no'], names: { 'per@x.no': 'Per Olsen' } });
+  assert.equal(await rememberKnown(store, 'a', ['per@x.no']), false, 'nobody new');
+  assert.deepEqual((await loadPeople(store, ['a'])).map((p) => [p.address, p.name]), [['per@x.no', 'Per Olsen'], ['anna@x.no', '']]);
 });
 
 test('forgetting an account forgets who it wrote to, and what it learned about headers', async () => {
