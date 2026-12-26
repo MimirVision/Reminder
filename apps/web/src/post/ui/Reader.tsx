@@ -21,7 +21,9 @@ import { KIND_TAB, KINDS, mailKey, type AttachmentRef, type FolderKind, type Mai
 import { Avatar, Icon, KIND_ICON, Sheet, Switch, overlay } from './ui.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { RemindSheet } from './Remind.tsx';
+import type { Route } from '../core/route.ts';
 import { back, folderContext, folderTitle, go, labelOf, openMail, routeOfFolder, useBadge, useC, useNow, useRoomyPane } from './ctx.tsx';
+import { openedFromSearch } from './searchKeep.ts';
 import { copyText } from './clipboard.ts';
 import { AttachmentViewer, FileList, PhotoStrip, PictureViewer } from './Attachments.tsx';
 import { BlockSheet, SweepSheet } from './SenderSheets.tsx';
@@ -162,10 +164,11 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
   const total = rows ? rows.length : list.length;
   const next: Mail | null = idx < 0 ? null : (rows ? rows[idx + 1] : list[idx + 1]?.latest) ?? null;
   const prev: Mail | null = idx <= 0 ? null : rows ? rows[idx - 1] : list[idx - 1].latest;
-  const home = far && view ? routeOfFolder(view.target) : { name: 'inbox' as const };
-  const homeName = far ? (view ? folderTitle(s, view.target) : 'Back') : 'Inbox';
+  const fromSearch = openedFromSearch(); // one of the results of a search: done with it, the search is where you go on
+  const home: Route = fromSearch ? { name: 'search', q: '' } : far && view ? routeOfFolder(view.target) : { name: 'inbox' };
+  const homeName = fromSearch ? 'Search' : far ? (view ? folderTitle(s, view.target) : 'Back') : 'Inbox';
   // Moving on after archiving or deleting replaces the screen, so Back goes to the list and not to a message that is gone.
-  const open = (n: Mail | null, replace = false) => (n ? openMail(n, { replace }) : go(home, { replace }));
+  const open = (n: Mail | null, replace = false) => (n && !(fromSearch && replace) ? openMail(n, { replace }) : go(home, { replace }));
 
   if (!m || !target) {
     const gone = asked?.key === key && asked.state === 'done';
@@ -208,7 +211,7 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
   const canDelete = far ? ways.canDelete : canTriage;
   const deleteIt = () => (far ? wayNext(DELETE_WAY) : deleteNext());
   const movable = far || canTriage; // "Move to a folder" is for everything that can be moved: the inbox mail and the mail seen in a folder
-  const backLabel = far ? (view ? `Back to ${homeName}` : 'Back') : 'Back to inbox';
+  const backLabel = fromSearch ? 'Back to search' : far ? (view ? `Back to ${homeName}` : 'Back') : 'Back to inbox';
 
   return (
     <div className="pg">

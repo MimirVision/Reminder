@@ -602,21 +602,22 @@ test('search: local first, then older mail from Outlook, without duplicates', as
   await c.init();
   assert.equal(c.searchLocal('faktura').length, 1);
   const remote = await c.searchRemote('faktura');
-  assert.deepEqual(remote.map((m) => m.id), ['old1']);
+  assert.deepEqual(remote.mail.map((m) => m.id), ['1', 'old1'], 'newest first; the one on the phone is the phone\'s own');
+  assert.equal(remote.mail[0], c.searchLocal('faktura')[0]);
 });
 
 test('search beyond the phone: Outlook is asked for the words only, and Post\'s own filters apply to what comes back', async () => {
   const w = world();
   const { c } = make(w);
   await c.init();
-  assert.deepEqual((await c.searchRemote('faktura after:2026-01-01')).map((m) => m.id), [], 'the 2025 message is before the limit');
-  assert.deepEqual((await c.searchRemote('faktura before:2026-01-01')).map((m) => m.id), ['old1']);
-  assert.deepEqual((await c.searchRemote('"faktura" is:read')).length, 0, 'is:read: the old message has not been read');
+  assert.deepEqual((await c.searchRemote('faktura after:2026-01-01')).mail.map((m) => m.id), [], 'the 2025 message is before the limit');
+  assert.deepEqual((await c.searchRemote('faktura before:2026-01-01')).mail.map((m) => m.id), ['old1']);
+  assert.deepEqual((await c.searchRemote('"faktura" is:read')).mail.length, 0, 'is:read: the old message has not been read');
   const asked = w.log.filter((l) => l.startsWith('graph search')).join('\n');
-  assert.ok(asked.includes('$search="faktura"'), asked);
-  assert.ok(!/after:|before:|is:/.test(asked), 'no Post operator reaches Outlook: ' + asked);
+  assert.ok(decodeURIComponent(asked).includes('$search="faktura* AND received>=2025-12-31"'), decodeURIComponent(asked));
+  assert.ok(!/after:|before:|is:/.test(decodeURIComponent(asked)), 'no Post operator reaches Outlook: ' + asked);
   w.log.length = 0;
-  assert.deepEqual(await c.searchRemote('is:unread'), [], 'only filters, no words: nothing to ask Outlook');
+  assert.deepEqual((await c.searchRemote('is:unread')).mail, [], 'only filters, no words: nothing to ask Outlook');
   assert.equal(w.log.filter((l) => l.startsWith('graph search')).length, 0);
 });
 
@@ -1353,7 +1354,7 @@ test('search in Outlook: what it finds can be opened, and acted on only as far a
   const w = world(); w.add('1', { subject: 'Faktura oktober' });
   const { c } = make(w);
   await c.init();
-  const [old] = await c.searchRemote('faktura');
+  const old = (await c.searchRemote('faktura')).mail.find((m) => m.id === 'old1')!;
   assert.equal(c.remoteMail(ME, old.id)?.subject, 'Gammel faktura');
   assert.equal(c.remoteMail(ME, 'nope'), undefined);
   assert.equal((await c.openBody(old)).contentType, 'html');

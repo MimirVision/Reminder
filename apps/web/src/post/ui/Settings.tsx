@@ -1,7 +1,7 @@
 import { isoDate } from '../../lib/when';
 import { useState } from 'react';
 import { mailCounts, type State } from '../core/controller.ts';
-import { ACCENTS, ACCOUNT_COLOURS, LOOKS, accountColour, lookChange, type Settings as Cfg } from '../core/settings.ts';
+import { ACCENTS, ACCOUNT_COLOURS, LOOKS, TEXT_SCALE, TEXT_SIZES, accountColour, lookChange, type Settings as Cfg } from '../core/settings.ts';
 import { sortingReport } from '../core/report.ts';
 import { asKind, KINDS, KIND_TAB, type Kind } from '../core/types.ts';
 import { Hint, Icon, KIND_ICON, Pick, Seg, Switch } from './ui.tsx';
@@ -77,7 +77,7 @@ export function Settings({ s }: { s: State }) {
           <div className="it"><span className="ico"><Icon n="eye" /></span>Block remote images<Switch on={s.settings.blockImages} onChange={(v) => set({ blockImages: v })} label="Block remote images" /></div>
           <button className="it" onClick={() => go({ name: 'settings', page: 'privacy' })}><span className="ico"><Icon n="lock" /></span>Privacy and safety<span className="v">{s.settings.lockAfter !== null ? 'Locked' : s.settings.cleanLinks && s.settings.warnLinks ? 'Protected' : 'Some off'}<Icon n="chev" /></span></button>
         </div>
-        <p className="note">Remote images are how senders see that you opened a mail. They stay blocked until you tap Load once. Tracking in links, suspicious links and senders, and the screen lock are on the next page.</p>
+        <p className="note">Remote images are how senders see that you opened a mail. They stay blocked until you tap Show, and hidden trackers are never loaded. Tracking in links, suspicious links and senders, and the screen lock are on the next page.</p>
         <div className="lbl" id="set-writing">Writing</div>
         <div className="card">
           <button className="it" onClick={() => go({ name: 'settings', page: 'snippets' })}><span className="ico"><Icon n="reply" /></span>Quick replies<span className="v">{s.settings.snippets.length || 'None'}<Icon n="chev" /></span></button>
@@ -92,6 +92,7 @@ export function Settings({ s }: { s: State }) {
           <Pick label="Look" value={s.settings.look} options={LOOKS} onChange={(v) => set(lookChange(s.settings, v))} />
           <button className="it" onClick={() => go({ name: 'settings', page: 'appearance' })}>Accent colour<span className="v"><i className="swatch" style={{ background: a.light }} />{a.name}<Icon n="chev" /></span></button>
           <Pick label="Theme" value={s.settings.theme} options={[['system', wide ? 'Match system' : 'Match phone'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => set({ theme: v })} />
+          <Pick label="Text size" value={s.settings.textSize} options={TEXT_SIZES} onChange={(v) => set({ textSize: v })} />
           <Pick label="Row size" value={s.settings.rowSize} options={[['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]} onChange={(v) => set({ rowSize: v })} />
         </div>
         <div className="lbl" id="set-device">{wide ? 'This computer' : 'This device'}</div>
@@ -124,6 +125,18 @@ function ForgetRow() {
     : <button className="it danger" onClick={() => setSure(true)}><span className="ico"><Icon n="lock" /></span>Sign out on this device</button>;
 }
 
+/** How big the text of a mail is: five steps, each as big as it looks, and a line to try them on. */
+function TextSizes({ value, onChange }: { value: Cfg['textSize']; onChange: (v: Cfg['textSize']) => void }) {
+  return (
+    <div className="panel" style={{ marginTop: 0 }}>
+      <div className="seg sizes" role="radiogroup" aria-label="Text size">
+        {TEXT_SIZES.map(([v, name], i) => <button key={v} type="button" role="radio" aria-checked={value === v} aria-label={name} title={name} className={value === v ? 'on' : ''} style={{ fontSize: 13 + i * 2.5 }} onClick={() => onChange(v)}>A</button>)}
+      </div>
+      <p className="size-try" style={{ fontSize: 15 * TEXT_SCALE[value] }}>This is how a mail reads.</p>
+    </div>
+  );
+}
+
 export function Appearance({ s }: { s: State }) {
   const c = useC();
   const wide = useWide();
@@ -141,9 +154,15 @@ export function Appearance({ s }: { s: State }) {
           {ACCENTS.map((a) => <button key={a.id} role="radio" aria-checked={s.settings.accent === a.id} className={`accent${s.settings.accent === a.id ? ' on' : ''}`} onClick={() => c.setSettings({ accent: a.id })}><i style={{ background: a.light }} />{a.name}</button>)}
         </div></div>
         <div className="lbl">Theme</div>
-        <div className="panel" style={{ marginTop: 0 }}><Seg label="Theme" value={s.settings.theme} options={[['system', wide ? 'Match system' : wide ? 'Match system' : 'Match phone'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => c.setSettings({ theme: v })} /></div>
-        {!wide && <><div className="card" style={{ marginTop: 10 }}><div className="it">Pure black in dark mode<Switch on={s.settings.pureBlack} onChange={(v) => c.setSettings({ pureBlack: v })} label="Pure black" /></div></div>
-        <p className="note">Pure black saves battery on iPhones with an OLED screen.</p></>}
+        <div className="panel" style={{ marginTop: 0 }}><Seg label="Theme" value={s.settings.theme} options={[['system', wide ? 'Match system' : 'Match phone'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => c.setSettings({ theme: v })} /></div>
+        <div className="card" style={{ marginTop: 10 }}>
+          <div className="it">Show plain mail dark<Switch on={s.settings.darkMail} onChange={(v) => c.setSettings({ darkMail: v })} label="Show plain mail dark" /></div>
+          {!wide && <div className="it">Pure black in dark mode<Switch on={s.settings.pureBlack} onChange={(v) => c.setSettings({ pureBlack: v })} label="Pure black" /></div>}
+        </div>
+        <p className="note">In dark mode, mail that is mostly text is dark too. Newsletters and other designed mail keep their own colours.{wide ? '' : ' Pure black saves battery on iPhones with an OLED screen.'}</p>
+        <div className="lbl">Text size</div>
+        <TextSizes value={s.settings.textSize} onChange={(v) => c.setSettings({ textSize: v })} />
+        <p className="note">For reading and writing mail. The rest of Post stays as it is.</p>
         <div className="lbl">Row size</div>
         <div className="panel" style={{ marginTop: 0 }}><Seg label="Row size" value={s.settings.rowSize} options={[['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]} onChange={(v) => c.setSettings({ rowSize: v })} /></div>
         {s.accounts.length > 1 && (

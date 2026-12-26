@@ -8,7 +8,7 @@ import { UNDO_WINDOW_MS, createQueue, isMove, type OpType } from './queue.ts';
 import { createServer, createTokens, ServerError, type AccountStatus, type AlertExtra, type DeviceApi, type Server, type SignedIn } from './server.ts';
 import { DEFAULT_SETTINGS, loadSettings, type Settings } from './settings.ts';
 import { enrichHeaders, loadKnown, loadPeople, reclassifyAll, refreshKnown, rememberKnown, syncAccount } from './sync.ts';
-import { matches as matchesQuery, parseQuery, remoteText, search as searchLocal } from './search.ts';
+import { belongs, fold, outlookQuery, parseQuery, search as searchLocal } from './search.ts';
 import type { PendingOp, Store, StoreStatus } from './store.ts';
 import { groupThreads, isMine, singles, threadKey, threadOf, type Thread } from './threads.ts';
 import { addLeft, diffInbox, loadLeft, type LeftEntry, type LeftWhy } from './leftlog.ts';
@@ -127,6 +127,11 @@ export interface Deps {
   /** Fetch the text of the newest mail in the background so it opens offline (the app turns this on; tests count fetches, so it is off by default). */
   prefetch?: boolean;
 }
+
+/** What Outlook found, asked `at` that time. `failed`: the mailboxes that could not be searched, by name. `more`: there may be older ones than these, of which `top` were asked for in each mailbox. */
+export interface Found { mail: Mail[]; failed: string[]; more: boolean; top: number; at: number }
+/** The most answers that are asked for from one mailbox. */
+export const SEARCH_TOP_MAX = 250;
 
 /** A file opened for reading or saving. `link`: this attachment is only a link to a cloud file (there are no bytes). */
 export interface Opened { name: string; type: string; bytes: Uint8Array; link?: string }
@@ -347,6 +352,11 @@ export function createController(deps: Deps) {
     setView((v) => (v.items.some((m) => m.key === key) ? { ...v, items: v.items.filter((m) => m.key !== key) } : v));
   };
 
+  /** The mailboxes that have found something for a search in Outlook's own language. */
+  const understood = new Set<string>();
+  /** When a message was last sent somewhere else from here (Undo takes it out again): what was found before that no longer shows where it is. */
+  const movedAt = new Map<string, number>();
+
   /** The open folder is read again the next time it is opened, however recently it was read. */
   const staleView = () => { if (state.folder && state.folder.at) setView((v) => ({ ...v, at: 0 })); };
 
@@ -438,6 +448,7 @@ export function createController(deps: Deps) {
         taken.push({ mail: cur, inbox: !!mine });
       }
       if (!taken.length) return null;
+      for (const t of taken) keepLatest(movedAt, t.mail.key, now(), 600);
       const inInbox = taken.filter((t) => t.inbox).map((t) => t.mail.key);
       for (const k of inInbox) whyGone.set(k, why ?? (op.type === 'archive' ? 'archive' : op.type === 'delete' ? 'delete' : 'move'));
       if (inInbox.length) await store.deleteMail(inInbox);
@@ -1337,6 +1348,7 @@ export function createController(deps: Deps) {
         let n = 0;
         for (let i = 0; i < opIds.length; i++) {
           if (!(await queue.cancel(opIds[i]))) { n++; continue; }
+          movedAt.delete(items[i].key);
           if (inbox?.[i] === false) putBack(items[i]); else await store.putMail([items[i]]);
         }
         await reload();
@@ -1636,30 +1648,57 @@ export function createController(deps: Deps) {
       const labels: Record<string, string> = Object.fromEntries(state.accounts.map((a) => [a.email, a.label]));
       return searchLocal(state.mail, q, labels);
     },
-    /** Asks Outlook itself, for mail older than what is stored on the phone. Each result knows which folder it is in, once the folders are listed. */
-    async searchRemote(q: string): Promise<Mail[]> {
-      const out: Mail[] = [];
-      const seen = new Set(state.mail.map((m) => m.key));
-      // Outlook is asked for the plain words; after:, is:unread, in: ... are Post's own filters and are applied to what comes back.
-      const text = remoteText(q);
-      if (!text) return out;
-      const parsed = parseQuery(q);
+    /**
+     * Asks Outlook itself, in every mailbox at once: all folders, and the text inside the messages. Each result knows which folder it is in, once the
+     * folders are listed. A mailbox that could not be asked is named in `failed`; it never hides what the others found. At most `top` from each, and
+     * when all of those are on this phone already, it goes on by itself to the older ones.
+     */
+    async searchRemote(q: string, top = 25): Promise<Found> {
+      const ask = outlookQuery(q), parsed = parseQuery(q), at = now();
+      if (!ask.query && !ask.plain) return { mail: [], failed: [], more: false, top, at };
       const labels: Record<string, string> = Object.fromEntries(state.accounts.map((a) => [a.email, a.label]));
       const listing = state.folders.length ? undefined : api.loadFolders().catch(() => {}); // asked side by side with the search; a failure only means the results do not say their folder
-      const found: { account: string; rows: RawMessage[] }[] = [];
-      for (const a of state.accounts) {
-        const g = graphFor(a.email);
-        if (!g) continue;
-        try { found.push({ account: a.email, rows: await g.search(text) }); } catch { /* one account failing must not hide the others' results */ }
+      const other = ask.plain !== ask.query ? ask.plain : '';
+      const one = async (email: string, g: Graph, count: number): Promise<RawMessage[]> => {
+        try {
+          const rows = ask.query ? await g.search(ask.query, count) : [];
+          if (rows.length) understood.add(email);
+          // Nothing found: that is the answer from a mailbox that is known to understand the question; any other is asked for the plain words too.
+          if (rows.length || !other || understood.has(email)) return rows;
+        } catch (e) {
+          // Outlook did not understand it: the plain words are tried. (Not signed in, asked too often, or no connection is another matter.)
+          if (!other || !(e instanceof GraphError) || e.status < 400 || [401, 403, 429].includes(e.status)) throw e;
+        }
+        return g.search(other, count);
+      };
+      const asked = state.accounts.filter((a) => !parsed.account || a.email.toLowerCase() === parsed.account || fold(a.label) === fold(parsed.account));
+      // What only Post can tell (is:unread, in: ...) is taken from the answer afterwards, so more is asked for from the start when that thins it out.
+      let count = parsed.unread || parsed.read || parsed.flagged || parsed.kind ? Math.max(top, 100) : top;
+      for (;;) {
+        const answers = await Promise.all(asked.map(async (a) => {
+          const g = graphFor(a.email);
+          // Only the kind of failure is written down: Outlook's own words about it can hold what was searched for.
+          try { if (!g) throw new Error('not signed in'); return { account: a.email, rows: await one(a.email, g, count) }; } catch (e) { note('search', e instanceof GraphError ? `${e.status} ${e.code}` : e); return { account: a.email, rows: null }; }
+        }));
+        await listing;
+        const here = new Map(state.mail.map((m) => [m.key, m]));
+        const mail: Mail[] = [], away: Mail[] = [];
+        for (const { account, rows } of answers) for (const r of rows ?? []) {
+          const mine = here.get(mailKey(account, r.id)); // on this phone too: found by what is inside it
+          const m = mine ?? folderMail(account, r, kindOfFolder(account, r.parentFolderId), sortCtx());
+          if (!belongs(m, parsed, labels)) continue;
+          mail.push(m);
+          if (!mine) away.push(m);
+        }
+        const more = count < SEARCH_TOP_MAX && answers.some((x) => (x.rows?.length ?? 0) >= count);
+        if (more && !away.length) { count = Math.min(SEARCH_TOP_MAX, count * 4); continue; }
+        mail.sort((x, y) => y.received.localeCompare(x.received));
+        remember(away);
+        return { mail, failed: answers.filter((x) => !x.rows).map((x) => labels[x.account] ?? x.account), more, top: count, at };
       }
-      await listing;
-      for (const { account, rows } of found) {
-        for (const r of rows) { const m = folderMail(account, r, kindOfFolder(account, r.parentFolderId), sortCtx()); if (!seen.has(m.key) && matchesQuery(m, parsed, labels)) out.push(m); }
-      }
-      out.sort((x, y) => y.received.localeCompare(x.received));
-      remember(out);
-      return out;
     },
+    /** Whether a message found at `at` has been sent somewhere else since. A move reaches Outlook when its Undo has passed, so an answer from just after it still has the old place. */
+    movedSince(key: string, at: number): boolean { return (movedAt.get(key) ?? 0) > at - UNDO_WINDOW_MS - 1000; },
 
     // ---- conversations -----------------------------------------------------------------------------------------------------------
     /** The messages that go with this one: the whole conversation when conversations are on (just this message when they are off), newest first, inbox only. */

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, parseQuery, remoteText, search } from './search.ts';
+import { belongs, fold, outlookQuery, parseQuery, search } from './search.ts';
 import type { Mail } from './types.ts';
 
 const m = (o: Partial<Mail>): Mail => ({ key: `a|${o.id ?? 'x'}`, account: 'a@o.no', id: 'x', conversationId: 'c', received: '2026-10-01T10:00:00Z', subject: '', fromName: '', fromAddress: 'x@y.no', preview: '', isRead: true, flagged: false, hasAttachments: false, folder: 'inbox', kind: 'person', why: [], ...o });
@@ -86,11 +86,48 @@ test('a lone or empty quote never makes a search find nothing', () => {
   assert.deepEqual(parseQuery('"" faktura').words, ['faktura']);
 });
 
-test('what is asked of Outlook: the plain words as typed, never Post\'s own operators', () => {
-  assert.equal(remoteText('Østlandet faktura'), 'Østlandet faktura');
-  assert.equal(remoteText('"stor regning" after:2026-10 is:unread in:primary'), 'stor regning');
-  assert.equal(remoteText('from:anna after:30d'), 'anna');
-  assert.equal(remoteText('subject:"din regning"'), 'din regning');
-  assert.equal(remoteText('is:unread has:attachment'), '');
-  assert.equal(remoteText('   '), '');
+test('what Outlook is asked, in its own words', () => {
+  const ask = (t: string) => outlookQuery(t).query;
+  assert.equal(ask('Østlandet faktura'), 'Østlandet* AND faktura*', 'a word finds what starts with it, so a half-typed one works');
+  assert.equal(ask('"stor regning" oktober'), '"stor regning" AND oktober*');
+  assert.equal(ask('from:anna subject:"din regning"'), 'from:anna* AND subject:"din regning"');
+  assert.equal(ask('from:"anna larsen" møte'), 'from:"anna larsen" AND møte*');
+  assert.equal(ask('from:ola@firma.no'), 'from:ola@firma.no', 'an address stays as it is');
+  assert.equal(ask('has:attachment kontrakt'), 'kontrakt* AND hasAttachments:true');
+  assert.equal(ask('after:2026-10-05 before:2026-11'), 'received>=2026-10-04 AND received<=2026-11-02', 'a day to spare on either side');
+  assert.equal(ask('is:unread in:promotions account:work tilbud'), 'tilbud*', 'what Outlook has no word for is left out');
+  assert.equal(ask('is:unread in:primary'), '');
+  assert.equal(ask('   '), '');
+});
+
+test('nothing typed can mean something else to Outlook than the words it is', () => {
+  const ask = (t: string) => outlookQuery(t).query;
+  assert.equal(ask('-faktura'), 'faktura*', 'not "without faktura"');
+  assert.equal(ask('katt OR hund'), 'katt* AND or AND hund*');
+  assert.equal(ask('a) (b* {c'), 'a AND b AND c');
+  assert.equal(ask('kl:12'), '"kl 12"', 'an unknown name before a colon is no field');
+  assert.equal(ask('C++ 50% a&b, 🎉'), 'C AND 50* AND "a b"', 'signs that belong to no word are left out');
+  assert.equal(ask("wi-fi o'brien v2.1 #42"), "wi-fi AND o'brien AND v2.1 AND 42*", 'and those inside one stay');
+  assert.equal(ask('"faktura'), 'faktura*', 'a quote that is not closed yet');
+  assert.equal(ask('\\ " : -'), '');
+  assert.ok(ask('ord '.repeat(5000)).length < 200, 'a pasted text is cut short');
+  for (const t of ['a"b\\c', 'from:"x', 'subject:")', '((((', '"""', 'from:-', '***', 'http://x.no/y?z=1', 'from:"a" OR subject:*']) {
+    assert.ok(!/[\\(){}]|:.*:/.test(ask(t).replace(/ AND \w+:/g, ' ')), `${t} → ${ask(t)}`);
+    assert.equal((ask(t).match(/"/g)?.length ?? 0) % 2, 0, `${t} → ${ask(t)}`);
+  }
+});
+
+test('the plain words are there for when Outlook will not take the rest', () => {
+  assert.equal(outlookQuery('Østlandet faktura').plain, 'Østlandet faktura');
+  assert.equal(outlookQuery('"stor regning" after:2026-10 is:unread in:primary').plain, 'stor regning');
+  assert.equal(outlookQuery('from:anna after:30d').plain, 'anna');
+  assert.equal(outlookQuery('subject:"din regning"').plain, 'din regning');
+  assert.equal(outlookQuery('is:unread has:attachment').plain, '');
+});
+
+test('an answer from Outlook is trusted for the words, and checked for the rest', () => {
+  const found = m({ subject: 'Møte', preview: 'Hei', fromName: 'Anna Larsen', received: '2026-10-05T10:00:00Z' });
+  assert.equal(belongs(found, parseQuery('strømavtale')), true, 'the word stands further down in the message, which is not here');
+  assert.equal(belongs(found, parseQuery('strømavtale from:per')), false);
+  assert.equal(belongs(found, parseQuery('strømavtale after:2026-10-06')), false);
 });

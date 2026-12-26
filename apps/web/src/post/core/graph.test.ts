@@ -99,10 +99,11 @@ test('sendMail builds recipients and saves to sent items', async () => {
   assert.deepEqual(b.message.bccRecipients, []);
 });
 
-test('search strips quotes so the query cannot break out of $search', async () => {
+test('quotes inside a search are marked, so the query cannot break out of $search', async () => {
   const { g, calls } = setup([res(200, { value: [] })]);
-  await g.search('he"llo');
-  assert.match(calls[0].url, /\$search="hello"/);
+  await g.search('"stor regning" & a\\');
+  assert.equal(new URL(calls[0].url).searchParams.get('$search'), '"\\"stor regning\\" & a\\\\"');
+  assert.equal(new URL(calls[0].url).searchParams.get('$top'), '25');
 });
 
 test('attachmentBlob decodes base64', async () => {

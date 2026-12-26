@@ -1,7 +1,7 @@
 import { asKind, type Kind, type Mail } from './types.ts';
 
-// Search on the phone: instant, works offline, and understands Norwegian letters (a search for "ostlandet" finds "Østlandet").
-// Server search ($search in Graph) is the fallback for mail older than what is stored here.
+// Search on the phone: instant, works offline, and understands Norwegian letters (a search for "ostlandet" finds "Østlandet"). It covers the inbox:
+// who a message is from, its subject and its first lines. The rest (every folder, and the text inside the messages) is asked at Outlook, see `outlookQuery`.
 
 /** Lower case, accents stripped, and the Nordic letters folded: æ→ae, ø→o, å→a. */
 export function fold(s: string): string {
@@ -60,17 +60,43 @@ export function parseQuery(input: string): Query {
 
 const OPERATOR = /^(from|subject|is|has|in|account|after|before|newer|older):/i;
 
+/** What to ask Outlook. `query`: in its own search language. `plain`: only the words, for when Outlook will not take the other or finds nothing with it. Both empty: there is nothing to ask. */
+export interface OutlookQuery { query: string; plain: string }
+
+/** What was typed, down to the letters, the digits and the signs that belong inside a word or an address. The rest means something in Outlook's language, or nothing. */
+const clean = (raw: string): string => raw.replace(/[^\p{L}\p{M}\p{N}@._'-]+/gu, ' ').split(' ').map((w) => w.replace(/^[@._'-]+|[@._'-]+$/g, '')).filter(Boolean).join(' ');
+
+/** A (cleaned) word or phrase as Outlook's language wants it: a phrase in quotes, and a plain word with a star, so that a half-typed word finds the whole one. An address stays as it is. */
+const term = (t: string): string =>
+  t.includes(' ') ? `"${t}"` : /^(?:AND|OR|NOT|NEAR|ONEAR|WORDS|XRANK)$/.test(t) ? t.toLowerCase() : t.length > 1 && /^[\p{L}\p{M}\p{N}]+$/u.test(t) ? `${t}*` : t;
+
+const plusDays = (iso: string, n: number) => new Date(Date.parse(iso) + n * 86_400_000).toISOString().slice(0, 10);
+
 /**
- * The words to ask Outlook itself when the search goes beyond this phone: the plain words (as typed, with their Norwegian letters, since Outlook
- * knows them), or, when there are none, what `from:` and `subject:` ask for. The other operators (after:, is:unread ...) are not Outlook's words:
- * they are applied afterwards to what comes back (see `matches`).
+ * What a search is in Outlook's own words. It looks through every folder and in the text of the messages, which the phone cannot. What Outlook has no
+ * word for (is:unread, in: ...) is applied afterwards to what comes back, and so is everything else that can be: its answers are a little loose.
  */
-export function remoteText(input: string): string {
-  const tokens = [...input.matchAll(/((?:[A-Za-z]+:)?"[^"]*")|(\S+)/g)].map((m) => (m[1] ?? m[2]).replace(/"/g, '').trim()).filter(Boolean);
-  const words = tokens.filter((t) => !OPERATOR.test(t));
-  if (words.length) return words.join(' ');
-  return tokens.filter((t) => /^(from|subject):./i.test(t)).map((t) => t.slice(t.indexOf(':') + 1)).join(' ');
+export function outlookQuery(input: string): OutlookQuery {
+  const parts: string[] = [], words: string[] = [], values: string[] = [];
+  const tokens = [...input.slice(0, 400).matchAll(/((?:[A-Za-z]+:)?"[^"]*")|(\S+)/g)].map((m) => (m[1] ?? m[2]).replace(/"/g, '').trim()).filter(Boolean).slice(0, 12);
+  const q = parseQuery(input.slice(0, 400));
+  for (const raw of tokens) {
+    const field = /^(from|subject):/i.exec(raw)?.[1].toLowerCase();
+    if (!field && OPERATOR.test(raw)) continue;
+    const t = clean(field ? raw.slice(field.length + 1) : raw);
+    if (!t) continue;
+    parts.push(field ? `${field}:${term(t)}` : term(t));
+    (field ? values : words).push(t);
+  }
+  if (q.attachment) parts.push('hasAttachments:true');
+  // A day to spare on either side: Outlook counts days in another time zone, and the exact limit is applied to what comes back.
+  if (q.after) parts.push(`received>=${plusDays(q.after, -1)}`);
+  if (q.before) parts.push(`received<=${plusDays(q.before, 1)}`);
+  return { query: parts.join(' AND '), plain: (words.length ? words : values).join(' ') };
 }
+
+/** Whether an answer to a search belongs there. Outlook has looked in the text of the message, which is not here, so it is trusted for the words; the rest is checked. */
+export const belongs = (m: Mail, q: Query, labels: Record<string, string> = {}): boolean => matches(m, { ...q, words: [] }, labels);
 
 export const isEmptyQuery = (q: Query) => !q.words.length && !q.from.length && !q.unread && !q.flagged && !q.attachment && !q.account && !q.kind && !q.subject.length && !q.read && !q.after && !q.before;
 

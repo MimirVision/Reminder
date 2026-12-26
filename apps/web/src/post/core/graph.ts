@@ -619,7 +619,8 @@ export function createGraph(deps: GraphDeps) {
 
     /** Server-side search across the whole mailbox, not just what is on this phone. Each result says which folder it is in, and who it went to. */
     async search(query: string, top = 25): Promise<RawMessage[]> {
-      const q = query.replace(/"/g, '');
+      // The whole search stands in quotes: those inside it (around a phrase) are marked, so it can never end early.
+      const q = query.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       const j = await request('GET', `/me/messages?$search="${encodeURIComponent(q)}"&$top=${top}&$select=${FOLDER_LIST_FIELDS}`);
       return (j?.value ?? []) as RawMessage[];
     },

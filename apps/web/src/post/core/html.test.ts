@@ -136,7 +136,7 @@ test('the page for a message has the two boxes the frame needs to shrink a wide 
 });
 
 test('while pictures are blocked they are not drawn as broken pictures; once allowed they are', () => {
-  assert.match(frameDocument('<img src="https://a/x.png">', { remoteImages: false }), /img:not\(\[src\^="data:"\]\)\{visibility:hidden\}/);
+  assert.match(frameDocument('<img src="https://a/x.png">', { remoteImages: false }), /img:not\(\[src\^="data:"\]\)\{visibility:hidden;max-height:48px!important\}/, 'a picture that is not shown leaves only a small gap');
   assert.doesNotMatch(frameDocument('<img src="https://a/x.png">', { remoteImages: true }), /visibility:hidden/);
 });
 

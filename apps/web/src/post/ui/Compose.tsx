@@ -340,7 +340,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
           <div className="fields">
             {/* An answer goes from the mailbox the message is in, and a draft from the one it is in: only a new message can choose. */}
             {s.accounts.length > 1 && (mode === 'new'
-              ? <div className="f"><span className="k">From</span><select aria-label="Send from" value={from} onChange={(e) => setFrom(e.target.value)}>{s.accounts.map((a) => <option key={a.email} value={a.email}>{a.label} · {a.email}</option>)}</select></div>
+              ? <div className="f"><span className="k">From</span><select aria-label="Send from" value={from} onChange={(e) => setFrom(e.target.value)}>{s.accounts.map((a) => <option key={a.email} value={a.email}>{a.label} · {a.email}</option>)}</select><Icon n="down" /></div>
               : <div className="f slim"><span className="k">From</span><span className="ro">{labelOf(s, from)} · {from}</span></div>)}
             <PeopleField label="To" value={to} onChange={setTo} lists={lists} taken={taken} placeholder={mode === 'new' ? 'Name or address' : ''} autoFocus={fresh && !fill?.to}>{!showCc && <button className="link" onClick={() => setShowCc(true)} style={{ minHeight: 44 }}>{mode === 'draft' ? 'Cc' : 'Cc/Bcc'}</button>}</PeopleField>
             {others.length > 0 && <div className="f slim"><span className="k">And to</span><span className="ro">{others.join(', ')}</span></div>}
