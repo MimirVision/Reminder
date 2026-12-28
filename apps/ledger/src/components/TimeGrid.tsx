@@ -9,10 +9,13 @@ import { formatDayLong, formatWeekdayShort } from '../lib/format';
 import { durationMinutes, fromMinutes, layoutDay, toMinutes } from '../lib/meetings';
 import { minutesNow, parts, weekday } from '../lib/dates';
 import { isOpen, type Meeting, type Occurrence } from '../lib/types';
+import { Card } from '../ui/card';
 import { cn } from '../ui/cn';
 import { useUI } from './ui-state';
 
 export const HOUR_PX = 48;
+/** What a meeting and a time block share: a tile with a slim bar in from its left edge, and a hairline of the page around it where two meet. */
+const block = '@container absolute flex cursor-grab flex-col overflow-hidden rounded-md pr-1.5 pl-3 text-left text-small leading-[1.2] text-ink shadow-[0_0_0_1px_var(--c-surface)] transition-[filter] before:absolute before:inset-y-1 before:left-1 before:w-[3px] before:rounded-full hover:brightness-[0.97] active:cursor-grabbing';
 const SNAP = 15;
 const snap = (min: number) => Math.round(min / SNAP) * SNAP;
 
@@ -108,9 +111,11 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
   };
 
   const cols = `56px repeat(${days.length}, minmax(0, 1fr))`;
+  // Two at the same time in a week's column leave room for a title and no more; where they sit says when.
+  const tight = (lanes: number) => lanes > 1 && days.length > 1;
   return (
     // Seven days need room: on a narrow screen the week scrolls sideways instead of squeezing every day to a sliver.
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <Card className="overflow-x-auto">
     <div className={cn(days.length > 1 && 'min-w-[720px]')}>
       {/* Day headers */}
       <div className="grid border-b border-line" style={{ gridTemplateColumns: cols }}>
@@ -118,17 +123,19 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
         {days.map((d) => {
           const h = holiday(d);
           return (
-            <div key={d} className="flex min-w-0 items-baseline gap-1.5 border-l border-line px-2 py-1.5">
-              <span className="text-[11.5px] font-medium text-ink-3">{formatWeekdayShort(d)}</span>
-              <span className={cn('num text-[13px]', d === today ? 'rounded-full bg-accent px-1.5 font-semibold text-on-accent' : 'text-ink-2')}>{parts(d)[2]}</span>
-              {h && <span className="truncate text-[11px] text-ink-3" title="Public holiday">{h}</span>}
+            <div key={d} className="@container min-w-0 border-l border-line px-2.5">
+              <div className="flex min-h-10 flex-wrap content-center items-center gap-x-1.5">
+                <span className={cn('text-small', d === today ? 'font-medium text-accent-ink' : 'text-ink-3')}>{formatWeekdayShort(d)}</span>
+                <span className={cn('num text-body font-semibold', d === today ? 'flex size-6 items-center justify-center rounded-full bg-accent text-on-accent' : weekday(d) >= 6 || h ? 'text-ink-3' : 'text-ink')}>{parts(d)[2]}</span>
+                {h && <span className="min-w-0 flex-1 truncate text-caption text-ink-3 @max-[9rem]:flex-none @max-[9rem]:basis-full @max-[9rem]:pb-1.5 @max-[9rem]:text-micro" title={`${h}, public holiday`}>{h}</span>}
+              </div>
             </div>
           );
         })}
       </div>
       {/* Tasks: they belong to a day, not a time */}
-      <div className="grid border-b border-line bg-canvas/40" style={{ gridTemplateColumns: cols }}>
-        <div className="px-2 py-1.5 text-right text-[11px] text-ink-3">Tasks</div>
+      <div className="grid border-b border-line" style={{ gridTemplateColumns: cols }}>
+        <div className="px-2 py-[7px] text-right text-caption text-ink-3">Tasks</div>
         {days.map((d) => (
           <div key={d}
             onDragOver={(e) => { if (e.dataTransfer.types.includes('text/ledger-task')) { e.preventDefault(); setTaskDropTarget(d); } }}
@@ -140,11 +147,11 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
         ))}
       </div>
       {/* Hours */}
-      <div ref={scroller} className="relative max-h-[calc(100vh-330px)] min-h-[420px] overflow-y-auto" aria-label="Meetings by time of day">
+      <div ref={scroller} className="relative max-h-[calc(100vh-306px)] min-h-[420px] overflow-y-auto" aria-label="Meetings by time of day">
         <div className="grid" style={{ gridTemplateColumns: cols, height: 24 * HOUR_PX }}>
           <div className="relative">
             {Array.from({ length: 23 }, (_, i) => (
-              <span key={i} className="num absolute right-2 -translate-y-1/2 text-[11px] text-ink-3" style={{ top: (i + 1) * HOUR_PX }}>{fromMinutes((i + 1) * 60)}</span>
+              <span key={i} className="num absolute right-2 -translate-y-1/2 text-caption text-ink-3" style={{ top: (i + 1) * HOUR_PX }}>{fromMinutes((i + 1) * 60)}</span>
             ))}
           </div>
           {days.map((d) => {
@@ -159,10 +166,10 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
                 onMouseMove={(e) => { if (e.target === e.currentTarget) setHover({ day: d, min: Math.floor(minuteAt(e, e.currentTarget) / 30) * 30 }); else setHover(null); }}
                 onMouseLeave={() => setHover(null)}
                 onDragOver={(e) => onDragOver(e, d)} onDragLeave={() => setDropAt((x) => (x?.day === d ? null : x))} onDrop={(e) => onDrop(e, d)}
-                className={cn('relative cursor-pointer border-l border-line', (weekend || holiday(d)) && 'bg-canvas/50', d === today && 'bg-accent-soft/20')}
-                style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${HOUR_PX - 1}px, var(--c-line) ${HOUR_PX - 1}px, var(--c-line) ${HOUR_PX}px)` }}>
+                className={cn('relative cursor-pointer border-l border-line', (weekend || holiday(d)) && 'bg-canvas/50')}
+                style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${HOUR_PX - 1}px, color-mix(in srgb, var(--c-line) 75%, transparent) ${HOUR_PX - 1}px, color-mix(in srgb, var(--c-line) 75%, transparent) ${HOUR_PX}px)` }}>
                 {hover?.day === d && !dropAt && (
-                  <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-accent/50 bg-accent-soft/40 px-1.5 text-[11px] text-accent-ink"
+                  <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-md border border-dashed border-accent/50 bg-accent-soft/40 px-1.5 text-caption text-accent-ink"
                     style={{ top: (hover.min / 60) * HOUR_PX, height: HOUR_PX - 2 }}>
                     <span className="num">{fromMinutes(hover.min)}</span> New meeting
                   </div>
@@ -170,7 +177,7 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
                 {dropAt?.day === d && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-md border-2 border-accent bg-accent-soft/60"
                     style={{ top: (dropAt.min / 60) * HOUR_PX, height: Math.max(18, (dropAt.len / 60) * HOUR_PX - 2) }}>
-                    <span className="num px-1.5 text-[11px] text-accent-ink">{fromMinutes(dropAt.min)}</span>
+                    <span className="num px-1.5 text-caption text-accent-ink">{fromMinutes(dropAt.min)}</span>
                   </div>
                 )}
                 {list.map((m) => {
@@ -191,19 +198,19 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
                       onClick={(e) => { e.stopPropagation(); ui.openMeeting({ mode: 'edit', id: m.id }); }}
                       title={`${m.start}–${m.end} ${m.title}${client ? ` · ${client}` : ''}${m.location ? ` · ${m.location}` : ''}`}
                       aria-label={`${m.title}, ${m.start} to ${m.end}${client ? `, ${client}` : ''}. Open meeting`}
-                      className="absolute flex cursor-grab flex-col overflow-hidden rounded-md border-l-[3px] border-accent bg-accent-soft px-1.5 py-0.5 text-left text-[11.5px] leading-tight text-ink shadow-soft transition-[filter] hover:brightness-[0.97] active:cursor-grabbing"
+                      className={cn(block, len < 60 ? 'py-0.5' : 'py-1', 'bg-accent-soft before:bg-accent')}
                       style={{
                         top: (toMinutes(m.start) / 60) * HOUR_PX + 1,
                         height: Math.max(18, (len / 60) * HOUR_PX - 2),
                         left: `calc(${(pos.lane / pos.lanes) * 100}% + 2px)`,
                         width: `calc(${100 / pos.lanes}% - 4px)`,
                       }}>
-                      <span className={cn('flex min-w-0 gap-1', short ? 'items-center' : 'flex-col')}>
+                      <span className={cn('flex min-w-0', short ? 'items-baseline gap-1.5' : 'flex-col gap-0.5')}>
                         <span className="truncate font-semibold">{m.title}</span>
-                        <span className="num shrink-0 text-[11px] text-accent-ink">{m.start}{!short && `–${m.end}`}</span>
+                        {!(tight(pos.lanes) && short) && <span className={cn('num shrink-0 text-caption text-accent-ink', short && '@max-[7rem]:hidden')}>{m.start}{!short && `–${m.end}`}</span>}
                       </span>
-                      {len >= 45 && client && <span className="truncate text-[11px] text-ink-2">{client}</span>}
-                      {len >= 75 && m.location && <span className="flex min-w-0 items-center gap-1 truncate text-[11px] text-ink-3"><MapPin className="size-3 shrink-0" />{m.location}</span>}
+                      {len >= 45 && client && <span className="truncate text-caption text-ink-2">{client}</span>}
+                      {len >= 75 && m.location && <span className="flex min-w-0 items-center gap-1 truncate text-caption text-ink-3"><MapPin className="size-3 shrink-0" />{m.location}</span>}
                     </button>
                   );
                 })}
@@ -225,19 +232,18 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
                       title={`${b.plannedStart}–${b.plannedEnd} Time for: ${b.title}${client ? ` · ${client}` : ''}`}
                       aria-label={`Time set aside for ${b.title}, ${b.plannedStart} to ${b.plannedEnd}${client ? `, ${client}` : ''}. Open task`}
                       // Hatched, so time for a task never looks like a meeting with someone.
-                      className={cn('absolute flex cursor-grab flex-col overflow-hidden rounded-md border border-l-[3px] border-line-strong border-l-ink-3 bg-surface px-1.5 py-0.5 text-left text-[11.5px] leading-tight shadow-soft transition-[filter] hover:brightness-[0.97] active:cursor-grabbing',
-                        'bg-[repeating-linear-gradient(135deg,var(--c-sunken)_0_5px,transparent_5px_10px)]', finished && 'opacity-55')}
+                      className={cn(block, len < 60 ? 'py-0.5' : 'py-1', 'border border-line-strong bg-surface bg-[repeating-linear-gradient(135deg,var(--c-sunken)_0_5px,transparent_5px_10px)] before:bg-ink-3', finished && 'opacity-55')}
                       style={{
                         top: (toMinutes(b.plannedStart!) / 60) * HOUR_PX + 1,
                         height: Math.max(18, (len / 60) * HOUR_PX - 2),
                         left: `calc(${(pos.lane / pos.lanes) * 100}% + 2px)`,
                         width: `calc(${100 / pos.lanes}% - 4px)`,
                       }}>
-                      <span className={cn('flex min-w-0 gap-1', len < 75 ? 'items-center' : 'flex-col')}>
-                        <span className={cn('truncate font-semibold text-ink', finished && 'line-through')}>{b.title}</span>
-                        <span className="num shrink-0 text-[11px] text-ink-3">{b.plannedStart}{len >= 75 && `–${b.plannedEnd}`}</span>
+                      <span className={cn('flex min-w-0', len < 75 ? 'items-baseline gap-1.5' : 'flex-col gap-0.5')}>
+                        <span className={cn('truncate font-semibold', finished && 'line-through')}>{b.title}</span>
+                        {!(tight(pos.lanes) && len < 75) && <span className={cn('num shrink-0 text-caption text-ink-3', len < 75 && '@max-[7rem]:hidden')}>{b.plannedStart}{len >= 75 && `–${b.plannedEnd}`}</span>}
                       </span>
-                      {len >= 45 && client && <span className="truncate text-[11px] text-ink-2">{client}</span>}
+                      {len >= 45 && client && <span className="truncate text-caption text-ink-2">{client}</span>}
                     </button>
                   );
                 })}
@@ -252,6 +258,6 @@ export function TimeGrid({ days, meetings, blocks, onPlan, today, holiday, taskC
         </div>
       </div>
     </div>
-    </div>
+    </Card>
   );
 }

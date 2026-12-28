@@ -11,12 +11,13 @@ import { PRIORITIES, TASK_TYPES, isOpen, type ChecklistItem, type WorkspaceSetti
 import { Pill } from '../ui/badges';
 import { Button } from '../ui/button';
 import { DatePicker } from '../ui/datepicker';
-import { Checkbox, Field, Input, Select, Textarea } from '../ui/field';
+import { Checkbox, Field, FieldButton, Input, Select, Textarea } from '../ui/field';
 import { Confirm, Dialog } from '../ui/overlay';
 import { ActivityList } from './ActivityList';
 import { useUI } from './ui-state';
 import { ReminderPicker } from './Notifications';
 import { notifySettings } from '../lib/reminders';
+import { byName } from '../lib/names';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -119,7 +120,7 @@ function Editor() {
     if (existing || validateRecurrence(s).length) return 0;
     return upcomingPeriods(recurrenceOf(s, calendar), s.startDate, 500).filter((p) => p.due < today).length;
   }, [JSON.stringify(s), today, existing, calendar]); // eslint-disable-line react-hooks/exhaustive-deps
-  const clients = snap.clients.filter((c) => c.status === 'active' || c.id === d.clientId).sort((a, b) => a.name.localeCompare(b.name));
+  const clients = snap.clients.filter((c) => c.status === 'active' || c.id === d.clientId).sort(byName);
   const close = () => ui.openSchedule(null);
 
   useEffect(() => {
@@ -157,15 +158,15 @@ function Editor() {
         description={<>A schedule is a <strong className="font-medium text-ink-2">rule</strong>. It creates one task (an occurrence) for each period.</>}
         footer={<>
           {existing && (
-            <div className="mr-auto flex basis-full flex-wrap items-center gap-1 sm:basis-auto">
+            <div className="mr-auto -ml-2.5 flex basis-full flex-wrap items-center sm:basis-auto">
               {status !== 'ended' && (
                 <Button variant="ghost" size="sm" onClick={() => setConfirm('pause')}>
                   {status === 'paused' ? <><Play /> Resume</> : <><Pause /> Pause</>}
                 </Button>
               )}
-              <Button variant="ghost" size="sm" onClick={() => setCopying(true)} title="The same schedule for other clients"><Copy /> Copy to clients…</Button>
-              {status !== 'ended' && <Button variant="ghost" size="sm" onClick={() => setConfirm('end')}><CalendarX2 /> End schedule</Button>}
-              {!locked && <Button variant="ghost" size="sm" className="text-danger" onClick={() => setConfirm('delete')}><Trash2 /> Delete</Button>}
+              <Button variant="ghost" size="sm" onClick={() => setCopying(true)} title="The same schedule for other clients"><Copy /> <span>Copy<span className="max-sm:hidden"> to clients</span>…</span></Button>
+              {status !== 'ended' && <Button variant="ghost" size="sm" onClick={() => setConfirm('end')}><CalendarX2 /> <span>End<span className="max-sm:hidden"> schedule</span></span></Button>}
+              {!locked && <Button variant="ghost" size="sm" className="!text-danger" onClick={() => setConfirm('delete')}><Trash2 /> Delete</Button>}
             </div>
           )}
           <Button onClick={close}>Cancel</Button>
@@ -174,7 +175,7 @@ function Editor() {
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_272px]">
           <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
             {existing && (
-              <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
+              <div className="flex flex-wrap items-center gap-2 text-small text-ink-3">
                 <Pill tone={status === 'active' ? 'ok' : status === 'paused' ? 'warn' : 'neutral'}>{SCHEDULE_STATUS_LABEL[status!]}</Pill>
                 <span>{tasks.length} task{tasks.length === 1 ? '' : 's'} created so far · {openFuture.length} open from today</span>
                 {existing.endDate && <span>· ends {formatDate(existing.endDate)}</span>}
@@ -207,13 +208,13 @@ function Editor() {
               {repo.current && (
                 <div className="sm:col-span-2">
                   <ChecklistEditor template items={d.checklist} onChange={(v) => set('checklist', v)} label="Checklist for each task" />
-                  <p className="mt-1 text-[11.5px] text-ink-3">{existing ? 'Changes apply to tasks created from now on; existing tasks keep their own checklist.' : 'Every task this schedule creates starts with these steps.'}</p>
+                  <p className="mt-1 text-caption text-ink-3">{existing ? 'Changes apply to tasks created from now on; existing tasks keep their own checklist.' : 'Every task this schedule creates starts with these steps.'}</p>
                 </div>
               )}
             </section>
 
             <section className="border-t border-line pt-4">
-              <h3 className="mb-3 text-[11.5px] font-semibold tracking-wide text-ink-3 uppercase">Repeats</h3>
+              <h3 className="mb-3 text-body font-semibold">Repeats</h3>
               {locked && <LockedHint />}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Frequency">
@@ -228,7 +229,7 @@ function Editor() {
                   <Field label="Every">
                     {(p) => (
                       <div className="flex gap-2">
-                        <Input {...p} type="number" min={1} max={d.customUnit === 'week' ? 52 : 24} disabled={locked} className="w-20" value={d.customInterval} onChange={(e) => set('customInterval', num(e.target.value, 1, d.customUnit === 'week' ? 52 : 24))} />
+                        <Input {...p} type="number" min={1} max={d.customUnit === 'week' ? 52 : 24} disabled={locked} className="num !w-20" value={d.customInterval} onChange={(e) => set('customInterval', num(e.target.value, 1, d.customUnit === 'week' ? 52 : 24))} />
                         <Select aria-label="Unit" disabled={locked} className="flex-1" value={d.customUnit} onChange={(e) => set('customUnit', e.target.value as IntervalUnit)}>
                           <option value="month">months</option><option value="week">weeks</option>
                         </Select>
@@ -256,7 +257,7 @@ function Editor() {
             </section>
 
             <section className="border-t border-line pt-4">
-              <h3 className="mb-3 text-[11.5px] font-semibold tracking-wide text-ink-3 uppercase">Due date</h3>
+              <h3 className="mb-3 text-body font-semibold">Due date</h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Rule" className="sm:col-span-2">
                   {(p) => (
@@ -295,12 +296,12 @@ function Editor() {
                   )}
                 </Field>
               </div>
-              {errors.rule && <p className="mt-3 flex items-center gap-1.5 text-[12px] text-danger"><AlertCircle className="size-3.5" />{errors.rule}</p>}
-              {!errors.rule && <p className="mt-3 text-[12px] text-ink-3">{describeDueRule(s.dueRule)}.{s.dueRule.adjust && s.dueRule.adjust !== 'none' && (calendar === 'NO' ? ' Norwegian public holidays count as non-working days.' : ' Public holidays are not taken into account (Settings → Dates).')}</p>}
+              {errors.rule && <p className="mt-3 flex items-center gap-1.5 text-small text-danger"><AlertCircle className="size-3.5" />{errors.rule}</p>}
+              {!errors.rule && <p className="mt-3 text-small text-ink-3">{describeDueRule(s.dueRule)}.{s.dueRule.adjust && s.dueRule.adjust !== 'none' && (calendar === 'NO' ? ' Norwegian public holidays count as non-working days.' : ' Public holidays are not taken into account (Settings → Dates).')}</p>}
             </section>
 
-            <section className="grid grid-cols-1 gap-4 border-t border-line pt-4 sm:grid-cols-3">
-              <h3 className="text-[11.5px] font-semibold tracking-wide text-ink-3 uppercase sm:col-span-3 -mb-1">Creating tasks</h3>
+            <section className="grid grid-cols-1 gap-4 border-t border-line pt-4 sm:grid-cols-[136px_minmax(0,1fr)_136px]">
+              <h3 className="-mb-1 text-body font-semibold sm:col-span-3">Creating tasks</h3>
               <Field label="Create the task" hint="days before it is due">
                 {(p) => <Input {...p} type="number" min={0} max={366} value={d.leadDays} onChange={(e) => set('leadDays', num(e.target.value, 0, 366))} />}
               </Field>
@@ -325,24 +326,25 @@ function Editor() {
             <button type="submit" hidden />
           </form>
 
-          <aside className="flex flex-col gap-4">
+          {/* Stays in view while the rule further down changes, so its effect shows at once. */}
+          <aside className="flex flex-col gap-5 md:sticky md:top-0 md:max-h-[calc(80vh-150px)] md:self-start md:overflow-y-auto">
             <div>
-              <h3 className="mb-2 text-[12.5px] font-semibold">Next occurrences</h3>
+              <h3 className="mb-2 text-small font-medium text-ink-2">Next occurrences</h3>
               {preview.length === 0 ? (
-                <p className="text-[12.5px] text-ink-3">{errors.rule ? 'Fix the rule to see a preview.' : 'No more periods: the schedule has ended.'}</p>
+                <p className="text-small text-ink-3">{errors.rule ? 'Fix the rule to see a preview.' : 'No more periods: the schedule has ended.'}</p>
               ) : (
-                <ol className="divide-y divide-line rounded-lg border border-line">
+                <ol className="divide-y divide-line/70 rounded-lg border border-line">
                   {preview.map((p) => {
                     const exists = tasks.find((o) => o.periodKey === p.key);
                     const paused = isPausedOn(p.due, pauses);
                     return (
                       <li key={p.key} className="px-3 py-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-medium">{periodLabel(p.key)}</span>
-                          <span className="tnum text-[12.5px] text-ink-2">{formatDayShort(p.due)}{p.due.slice(0, 4) !== today.slice(0, 4) ? ` ${p.due.slice(0, 4)}` : ''}</span>
+                          <span className="text-body font-medium">{periodLabel(p.key)}</span>
+                          <span className="tnum text-small text-ink-2">{formatDayShort(p.due)}{p.due.slice(0, 4) !== today.slice(0, 4) ? ` ${p.due.slice(0, 4)}` : ''}</span>
                         </div>
-                        <div className="mt-0.5 text-[11.5px] text-ink-3">
-                          {exists ? 'Task exists' : paused ? 'Paused: will not be created' : !s.autoGenerate ? 'Check only' : createOn(p.due, s.leadDays) <= today ? 'Created on save' : `Created ${formatDate(createOn(p.due, s.leadDays))}`}
+                        <div className="mt-0.5 text-caption text-ink-3">
+                          {exists ? 'Task exists' : paused ? 'Paused: will not be created' : !s.autoGenerate ? 'Check only' : createOn(p.due, s.leadDays) <= today ? 'Created on save' : `Appears ${formatDate(createOn(p.due, s.leadDays))}`}
                         </div>
                       </li>
                     );
@@ -352,7 +354,7 @@ function Editor() {
             </div>
             {existing && (
               <div>
-                <h3 className="mb-1 text-[12.5px] font-semibold">History</h3>
+                <h3 className="mb-1.5 text-small font-medium text-ink-2">History</h3>
                 <ActivityList items={snap.activity.filter((a) => a.entityId === existing.id)} empty="No changes yet." limit={10} />
               </div>
             )}
@@ -364,18 +366,18 @@ function Editor() {
         <Button onClick={() => setApplyAsk(null)}>Back</Button>
         <Button variant="primary" loading={busy} onClick={() => { setApplyAsk(null); void save(applyMode); }}>Save</Button>
       </>}>
-        <div className="flex flex-col gap-3 text-[13px]">
+        <div className="flex flex-col gap-3 text-body">
           <label className="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
             <input type="radio" name="apply" className="mt-0.5 accent-[var(--c-accent)]" checked={applyMode === 'future'} onChange={() => setApplyMode('future')} />
             <span><span className="font-medium">Also update {applyAsk?.count} open task{applyAsk?.count === 1 ? '' : 's'} due from today</span>
-              <span className="block text-[12px] text-ink-3">New due dates and title. Dates you moved by hand and titles or notes you edited on a task are kept.</span></span>
+              <span className="block text-small text-ink-3">New due dates and title. Dates you moved by hand and titles or notes you edited on a task are kept.</span></span>
           </label>
           <label className="flex cursor-pointer gap-2.5 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
             <input type="radio" name="apply" className="mt-0.5 accent-[var(--c-accent)]" checked={applyMode === 'new'} onChange={() => setApplyMode('new')} />
             <span><span className="font-medium">Only tasks created from now on</span>
-              <span className="block text-[12px] text-ink-3">Existing tasks stay exactly as they are.</span></span>
+              <span className="block text-small text-ink-3">Existing tasks stay exactly as they are.</span></span>
           </label>
-          <p className="text-[12px] text-ink-3">Completed, cancelled and earlier tasks are never changed.</p>
+          <p className="text-small text-ink-3">Completed, cancelled and earlier tasks are never changed.</p>
         </div>
       </Dialog>
 
@@ -406,7 +408,7 @@ function Editor() {
 
   function LockedHint() {
     return (
-      <p className="-mt-1 mb-3 flex items-start gap-1.5 text-[12px] text-ink-3">
+      <p className="-mt-1 mb-3 flex items-start gap-1.5 text-small text-ink-3">
         <Lock className="mt-0.5 size-3 shrink-0" />
         <span>
           The client, frequency and start date are fixed once tasks exist, so past periods keep their meaning. To change them,{' '}
@@ -421,10 +423,7 @@ function Editor() {
 function DateButton({ value, onChange, placeholder, disabled, ...rest }: { value: ISODate | null; onChange: (d: ISODate) => void; placeholder?: string; disabled?: boolean; id?: string }) {
   const { today } = useStore();
   const btn = (
-    <button type="button" disabled={disabled} {...rest} className="flex h-8 w-full items-center gap-2 rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13px] hover:bg-hover disabled:opacity-50">
-      <CalendarDays className="size-4 text-ink-3" />
-      <span className={value ? 'tnum' : 'text-ink-3'}>{value ? formatDate(value) : placeholder}</span>
-    </button>
+    <FieldButton disabled={disabled} {...rest} icon={CalendarDays} empty={!value}>{value ? formatDate(value) : placeholder}</FieldButton>
   );
   return disabled ? btn : <DatePicker value={value} today={today} onChange={onChange} trigger={btn} />;
 }

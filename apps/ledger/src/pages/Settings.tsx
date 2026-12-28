@@ -1,6 +1,7 @@
+// Settings: a card per topic with one row per setting, saved the moment it is changed. The topics are listed down the side.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { canPromptInstall, isInstalled, onInstallChange, promptInstall } from '../lib/install';
-import { CheckCircle2, Database, Download, FileSpreadsheet, LogOut, RefreshCw, RotateCcw, Trash2, Upload, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, ArrowDownUp, Bell, CalendarDays, Check, Database, Download, FileSpreadsheet, ListChecks, LogOut, Palette, RefreshCw, RotateCcw, Trash2, Upload, UserRound } from 'lucide-react';
 import { cn } from '../ui/cn';
 import { Page } from '../components/Shell';
 import { useStore } from '../data/store';
@@ -10,26 +11,113 @@ import { buildSeed } from '../data/seed';
 import { DemoRepo } from '../data/demoRepo';
 import { DEFAULT_THEME, IS_ARTIFACT, supabase, setDemoChoice, supabaseConfigured } from '../data/config';
 import { useToast } from '../ui/toast';
-import { formatTimestamp, setLocale } from '../lib/format';
+import { formatCount, formatTimestamp, setLocale } from '../lib/format';
+import { typeColor } from '../lib/insights';
 import { STATUS_LABEL, TYPE_LABEL, PRIORITY_LABEL } from '../lib/labels';
 import { TASK_TYPES, type Accent, type TaskType, type WorkspaceSettings } from '../lib/types';
 import { calendarOf } from '../lib/holidays';
 import { ChecklistEditor, fromLines } from '../components/Checklist';
 import { Button } from '../ui/button';
-import { Field, Input, Segmented, Select } from '../ui/field';
+import { Card } from '../ui/card';
+import { Input, Segmented, Select, SettingRow } from '../ui/field';
+import { arrowKeys } from '../ui/marker';
+import { Notice } from '../ui/notice';
 import { Confirm } from '../ui/overlay';
+import { Tip } from '../ui/tooltip';
+import { Link, useRoute } from '../router';
 import { NotificationSettings } from '../components/Notifications';
 import { useUI } from '../components/ui-state';
 
-function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+const SECTIONS = [
+  { id: 'general', label: 'General', icon: UserRound },
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'dates', label: 'Dates and calendar', icon: CalendarDays },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'checklists', label: 'Checklists', icon: ListChecks },
+  { id: 'files', label: 'Import and backup', icon: ArrowDownUp },
+  { id: 'data', label: 'App and data', icon: Database },
+] as const;
+type SectionId = (typeof SECTIONS)[number]['id'];
+
+function Section({ id, title, description, children }: { id: SectionId; title?: string; description?: ReactNode; children: ReactNode }) {
   return (
-    <section className="grid grid-cols-1 gap-4 border-b border-line py-6 first:pt-0 last:border-b-0 md:grid-cols-[240px_1fr]">
-      <div>
-        <h2 className="text-[13.5px] font-semibold">{title}</h2>
-        {description && <p className="mt-1 text-[12.5px] text-ink-3">{description}</p>}
-      </div>
-      <div className="flex max-w-md flex-col gap-4">{children}</div>
-    </section>
+    <Card as="section" id={id} aria-labelledby={`${id}-title`} className="scroll-mt-[72px]">
+      <header className="border-b border-line px-[18px] py-3">
+        <h2 id={`${id}-title`} className="text-title font-semibold">{title ?? SECTIONS.find((x) => x.id === id)!.label}</h2>
+        {description && <p className="mt-0.5 text-small text-pretty text-ink-3">{description}</p>}
+      </header>
+      <div className="divide-y divide-line/70">{children}</div>
+    </Card>
+  );
+}
+
+const jump = (id: string, smooth: boolean) => document.getElementById(id)?.scrollIntoView({
+  block: 'start', behavior: smooth && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
+});
+
+/** The sections down the left side, with the one being read marked. /settings?section=notifications opens at that one. */
+function SectionNav() {
+  const { query } = useRoute();
+  const asked = query.get('section');
+  const [active, setActive] = useState<string>(SECTIONS[0].id);
+  // While a click scrolls the page, the clicked one stays marked instead of every one on the way.
+  const held = useRef(0);
+  useEffect(() => {
+    const on = () => {
+      if (Date.now() < held.current) return;
+      const at = SECTIONS.findLast((x) => (document.getElementById(x.id)?.getBoundingClientRect().top ?? Infinity) <= 150);
+      setActive(at?.id ?? SECTIONS[0].id);
+    };
+    on();
+    window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
+  useEffect(() => {
+    if (!asked) return;
+    held.current = Date.now() + 700;
+    setActive(asked);
+    jump(asked, false);
+  }, [asked]);
+  return (
+    <nav aria-label="Settings sections" className="sticky top-[72px] flex flex-col gap-0.5 self-start max-lg:hidden">
+      {SECTIONS.map(({ id, label, icon: Icon }) => (
+        <Link key={id} to={`/settings?section=${id}`} aria-current={active === id ? 'true' : undefined}
+          onClick={() => { held.current = Date.now() + 700; setActive(id); jump(id, true); }}
+          className={cn('flex h-8 items-center gap-2.5 rounded-md px-2.5 text-body transition-colors', active === id ? 'bg-ink/[0.06] font-medium text-ink' : 'text-ink-2 hover:bg-ink/[0.035] hover:text-ink')}>
+          <Icon className={cn('size-4', active === id ? 'text-accent' : 'text-ink-3')} />{label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** A tiny Ledger in each theme: easier to choose from than three words. */
+function ThemePicker({ value, onChange }: { value: 'light' | 'dark' | 'system'; onChange: (v: 'light' | 'dark' | 'system') => void }) {
+  const mini = (dark: boolean, half?: boolean) => {
+    const c = dark ? { page: '#141518', side: '#0f1013', card: '#1c1d21', line: '#2c2e34', text: '#4a4d55' } : { page: '#f5f4f0', side: '#17181c', card: '#ffffff', line: '#e2e0d9', text: '#cfcdc5' };
+    return (
+      <span className="absolute inset-0 flex" style={{ background: c.page, clipPath: half ? 'inset(0 0 0 50%)' : undefined }}>
+        <span className="flex w-[22%] flex-col gap-[3px] p-[5px]" style={{ background: c.side }}>{[70, 100, 80].map((w) => <span key={w} className="h-[3px] rounded-full bg-white/25" style={{ width: `${w}%` }} />)}</span>
+        <span className="flex flex-1 flex-col gap-1 p-[6px]">
+          <span className="h-[4px] w-2/5 rounded-full" style={{ background: c.text }} />
+          <span className="flex flex-1 flex-col justify-center gap-[4px] rounded-[3px] border px-[5px]" style={{ background: c.card, borderColor: c.line }}>
+            {[82, 60, 72].map((w) => <span key={w} className="h-[3px] rounded-full" style={{ width: `${w}%`, background: c.text }} />)}
+          </span>
+        </span>
+      </span>
+    );
+  };
+  return (
+    <div role="radiogroup" aria-label="Theme" onKeyDown={arrowKeys('[role=radio]')} className="flex gap-3">
+      {([['light', 'Light'], ['dark', 'Dark'], ['system', 'System']] as const).map(([v, label]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} tabIndex={value === v ? 0 : -1} onClick={() => onChange(v)} className="group flex flex-col items-center gap-1.5 rounded-lg">
+          <span aria-hidden className={cn('relative block h-[58px] w-[88px] overflow-hidden rounded-lg ring-offset-2 ring-offset-surface transition-shadow', value === v ? 'ring-2 ring-accent' : 'ring-1 ring-line-strong group-hover:ring-control')}>
+            {v === 'system' ? <>{mini(false)}{mini(true, true)}</> : mini(v === 'dark')}
+          </span>
+          <span className={cn('text-small', value === v ? 'font-medium text-ink' : 'text-ink-3 group-hover:text-ink')}>{label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -92,155 +180,153 @@ export function Settings({ email }: { email?: string | null }) {
 
   return (
     <Page title="Settings" narrow>
-      <Section title="You" description="Used for the greeting on Home.">
-        <Field label="Display name">
-          {(p) => <Input {...p} value={name} maxLength={60} placeholder="Your first name" onChange={(e) => setName(e.target.value)} onBlur={() => name !== (s.displayName ?? '') && void saveSettings({ displayName: name.trim() })} />}
-        </Field>
-        <Field label="Workspace name">
-          {(p) => <Input {...p} value={wsName} maxLength={100} onChange={(e) => setWsName(e.target.value)}
-            onBlur={() => wsName.trim() && wsName !== snap.workspace.name && void run((r) => r.updateWorkspace({ name: wsName.trim() }), { success: 'Saved' })} />}
-        </Field>
-      </Section>
+      <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-[196px_minmax(0,760px)]">
+        <SectionNav />
+        <div className="flex min-w-0 flex-col gap-5 max-lg:max-w-[760px]">
+          {repo.mode === 'supabase' && !repo.yearEnd && <DatabaseUpdate />}
 
-      <Section title="Date and locale" description="Due dates are calendar dates. The time zone decides when “today” starts, here and for the nightly run.">
-        <Field label="Time zone">
-          {(p) => (
-            <Select {...p} value={snap.workspace.timezone} onChange={(e) => void run((r) => r.updateWorkspace({ timezone: e.target.value }), { generate: true, success: 'Time zone saved' })}>
-              {(ZONES.includes(snap.workspace.timezone) ? ZONES : [snap.workspace.timezone, ...ZONES]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
-            </Select>
-          )}
-        </Field>
-        <Field label="Date format">
-          {(p) => (
-            <Select {...p} value={s.locale ?? 'en-GB'} onChange={(e) => { setLocale(e.target.value); void saveSettings({ locale: e.target.value }); }}>
-              <option value="en-GB">16 Oct 2026 (English, UK)</option>
-              <option value="nb-NO">16. okt. 2026 (Norsk)</option>
-              <option value="en-US">Oct 16, 2026 (English, US)</option>
-              <option value="sv-SE">16 okt. 2026 (Svenska)</option>
-              <option value="da-DK">16. okt. 2026 (Dansk)</option>
-            </Select>
-          )}
-        </Field>
-        <Field label="Public holidays" hint={repo.current
-          ? 'Schedules set to move off weekends also move off these days. Tasks already created keep their dates.'
-          : 'Available after the database update below.'}>
-          {() => <div><Segmented label="Public holidays" value={calendarOf(s)} onChange={(v) => void saveSettings({ holidays: v }, v === 'NO' ? 'Norwegian holidays are now non-working days' : 'Only weekends move due dates now')}
-            options={[{ value: 'NO', label: 'Norway' }, { value: 'none', label: 'None (weekends only)' }]} /></div>}
-        </Field>
-      </Section>
+          <Section id="general">
+            <SettingRow label="Your name" hint="For the greeting on Home.">
+              {(p) => <Input {...p} className="sm:w-60" value={name} maxLength={60} placeholder="First name" onChange={(e) => setName(e.target.value)} onBlur={() => name !== (s.displayName ?? '') && void saveSettings({ displayName: name.trim() })} />}
+            </SettingRow>
+            <SettingRow label="Workspace name" hint="Under the logo in the sidebar.">
+              {(p) => <Input {...p} className="sm:w-60" value={wsName} maxLength={100} onChange={(e) => setWsName(e.target.value)}
+                onBlur={() => wsName.trim() && wsName !== snap.workspace.name && void run((r) => r.updateWorkspace({ name: wsName.trim() }), { success: 'Saved' })} />}
+            </SettingRow>
+            <SettingRow label="Open Ledger on">
+              <Segmented label="Start page" value={s.startPage ?? 'home'} onChange={(v) => void saveSettings({ startPage: v })} options={[{ value: 'home', label: 'Home' }, { value: 'tasks', label: 'My Tasks' }, { value: 'calendar', label: 'Calendar' }]} />
+            </SettingRow>
+            <SettingRow label="Home layout" hint="Customize on Home adds, moves and resizes its widgets.">
+              <Button onClick={() => void saveSettings({ homeLayout: undefined, homeLayoutWide: undefined }, 'Home reset to the default layout')}><RotateCcw /> Reset layout</Button>
+            </SettingRow>
+          </Section>
 
-      <Section title="Defaults">
-        <Field label="Calendar opens in">
-          {(p) => (
-            <Select {...p} className="w-48" value={s.defaultCalendarView ?? 'month'} onChange={(e) => void saveSettings({ defaultCalendarView: e.target.value as NonNullable<WorkspaceSettings['defaultCalendarView']> })}>
-              <option value="year">Year</option><option value="month">Month</option><option value="week">Week</option>
-              <option value="day">Day</option><option value="agenda">Agenda (a list)</option><option value="clients">Clients (rows per client)</option>
-            </Select>
-          )}
-        </Field>
-        <Field label="New schedules create tasks" hint="Each schedule can override this.">
-          {(p) => (
-            <div className="flex items-center gap-2">
-              <div className="w-20"><Input {...p} type="number" min={0} max={366} defaultValue={s.defaultLeadDays ?? 21}
-                onBlur={(e) => { const n = Math.max(0, Math.min(366, Math.round(Number(e.target.value) || 0))); if (n !== (s.defaultLeadDays ?? 21)) void saveSettings({ defaultLeadDays: n }); }} /></div>
-              <span className="text-[13px] text-ink-2">days before they are due</span>
-            </div>
-          )}
-        </Field>
-      </Section>
+          <Section id="appearance" description="Saved to your workspace, so it follows you to other devices.">
+            <SettingRow label="Theme" hint="System follows your device.">
+              <ThemePicker value={s.theme ?? DEFAULT_THEME} onChange={(v) => void saveSettings({ theme: v })} />
+            </SettingRow>
+            <SettingRow label="Accent colour" hint="Buttons, links and what is chosen.">
+              <div role="radiogroup" aria-label="Accent colour" onKeyDown={arrowKeys('[role=radio]')} className="flex flex-wrap gap-2.5">
+                {ACCENTS.map((a) => {
+                  const on = (s.accent ?? 'cobalt') === a.id;
+                  return (
+                    <Tip key={a.id} label={a.label}>
+                      <button type="button" role="radio" aria-checked={on} aria-label={a.label} tabIndex={on ? 0 : -1} onClick={() => !on && void saveSettings({ accent: a.id }, `Accent: ${a.label}`)}
+                        className={cn('flex size-7 items-center justify-center rounded-full text-white ring-offset-2 ring-offset-surface transition-shadow', on ? 'ring-2 ring-ink' : 'ring-1 ring-ink/10 hover:ring-2 hover:ring-control')} style={{ background: a.swatch }}>
+                        {on && <Check className="size-3.5" strokeWidth={3} />}
+                      </button>
+                    </Tip>
+                  );
+                })}
+              </div>
+            </SettingRow>
+            <SettingRow label="Density" hint="Compact fits more rows on the screen.">
+              <Segmented label="Density" value={s.density ?? 'comfortable'} onChange={(v) => void saveSettings({ density: v })} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
+            </SettingRow>
+          </Section>
 
-      <Section title="Notifications" description="Reminders on your phone and PC. Turn them on once on each device; what you are reminded of, and when, is shared by all of them.">
-        <NotificationSettings />
-      </Section>
+          <Section id="dates">
+            <SettingRow label="Time zone" hint="Decides when “today” starts, here and for the nightly run.">
+              {(p) => (
+                <Select {...p} className="sm:w-60" value={snap.workspace.timezone} onChange={(e) => void run((r) => r.updateWorkspace({ timezone: e.target.value }), { generate: true, success: 'Time zone saved' })}>
+                  {(ZONES.includes(snap.workspace.timezone) ? ZONES : [snap.workspace.timezone, ...ZONES]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
+                </Select>
+              )}
+            </SettingRow>
+            <SettingRow label="Date format">
+              {(p) => (
+                <Select {...p} className="sm:w-60" value={s.locale ?? 'en-GB'} onChange={(e) => { setLocale(e.target.value); void saveSettings({ locale: e.target.value }); }}>
+                  <option value="en-GB">16 Oct 2026 (English, UK)</option>
+                  <option value="nb-NO">16. okt. 2026 (Norsk)</option>
+                  <option value="en-US">Oct 16, 2026 (English, US)</option>
+                  <option value="sv-SE">16 okt. 2026 (Svenska)</option>
+                  <option value="da-DK">16. okt. 2026 (Dansk)</option>
+                </Select>
+              )}
+            </SettingRow>
+            <SettingRow label="Public holidays" hint={repo.current
+              ? 'Schedules that move off weekends move off these days too. Tasks already created keep their dates.'
+              : 'Available after the database update at the top of this page.'}>
+              <Segmented label="Public holidays" value={calendarOf(s)} onChange={(v) => void saveSettings({ holidays: v }, v === 'NO' ? 'Norwegian holidays are now non-working days' : 'Only weekends move due dates now')}
+                options={[{ value: 'NO', label: 'Norway' }, { value: 'none', label: 'Weekends only' }]} />
+            </SettingRow>
+            <SettingRow label="Calendar opens in">
+              {(p) => (
+                <Select {...p} className="sm:w-60" value={s.defaultCalendarView ?? 'month'} onChange={(e) => void saveSettings({ defaultCalendarView: e.target.value as NonNullable<WorkspaceSettings['defaultCalendarView']> })}>
+                  <option value="year">Year</option><option value="month">Month</option><option value="week">Week</option>
+                  <option value="day">Day</option><option value="agenda">Agenda (a list)</option><option value="clients">Clients (rows per client)</option>
+                </Select>
+              )}
+            </SettingRow>
+            <SettingRow label="New schedules create tasks" hint="How long before the due date. Each schedule can choose its own.">
+              {(p) => (
+                <div className="flex items-center gap-2.5">
+                  <Input {...p} type="number" className="num !w-[68px] text-right" min={0} max={366} defaultValue={s.defaultLeadDays ?? 21}
+                    onBlur={(e) => { const n = Math.max(0, Math.min(366, Math.round(Number(e.target.value) || 0))); if (n !== (s.defaultLeadDays ?? 21)) void saveSettings({ defaultLeadDays: n }); }} />
+                  <span className="text-body text-ink-2">days ahead</span>
+                </div>
+              )}
+            </SettingRow>
+          </Section>
 
-      <Section title="Checklist templates" description="Steps every new task of a type starts with. New schedules of that type start with them too, and each schedule can change its own.">
-        {repo.current ? <Templates value={s.checklistTemplates ?? {}} onSave={(checklistTemplates) => void saveSettings({ checklistTemplates }, 'Template saved')} />
-          : <p className="text-[12.5px] text-ink-3">Available after the database update below.</p>}
-      </Section>
+          <Section id="notifications" description="Turned on once on each device. What you are reminded of, and when, is the same on all of them.">
+            <NotificationSettings />
+          </Section>
 
-      <Section title="Appearance" description="How Ledger looks and feels. Saved to your workspace, so it follows you to other devices.">
-        <Field label="Theme">
-          {() => <div><Segmented label="Theme" value={s.theme ?? DEFAULT_THEME} onChange={(v) => void saveSettings({ theme: v })} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div>}
-        </Field>
-        <Field label="Accent colour">
-          {() => (
-            <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap gap-2">
-              {ACCENTS.map((a) => {
-                const on = (s.accent ?? 'cobalt') === a.id;
-                return (
-                  <button key={a.id} role="radio" aria-checked={on} aria-label={a.label} title={a.label} onClick={() => !on && void saveSettings({ accent: a.id }, `Accent: ${a.label}`)}
-                    className={cn('flex size-9 items-center justify-center rounded-full ring-offset-2 ring-offset-surface transition-shadow', on ? 'ring-2 ring-ink' : 'hover:ring-2 hover:ring-line-strong')}>
-                    <span className="size-7 rounded-full ring-1 ring-ink/15" style={{ background: a.swatch }} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </Field>
-        <Field label="Density" hint="Compact fits more rows on screen in task lists.">
-          {() => <div><Segmented label="Density" value={s.density ?? 'comfortable'} onChange={(v) => void saveSettings({ density: v })} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} /></div>}
-        </Field>
-        <Field label="Open Ledger on">
-          {() => <div><Segmented label="Start page" value={s.startPage ?? 'home'} onChange={(v) => void saveSettings({ startPage: v })} options={[{ value: 'home', label: 'Home' }, { value: 'tasks', label: 'My Tasks' }, { value: 'calendar', label: 'Calendar' }]} /></div>}
-        </Field>
-        {!IS_ARTIFACT && <Field label="Install as an app">{() => <InstallApp />}</Field>}
-        <Field label="Home dashboard" hint="Use Customize on Home to add, move and resize widgets.">
-          {() => <div><Button size="sm" onClick={() => void saveSettings({ homeLayout: undefined, homeLayoutWide: undefined }, 'Home reset to the default layout')}><RotateCcw /> Reset Home layout</Button></div>}
-        </Field>
-      </Section>
+          <Section id="checklists" description="The steps every new task of a type starts with. A schedule can have its own instead.">
+            {repo.current ? <Templates value={s.checklistTemplates ?? {}} onSave={(checklistTemplates) => void saveSettings({ checklistTemplates }, 'Template saved')} />
+              : <p className="px-[18px] py-3.5 text-small text-ink-3">Available after the database update at the top of this page.</p>}
+          </Section>
 
-      <Section title="Import tasks" description="From a deadline list in Excel or CSV, such as an export from your practice system. You check everything before it is saved.">
-        <div>
-          <Button onClick={() => ui.openImport()}><FileSpreadsheet /> Import tasks from Excel…</Button>
-          <p className="mt-1.5 text-[12px] text-ink-3">Each row becomes a task for the right client, with its due date, period, status and notes. Importing the same file again only adds what is new. You can also drop a file anywhere in Ledger.</p>
+          <Section id="files">
+            <SettingRow label="Import tasks" hint="From a deadline list in Excel or CSV. You check everything first, and importing the same file again only adds what is new. You can also drop a file anywhere in Ledger.">
+              <Button onClick={() => ui.openImport()}><FileSpreadsheet /> Import from Excel…</Button>
+            </SettingRow>
+            <SettingRow label="Backup" hint="Everything in this workspace in one file, and all it takes to restore it. Save one regularly.">
+              <Button onClick={exportJson}><Download /> {IS_ARTIFACT ? 'Copy backup' : 'Download backup'}</Button>
+            </SettingRow>
+            <SettingRow label="Tasks as a spreadsheet" hint="Every task with its client, dates, status and notes, as CSV.">
+              <Button onClick={exportCsv}><Download /> {IS_ARTIFACT ? 'Copy tasks' : 'Export tasks'}</Button>
+            </SettingRow>
+            <SettingRow label="Restore a backup" hint={empty ? 'Clients, schedules, pauses, tasks and reviews come back as they were.' : 'Only into an empty workspace. Erase everything first (at the bottom of this page) if you mean to replace it.'}>
+              <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f); }} />
+              <Button disabled={!empty} onClick={() => file.current?.click()}><Upload /> Restore…</Button>
+            </SettingRow>
+          </Section>
+
+          <Section id="data">
+            <SettingRow label="Storage" hint={repo.mode === 'supabase' ? 'Supabase database, protected by row level security.' : 'Demo mode: fictional data in this browser only. Not backed up or synced.'}>
+              {(repo.mode === 'demo' || empty) && (
+                <div className="flex flex-wrap gap-2">
+                  {repo.mode === 'supabase' && empty && <Button onClick={() => setConfirm('seed')}><Database /> Load fictional demo data</Button>}
+                  {repo.mode === 'demo' && supabaseConfigured && <Button onClick={() => { setDemoChoice(false); location.reload(); }}>Leave demo mode</Button>}
+                  {repo.mode === 'demo' && <Button onClick={() => setConfirm('reset-demo')}><RotateCcw /> Reset demo data</Button>}
+                </div>
+              )}
+            </SettingRow>
+            {repo.mode === 'supabase' && (
+              <SettingRow label="Signed in" hint={email} inline><Button onClick={() => void supabase().auth.signOut().then(() => location.reload())}><LogOut /> Sign out</Button></SettingRow>
+            )}
+            <SettingRow label="Recurring tasks" hint={lastGeneration ? (
+              <span className="num inline-flex items-start gap-1.5">
+                {lastGeneration.error ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-danger" /> : <Check className="mt-0.5 size-3.5 shrink-0 text-ok" strokeWidth={2.5} />}
+                <span>Last created {formatTimestamp(lastGeneration.at)}, {lastGeneration.created ? `${lastGeneration.created} new` : 'nothing new'}{lastGeneration.error && <span className="text-danger">. {lastGeneration.error}</span>}</span>
+              </span>
+            ) : 'Created from your schedules when Ledger opens, and every night.'}>
+              <Button onClick={() => void run((r) => r.generate(), { success: (n) => (n ? `${n} task${n === 1 ? '' : 's'} created` : 'Everything is up to date') })}><RefreshCw /> Run generation now</Button>
+            </SettingRow>
+            {!IS_ARTIFACT && <InstallApp />}
+            <SettingRow label="In this workspace" hint={<span className="num">{formatCount(snap.clients.length)} clients · {formatCount(snap.schedules.length)} schedules · {formatCount(snap.occurrences.length)} tasks</span>} />
+            <SettingRow label="Version" inline><span className="num text-small text-ink-3">{__BUILD__}</span></SettingRow>
+          </Section>
+
+          <Card as="section" aria-label="Erase all data">
+            <SettingRow label={<span className="text-danger">Erase all data</span>} hint="Every client, schedule, task and history entry in this workspace. Download a backup first. Home Memory and Post are not affected.">
+              <Button className="!text-danger" onClick={() => { setEraseText(''); setConfirm('erase'); }}><Trash2 /> Erase all data…</Button>
+            </SettingRow>
+          </Card>
         </div>
-      </Section>
-
-      <Section title="Backup and export" description="Export regularly. The JSON backup holds everything needed to restore this workspace.">
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={exportJson}><Download /> {IS_ARTIFACT ? 'Copy backup (JSON)' : 'Download backup (JSON)'}</Button>
-          <Button onClick={exportCsv}><Download /> {IS_ARTIFACT ? 'Copy tasks (CSV)' : 'Export tasks (CSV)'}</Button>
-        </div>
-        <div>
-          <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f); }} />
-          <Button disabled={!empty} onClick={() => file.current?.click()}><Upload /> Restore from backup…</Button>
-          <p className="mt-1.5 text-[12px] text-ink-3">{empty ? 'Restores clients, schedules, pauses, tasks and reviews with their original ids.' : 'Restore works on an empty workspace. Erase it first (below) if you mean to replace everything.'}</p>
-        </div>
-      </Section>
-
-      <Section title="Application and data status">
-        {repo.mode === 'supabase' && !repo.yearEnd && <DatabaseUpdate />}
-        <dl className="grid grid-cols-[160px_1fr] gap-x-4 gap-y-2 text-[13px]">
-          <dt className="text-ink-3">Storage</dt>
-          <dd className="flex items-center gap-1.5">
-            {repo.mode === 'supabase' ? <><Database className="size-3.5 text-ok" /> Supabase database, protected by row level security</>
-              : <><AlertTriangle className="size-3.5 text-warn" /> Demo mode: fictional data in this browser only. Not backed up or synced.</>}
-          </dd>
-          {email && <><dt className="text-ink-3">Signed in as</dt><dd>{email}</dd></>}
-          <dt className="text-ink-3">Last task generation</dt>
-          <dd>
-            {lastGeneration ? <span className="inline-flex items-center gap-1.5">
-              {lastGeneration.error ? <AlertTriangle className="size-3.5 text-danger" /> : <CheckCircle2 className="size-3.5 text-ok" />}
-              {formatTimestamp(lastGeneration.at)} · {lastGeneration.created} created{lastGeneration.error && <span className="text-danger"> · {lastGeneration.error}</span>}
-            </span> : 'Not run yet'}
-          </dd>
-          <dt className="text-ink-3">Records</dt>
-          <dd className="tnum">{snap.clients.length} clients · {snap.schedules.length} schedules · {snap.occurrences.length} tasks</dd>
-          <dt className="text-ink-3">Version</dt><dd className="tnum text-ink-3">{__BUILD__}</dd>
-        </dl>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void run((r) => r.generate(), { success: (n) => (n ? `${n} task${n === 1 ? '' : 's'} created` : 'Everything is up to date') })}><RefreshCw /> Run generation now</Button>
-          {repo.mode === 'supabase' && empty && <Button onClick={() => setConfirm('seed')}><Database /> Load fictional demo data</Button>}
-          {repo.mode === 'demo' && <Button onClick={() => setConfirm('reset-demo')}><RefreshCw /> Reset demo data</Button>}
-          {repo.mode === 'demo' && supabaseConfigured && <Button onClick={() => { setDemoChoice(false); location.reload(); }}>Leave demo mode</Button>}
-          {repo.mode === 'supabase' && <Button variant="ghost" onClick={() => void supabase().auth.signOut().then(() => location.reload())}><LogOut /> Sign out</Button>}
-        </div>
-        <div className="mt-2 rounded-lg border border-danger/25 p-4">
-          <h3 className="text-[13px] font-semibold text-danger">Erase all data</h3>
-          <p className="mt-1 text-[12.5px] text-ink-2">Deletes every client, schedule, task and history entry in this workspace. Download a backup first. Home Memory and Post are not affected.</p>
-          <Button className="mt-3" variant="danger" size="sm" onClick={() => { setEraseText(''); setConfirm('erase'); }}><Trash2 /> Erase all data…</Button>
-        </div>
-      </Section>
+      </div>
 
       <Confirm open={confirm === 'erase'} onOpenChange={(o) => !o && setConfirm(null)} title="Erase everything in this workspace?" confirmLabel="Erase all data"
         body={<>This can’t be undone. Type <strong>ERASE</strong> to confirm.</>}
@@ -260,30 +346,41 @@ export function Settings({ email }: { email?: string | null }) {
 }
 
 /** Shown while the database is on an older ledger.sql: which features wait for it, and how to run it. */
-export function DatabaseUpdate() {
+function DatabaseUpdate() {
   const { repo } = useStore();
   return (
-    <div className="rounded-lg border border-warn/30 bg-warn-soft p-4 text-[12.5px] text-warn">
-      <p className="font-semibold">Database update available</p>
-      <p className="mt-1 text-ink-2">
-        Run <code className="num rounded bg-surface px-1">apps/ledger/supabase/ledger.sql</code> again in Supabase → SQL Editor to turn on {repo.flow ? 'Årsoppgjør, the year-end planner' : repo.notify ? 'Årsoppgjør, steps that follow each other (chains) and setting time aside for tasks in the calendar'
-          : repo.meetings ? 'notifications with Ledger closed, chains of steps, time set aside for tasks and Årsoppgjør'
-          : repo.current ? 'meetings in the calendar and phone/PC notifications' : <>meetings, notifications, checklists,
-        “waiting since”, client contacts and documents, and holiday-aware due dates</>}. It only adds to Ledger’s own tables; Home Memory and Post
-        are not touched, and nothing you have is changed.
-      </p>
-    </div>
+    <Notice icon={AlertTriangle} tone="warn" title="Database update available">
+      Run <code className="code">apps/ledger/supabase/ledger.sql</code> again in Supabase → SQL Editor to turn on {repo.flow ? 'Årsoppgjør, the year-end planner' : repo.notify ? 'Årsoppgjør, steps that follow each other (chains) and setting time aside for tasks in the calendar'
+        : repo.meetings ? 'notifications with Ledger closed, chains of steps, time set aside for tasks and Årsoppgjør'
+        : repo.current ? 'meetings in the calendar and phone/PC notifications' : <>meetings, notifications, checklists,
+      “waiting since”, client contacts and documents, and holiday-aware due dates</>}. It only adds to Ledger’s own tables; Home Memory and Post
+      are not touched, and nothing you have is changed.
+    </Notice>
   );
 }
 
+/** Every type of task on the left with how many steps it has; the chosen one's steps on the right. */
 function Templates({ value, onSave }: { value: Partial<Record<TaskType, string[]>>; onSave: (v: Partial<Record<TaskType, string[]>>) => void }) {
   const [type, setType] = useState<TaskType>('bookkeeping');
   return (
-    <div className="flex flex-col gap-3">
-      <Select aria-label="Task type" value={type} onChange={(e) => setType(e.target.value as TaskType)}>
-        {TASK_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}{value[t]?.length ? ` (${value[t]!.length})` : ''}</option>)}
-      </Select>
-      <TemplateEditor key={type} lines={value[type]} label={`${TYPE_LABEL[type]} checklist`} onChange={(lines) => onSave({ ...value, [type]: lines })} />
+    <div className="sm:flex">
+      <div className="border-line p-2 max-sm:hidden sm:w-[196px] sm:shrink-0 sm:border-r" role="tablist" aria-label="Task type" aria-orientation="vertical" onKeyDown={arrowKeys('[role=tab]', true)}>
+        {TASK_TYPES.map((t) => (
+          <button key={t} type="button" role="tab" id={`template-${t}`} aria-selected={type === t} aria-controls="template-steps" tabIndex={type === t ? 0 : -1} onClick={() => setType(t)}
+            className={cn('flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-body transition-colors', type === t ? 'bg-hover font-medium' : 'text-ink-2 hover:bg-hover/70 hover:text-ink')}>
+            <span aria-hidden className="h-3.5 w-[3px] rounded-full" style={{ background: typeColor(t) }} />{TYPE_LABEL[t]}
+            {!!value[t]?.length && <span className="num ml-auto text-small font-normal text-ink-3">{value[t]!.length}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="px-[18px] pt-3.5 sm:hidden">
+        <Select aria-label="Task type" value={type} onChange={(e) => setType(e.target.value as TaskType)}>
+          {TASK_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}{value[t]?.length ? ` (${value[t]!.length})` : ''}</option>)}
+        </Select>
+      </div>
+      <div id="template-steps" role="tabpanel" aria-label={`${TYPE_LABEL[type]} checklist`} className="min-w-0 flex-1 px-[18px] py-3.5">
+        <TemplateEditor key={type} lines={value[type]} label={`${TYPE_LABEL[type]} checklist`} onChange={(lines) => onSave({ ...value, [type]: lines })} />
+      </div>
     </div>
   );
 }
@@ -298,19 +395,15 @@ function InstallApp() {
   const toast = useToast();
   const [, force] = useState(0);
   useEffect(() => onInstallChange(() => force((n) => n + 1)), []);
-  if (isInstalled()) return <p className="text-[12.5px] text-ok">Ledger is running as an installed app.</p>;
+  if (isInstalled()) return <SettingRow label="Installed as an app" inline><Check className="size-4 text-ok" strokeWidth={2.5} aria-label="Yes" /></SettingRow>;
   if (canPromptInstall()) {
     return (
-      <div>
-        <Button size="sm" onClick={() => void promptInstall().then((ok) => ok && toast.show('Ledger is installed. Open it from your apps or home screen.'))}><Download /> Install Ledger</Button>
-        <p className="mt-1.5 text-[12px] text-ink-3">Opens in its own window, with its own icon. Your data stays in the same database.</p>
-      </div>
+      <SettingRow label="Install as an app" hint="Its own window and its own icon, with the same data.">
+        <Button onClick={() => void promptInstall().then((ok) => ok && toast.show('Ledger is installed. Open it from your apps or home screen.'))}><Download /> Install Ledger</Button>
+      </SettingRow>
     );
   }
   return (
-    <p className="text-[12.5px] text-ink-3">
-      On iPhone or iPad: Safari → Share → <span className="text-ink-2">Add to Home Screen</span>. On a computer: the install icon at the right of the address bar in Chrome or Edge.
-      The app opens in its own window and uses the same data.
-    </p>
+    <SettingRow label="Install as an app" hint={<>On iPhone or iPad: Safari → Share → <span className="text-ink-2">Add to Home Screen</span>. On a computer: the install icon at the right of the address bar in Chrome or Edge. It opens in its own window, with the same data.</>} />
   );
 }

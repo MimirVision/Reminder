@@ -28,6 +28,12 @@ test('the year-end season: set up, planned, a step set by hand, kept after a rel
   const panel = page.getByRole('dialog', { name: /Årsoppgjør \d{4}: Nordvik Snekkeri AS/ });
   await expect(panel.getByText('Husk fra i fjor')).toBeVisible();
   await expect(panel.getByText(/Ny CNC-maskin kjøpt i november/)).toBeVisible();
+  // A note is kept however the panel is closed, also with the cursor still in it.
+  await panel.getByLabel('This season').fill('Spør om leasing av varebil');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await matrix.getByRole('button', { name: /Nordvik Snekkeri AS AS \d+ of \d+/ }).click();
+  await expect(panel.getByLabel('This season')).toHaveValue('Spør om leasing av varebil');
   await page.keyboard.press('Escape');
 
   await page.reload();
@@ -173,7 +179,7 @@ test('document lists: from the standard list or a pasted one, ticked off, asked 
   await expect(wizard.getByText('Asked 1 client')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { mail: string }).mail)).toMatch(/^mailto:.*Reiseregninger/);
   await wizard.getByText('Close', { exact: true }).click();
-  await expect(docs.getByText(/^Waiting for \d+ · due \d+ Jan \d{4}$/)).toBeVisible();
+  await expect(docs.getByText(/^Waiting for \d+ · due \d+ \w+ \d{4}$/)).toBeVisible();
 
   // Every client without a list gets one in one go.
   await page.getByRole('button', { name: /^Make \d+ lists$/ }).click();
@@ -204,6 +210,14 @@ test('a document deadline: two weeks or a date of your own, a follow-up task tha
   await page.goto('/year-end');
   await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
   const year = Number((await page.getByRole('heading', { name: /^Årsoppgjør \d{4}$/ }).textContent())!.slice(-4));
+  // Two Wednesdays that are still to come whenever this runs: well after 1 January, or after today once that has passed.
+  const [own, later] = await page.evaluate((january) => {
+    const day = 86_400_000;
+    let at = Math.max(Date.parse(january), Date.now()) + 14 * day;
+    while (new Date(at).getUTCDay() !== 3) at += day;
+    return [at, at + 7 * day].map((t) => new Date(t).toISOString().slice(0, 10));
+  }, `${year + 1}-01-01`);
+  const shown = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   await page.getByRole('tab', { name: /^Documents/ }).click();
   const docs = page.getByRole('region', { name: 'Documents' });
   await docs.getByRole('button', { name: /^Kystlys Regnskapsdata AS:/ }).click();
@@ -216,24 +230,24 @@ test('a document deadline: two weeks or a date of your own, a follow-up task tha
   const wizard = page.getByRole('dialog', { name: 'Ask for the year-end documents' });
   const deadline = wizard.getByLabel('Deadline');
   expect(await deadline.inputValue()).toMatch(new RegExp(`^${year + 1}-`));
-  await deadline.fill(`${year + 1}-01-20`);
-  await expect(wizard.getByRole('checkbox', { name: /^Remind me on 20 Jan \d{4} if anything is still missing/ })).toBeChecked();
-  await expect(wizard.getByLabel('Email')).toHaveValue(/20\. januar/);
+  await deadline.fill(own);
+  await expect(wizard.getByRole('checkbox', { name: `Remind me on ${shown(own)} if anything is still missing` })).toBeChecked();
+  await expect(wizard.getByLabel('Email')).toHaveValue(new RegExp(new Date(own).toLocaleDateString('nb-NO', { day: 'numeric', month: 'long', timeZone: 'UTC' })));
   await wizard.getByRole('button', { name: /^Open email/ }).click();
   await wizard.getByText('Close', { exact: true }).click();
 
   const due = docs.getByRole('group', { name: 'Deadline for the documents' });
-  await expect(due).toContainText(`Due 20 Jan ${year + 1}`);
+  await expect(due).toContainText(`Due ${shown(own)}`);
   await expect(due.getByRole('button', { name: /^Reminder/ })).toBeVisible();
-  await expect.poll(async () => (await task())?.dueDate).toBe(`${year + 1}-01-20`);
-  await expect(docs.getByText(/^Waiting for 2 · due 20 Jan/)).toBeVisible();
+  await expect.poll(async () => (await task())?.dueDate).toBe(own);
+  await expect(docs.getByText(`Waiting for 2 · due ${shown(own)}`)).toBeVisible();
 
   // A new date moves the reminder with it.
   await due.getByRole('button', { name: 'Change' }).click();
-  await due.getByLabel('Deadline').fill(`${year + 1}-01-27`);
+  await due.getByLabel('Deadline').fill(later);
   await due.getByRole('button', { name: 'Save' }).click();
-  await expect(due).toContainText(`Due 27 Jan ${year + 1}`);
-  await expect.poll(async () => (await task())?.dueDate).toBe(`${year + 1}-01-27`);
+  await expect(due).toContainText(`Due ${shown(later)}`);
+  await expect.poll(async () => (await task())?.dueDate).toBe(later);
 
   // The reminder is a task like any other, and is done by itself once everything has come in.
   await due.getByRole('button', { name: /^Reminder/ }).click();
@@ -301,6 +315,8 @@ test('the saldobalanse: each account with a balance is matched to the list, and 
 });
 
 test('the ready-to-start queue: clients with everything in, most urgent first, started from the queue or the client', async ({ page }) => {
+  // In January, when nobody's books are closed: in the summer the demo has clients whose accounts are done already.
+  await page.clock.install({ time: new Date('2027-01-18T09:00:00') });
   await page.goto('/year-end');
   await page.getByRole('button', { name: /^Start the \d{4} season/ }).click();
   const queue = page.getByRole('region', { name: 'Ready to start' });

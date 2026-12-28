@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, addMonths, isISODate, monthGrid, parts, startOfMonth, weekday, type ISODate } from '../lib/dates';
-import { formatDate, formatMonth } from '../lib/format';
+import { formatDate, formatDayNumber, formatMonth } from '../lib/format';
 import { IconButton } from './button';
 import { cn } from './cn';
 import { Popover } from './overlay';
@@ -33,18 +33,18 @@ export function MiniCalendar({ value, today, onSelect, marks }: { value: ISODate
   };
 
   return (
-    <div className="w-[248px] select-none">
+    <div className="w-[248px] select-none max-md:w-full">
       <div className="mb-1 flex items-center justify-between">
-        <span className="pl-1 text-[13px] font-semibold">{formatMonth(month)}</span>
+        <span className="pl-1 text-body font-semibold">{formatMonth(month)}</span>
         <div className="flex">
-          <IconButton size="sm" label="Previous month" onClick={() => setFocus(addMonths(focus, -1))}><ChevronLeft /></IconButton>
-          <IconButton size="sm" label="Next month" onClick={() => setFocus(addMonths(focus, 1))}><ChevronRight /></IconButton>
+          <IconButton size="sm" label="Previous month" className="max-md:size-10" onClick={() => setFocus(addMonths(focus, -1))}><ChevronLeft /></IconButton>
+          <IconButton size="sm" label="Next month" className="max-md:size-10" onClick={() => setFocus(addMonths(focus, 1))}><ChevronRight /></IconButton>
         </div>
       </div>
-      <div className="grid grid-cols-7 text-center text-[11px] text-ink-3">
+      <div className="grid grid-cols-7 text-center text-caption text-ink-3">
         {WEEKDAYS.map((w) => <div key={w} className="py-1">{w}</div>)}
       </div>
-      <div ref={ref} role="grid" className="grid grid-cols-7 gap-y-0.5" onKeyDown={onKey}>
+      <div ref={ref} role="group" aria-label={formatMonth(month)} className="grid grid-cols-7 gap-y-0.5" onKeyDown={onKey}>
         {grid.map((d) => {
           const inMonth = parts(d)[1] === m;
           const selected = d === value;
@@ -57,8 +57,8 @@ export function MiniCalendar({ value, today, onSelect, marks }: { value: ISODate
               aria-pressed={selected}
               onClick={() => onSelect(d)}
               className={cn(
-                'tnum relative mx-auto flex size-8 items-center justify-center rounded-md text-[12.5px] transition-colors',
-                selected ? 'bg-accent font-semibold text-on-accent' : d === today ? 'font-semibold text-accent hover:bg-hover' : inMonth ? 'text-ink hover:bg-hover' : 'text-ink-3/60 hover:bg-hover',
+                'tnum relative mx-auto flex size-8 items-center justify-center rounded-lg text-small transition-colors max-md:size-10 max-md:text-body',
+                selected ? 'bg-accent font-semibold text-on-accent shadow-fill' : d === today ? 'font-semibold text-accent-ink ring-1 ring-accent/40 ring-inset hover:bg-accent-soft' : inMonth ? 'text-ink hover:bg-hover' : 'text-ink-3 hover:bg-hover',
               )}
             >
               {parts(d)[2]}
@@ -80,17 +80,20 @@ function nextWeekday(from: ISODate, wd: number) {
 export function DatePicker({ value, today, onChange, trigger, align }: { value: ISODate | null; today: ISODate; onChange: (d: ISODate) => void; trigger: ReactNode; align?: 'start' | 'end' }) {
   const [open, setOpen] = useState(false);
   const pick = (d: ISODate) => { onChange(d); setOpen(false); };
-  const quick: [string, ISODate][] = [
-    ['Today', today], ['Tomorrow', addDays(today, 1)], ['Next Monday', nextWeekday(today, 1)], ['In a week', addDays(today, 7)],
-  ];
+  // Four quick choices, each saying which day it is. Next Monday is tomorrow on a Sunday and a week away on a Monday,
+  // so on those days another choice takes its place.
+  const quick: [string, ISODate][] = [['Today', today], ['Tomorrow', addDays(today, 1)]];
+  if (weekday(today) !== 7 && weekday(today) !== 1) quick.push(['Next Monday', nextWeekday(today, 1)]);
+  quick.push(['In a week', addDays(today, 7)]);
+  if (quick.length < 4) quick.push(['In two weeks', addDays(today, 14)]);
   const [typed, setTyped] = useState('');
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); setTyped(''); }} trigger={trigger} align={align}>
-      <div className="flex gap-3 p-3">
-        <div className="flex w-28 flex-col gap-0.5 border-r border-line pr-3">
+    <Popover label="Choose a date" open={open} onOpenChange={(o) => { setOpen(o); setTyped(''); }} trigger={trigger} align={align}>
+      <div className="flex gap-3 p-3 max-md:flex-col max-md:px-4">
+        <div className="-ml-1 flex w-40 flex-col gap-0.5 border-r border-line pr-3 max-md:ml-0 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:gap-2 max-md:border-0 max-md:pr-0">
           {quick.map(([label, d]) => (
-            <button key={label} onClick={() => pick(d)} className="flex h-7 items-center rounded-md px-2 text-left text-[12.5px] text-ink-2 hover:bg-hover hover:text-ink">
-              {label}
+            <button key={label} onClick={() => pick(d)} aria-label={label} className="flex h-8 items-center justify-between gap-2 rounded-md px-2 text-left text-small text-ink hover:bg-hover max-md:h-10 max-md:border max-md:border-line-strong max-md:px-3">
+              {label}<span className="num text-caption text-ink-3">{formatDayNumber(d)}</span>
             </button>
           ))}
           <input
@@ -99,7 +102,7 @@ export function DatePicker({ value, today, onChange, trigger, align }: { value: 
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && isISODate(typed)) pick(typed); }}
-            className={cn('mt-2 h-7 w-full rounded-md border bg-surface px-2 text-[12px] focus:border-accent', typed && !isISODate(typed) ? 'border-danger' : 'border-line')}
+            className={cn('mt-auto h-8 w-full rounded-md border bg-surface px-2 text-small max-md:hidden placeholder:text-ink-3 focus:border-accent focus:ring-3 focus:ring-accent/15', typed && !isISODate(typed) ? 'border-danger' : 'border-line-strong')}
           />
         </div>
         <MiniCalendar value={value} today={today} onSelect={pick} />

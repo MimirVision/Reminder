@@ -1,8 +1,8 @@
 // Notifications in the app: the runner (reminders while Ledger is open, and opening what a notification points at),
 // the "turn on for this device" prompt, the Settings section, and the picker each task, schedule and meeting uses
 // to choose its own reminders.
-import { useEffect, useRef, useState } from 'react';
-import { Bell, BellOff, BellRing, Check, Laptop, Send, Smartphone, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bell, BellOff, BellRing, Check, Laptop, Send, Smartphone, Trash2, TriangleAlert, X } from 'lucide-react';
 import { IS_ARTIFACT } from '../data/config';
 import type { PushDevice, PushStatus } from '../data/repo';
 import { useStore } from '../data/store';
@@ -15,10 +15,11 @@ import {
   MAX_REMINDERS, MEETING_MINUTE_CHOICES, TASK_DAY_CHOICES, describeDays, describeMinutes, messagesFor, notifySettings, remindersBetween,
   type NotifySettings,
 } from '../lib/reminders';
-import { useRoute } from '../router';
+import { Link, useRoute } from '../router';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
-import { Checkbox, Field, Input, Segmented } from '../ui/field';
+import { Checkbox, FieldButton, Input, Segmented, SettingRow, Switch } from '../ui/field';
+import { Notice } from '../ui/notice';
 import { Popover } from '../ui/overlay';
 import { useToast } from '../ui/toast';
 import { useUI } from './ui-state';
@@ -152,21 +153,16 @@ export function NotificationPrompt() {
   if (IS_ARTIFACT || !settings.enabled || mode !== 'off' || promptDismissed() || perm === 'denied') return null;
   const homeScreen = needsHomeScreen();
   if (!homeScreen && !notificationsSupported()) return null;
+  const touch = homeScreen || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
+  const device = !touch ? 'computer' : Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet';
   return (
-    <div role="region" aria-label="Notifications" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-accent/25 bg-accent-soft/60 px-4 py-3">
-      <BellRing className="size-5 shrink-0 text-accent-ink" />
-      <div className="min-w-[min(100%,260px)] flex-1 text-[13px]">
-        <p className="font-medium text-ink">Get reminders on this {homeScreen || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || window.matchMedia?.('(pointer: coarse)').matches ? 'phone' : 'computer'}</p>
-        <p className="text-ink-2">
-          {homeScreen ? 'On iPhone and iPad, add Ledger to the Home Screen first (Share → Add to Home Screen), then open it from there.'
-            : <>{describeDays(settings.taskDays, settings.taskTime)} for tasks, {describeMinutes(settings.meetingMinutes).toLowerCase()} for meetings. Change it in Settings.</>}
-        </p>
-      </div>
-      <div className="flex items-center gap-1.5">
-        {!homeScreen && <Button size="sm" variant="primary" loading={busy} onClick={() => void enable()}><Bell /> Turn on</Button>}
-        <Button size="sm" variant="ghost" onClick={dismissPrompt}>Not now</Button>
-      </div>
-    </div>
+    <Notice icon={BellRing} label="Notifications" title={`Get reminders on this ${device}`} className="mb-5" actions={<>
+      <Button size="sm" variant="ghost" onClick={dismissPrompt}>Not now</Button>
+      {!homeScreen && <Button size="sm" loading={busy} onClick={() => void enable()}>Turn on</Button>}
+    </>}>
+      {homeScreen ? 'On iPhone and iPad, add Ledger to the Home Screen first (Share → Add to Home Screen), then open it from there.'
+        : <>{describeDays(settings.taskDays, settings.taskTime)} for tasks, {describeMinutes(settings.meetingMinutes).toLowerCase()} for meetings. Change it in <Link to="/settings?section=notifications" className="font-medium text-accent hover:underline">Settings</Link>.</>}
+    </Notice>
   );
 }
 
@@ -189,7 +185,7 @@ export function ReminderChips({ kind, value, onChange, muted, label: groupLabel 
         return (
           <button key={n} type="button" aria-pressed={on} disabled={!on && full} title={!on && full ? 'Up to four notifications' : undefined}
             onClick={() => onChange(on ? value.filter((x) => x !== n) : [...value, n].sort((a, b) => b - a))}
-            className={cn('inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[12px] transition-colors disabled:opacity-40',
+            className={cn('inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-small transition-colors disabled:opacity-40',
               on ? (muted ? 'border-line-strong bg-sunken text-ink-2' : 'border-accent/50 bg-accent-soft text-accent-ink') : 'border-line-strong text-ink-2 hover:bg-hover hover:text-ink')}>
             {on && <Check className="size-3" />}{label(kind, n)}
           </button>
@@ -203,28 +199,28 @@ export function ReminderChips({ kind, value, onChange, muted, label: groupLabel 
  * "Notify me" for one task, schedule or meeting: its own reminders, or (null) the inherited ones. Shown as a compact
  * button that opens the choices.
  */
-export function ReminderPicker({ id, kind, value, inherited, inheritedFrom, onChange, disabled, className }: {
+export function ReminderPicker({ id, kind, value, inherited, inheritedFrom, onChange, disabled, className, quiet }: {
   id?: string; kind: 'days' | 'minutes'; value: number[] | null | undefined; inherited: number[]; inheritedFrom: string;
-  onChange: (v: number[] | null) => void; disabled?: boolean; className?: string;
+  onChange: (v: number[] | null) => void; disabled?: boolean; className?: string; quiet?: boolean;
 }) {
   const { snap } = useStore();
   const s = notifySettings(snap.workspace.settings.notifications);
   const own = value != null;
   const shown = value ?? inherited;
   const describe = (v: number[]) => (kind === 'days' ? describeDays(v, v.length ? s.taskTime : undefined) : describeMinutes(v));
+  const when = kind === 'days' ? 'Notify me before it is due' : 'Notify me before it starts';
   const text = !s.enabled ? 'Notifications are paused' : own ? describe(shown) : `${describe(shown)} (${inheritedFrom})`;
   return (
-    <Popover align="start" trigger={
-      <button id={id} type="button" disabled={disabled} aria-label={`Notifications: ${text}`}
-        className={cn('flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13px] hover:bg-hover disabled:opacity-50', className)}>
-        {shown.length && s.enabled ? <Bell className="size-4 shrink-0 text-ink-3" /> : <BellOff className="size-4 shrink-0 text-ink-3" />}
-        <span className={cn('truncate', !own && 'text-ink-2')}>{text}</span>
-      </button>
+    <Popover label={when} align="start" trigger={
+      <FieldButton id={id} disabled={disabled} aria-label={`Notifications: ${text}`} quiet={quiet} className={className}
+        icon={quiet ? undefined : shown.length && s.enabled ? Bell : BellOff}>
+        {!s.enabled || own ? text : <>{describe(shown)} <span className="text-ink-3">({inheritedFrom})</span></>}
+      </FieldButton>
     }>
-      <div className="flex w-[min(340px,calc(100vw-24px))] flex-col gap-3 p-3">
-        <p className="text-[12.5px] font-medium text-ink-2">{kind === 'days' ? 'Notify me before it is due' : 'Notify me before it starts'}</p>
+      <div className="flex w-[340px] flex-col gap-3 p-3 max-md:px-4">
+        <p className="text-small font-medium text-ink-2 max-md:hidden">{when}</p>
         <ReminderChips kind={kind} label="Notifications" value={shown} muted={!own} onChange={(v) => onChange(v)} />
-        <p className="text-[12px] text-ink-3">
+        <p className="text-small text-ink-3">
           {own ? <>Chosen for this one. </> : <>Using the default from {inheritedFrom}. Pick to choose for this one. </>}
           {kind === 'days' && <>Task notifications arrive at {s.taskTime} (Settings).</>}
         </p>
@@ -260,53 +256,38 @@ export function NotificationSettings() {
   };
   useEffect(refresh, [repo, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const time = (value: string, name: string, onSet: (v: string) => void) => (
+    <span className="block w-[134px]"><Input type="time" step={300} aria-label={name} defaultValue={value} key={value}
+      onBlur={(e) => { const v = e.target.value; if (/^\d\d:\d\d$/.test(v) && v !== value) onSet(v); }} /></span>
+  );
   return (
     <>
-      <Field label="This device">{() => <ThisDevice status={status} endpoint={endpoint} onChange={refresh} />}</Field>
-      <Checkbox checked={s.enabled} onChange={(enabled) => void save({ enabled }, enabled ? 'Notifications are on' : 'Notifications are paused on every device')}
-        label="Send notifications" description="Turn off to pause them on every device. The reminders inside Ledger stay." />
-      <Field label="Tasks" hint="On the due date, or days before it. The default for every task; a task or schedule can choose its own.">
-        {() => (
-          <div className={cn('flex flex-col gap-2.5', !s.enabled && 'opacity-50')}>
-            <ReminderChips kind="days" label="Task notifications" value={s.taskDays} onChange={(taskDays) => void save({ taskDays }, taskDays.length ? describeDays(taskDays, s.taskTime) : 'No task notifications')} />
-            <label className="flex items-center gap-2 text-[13px] text-ink-2">
-              at
-              <span className="w-32"><Input type="time" step={300} aria-label="Time task notifications arrive" defaultValue={s.taskTime} key={s.taskTime}
-                onBlur={(e) => { const v = e.target.value; if (/^\d\d:\d\d$/.test(v) && v !== s.taskTime) void save({ taskTime: v }, `Task notifications arrive at ${v}`); }} /></span>
-            </label>
+      <ThisDevice status={status} endpoint={endpoint} onChange={refresh} />
+      <SettingRow label="Send notifications" hint="Turn off to pause them on every device. What Ledger shows on screen stays." inline>
+        {(p) => <Switch {...p} checked={s.enabled} onChange={(enabled) => void save({ enabled }, enabled ? 'Notifications are on' : 'Notifications are paused on every device')} />}
+      </SettingRow>
+      <SettingRow label="Tasks" hint="On the due date, or days before it. A task or schedule can choose its own." off={!s.enabled} inline
+        below={<ReminderChips kind="days" label="Task notifications" value={s.taskDays} onChange={(taskDays) => void save({ taskDays }, taskDays.length ? describeDays(taskDays, s.taskTime) : 'No task notifications')} />}>
+        {time(s.taskTime, 'Time task notifications arrive', (v) => void save({ taskTime: v }, `Task notifications arrive at ${v}`))}
+      </SettingRow>
+      <SettingRow label="Meetings" hint="Before they start. A meeting can choose its own." off={!s.enabled}
+        below={<ReminderChips kind="minutes" label="Meeting notifications" value={s.meetingMinutes} onChange={(meetingMinutes) => void save({ meetingMinutes }, meetingMinutes.length ? `Meetings: ${describeMinutes(meetingMinutes).toLowerCase()}` : 'No meeting notifications')} />} />
+      <SettingRow label="Morning summary" hint="The day ahead in one notification: what is due and overdue, your meetings and time set aside. Not sent when there is nothing." off={!s.enabled} inline
+        below={s.summary && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {time(s.summaryTime, 'Time the morning summary arrives', (v) => void save({ summaryTime: v }, `Morning summary at ${v}`))}
+            <Checkbox checked={s.summaryWeekends} onChange={(summaryWeekends) => void save({ summaryWeekends }, summaryWeekends ? 'Also on weekends' : 'Weekdays only')} label="Weekends too" />
           </div>
-        )}
-      </Field>
-      <Field label="Meetings" hint="Minutes before it starts. The default for every meeting; a meeting can choose its own.">
-        {() => <div className={cn(!s.enabled && 'opacity-50')}><ReminderChips kind="minutes" label="Meeting notifications" value={s.meetingMinutes} onChange={(meetingMinutes) => void save({ meetingMinutes }, meetingMinutes.length ? `Meetings: ${describeMinutes(meetingMinutes).toLowerCase()}` : 'No meeting notifications')} /></div>}
-      </Field>
-      <Field label="Morning summary" hint="One notification with the day ahead: what is due, what is overdue, your meetings and time set aside. Skipped on a day with nothing.">
-        {() => (
-          <div className={cn('flex flex-col gap-2.5', !s.enabled && 'opacity-50')}>
-            <Checkbox checked={s.summary} onChange={(summary) => void save({ summary }, summary ? `Morning summary at ${s.summaryTime}` : 'Morning summary off')}
-              label="Send a morning summary" />
-            {s.summary && (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-6">
-                <label className="flex items-center gap-2 text-[13px] text-ink-2">
-                  at
-                  <span className="w-32"><Input type="time" step={300} aria-label="Time the morning summary arrives" defaultValue={s.summaryTime} key={s.summaryTime}
-                    onBlur={(e) => { const v = e.target.value; if (/^\d\d:\d\d$/.test(v) && v !== s.summaryTime) void save({ summaryTime: v }, `Morning summary at ${v}`); }} /></span>
-                </label>
-                <Checkbox checked={s.summaryWeekends} onChange={(summaryWeekends) => void save({ summaryWeekends }, summaryWeekends ? 'Also on weekends' : 'Weekdays only')}
-                  label="Weekends too" />
-              </div>
-            )}
-          </div>
-        )}
-      </Field>
-      <Field label="On the lock screen" hint={s.details ? 'Shows the task or meeting and the client.' : 'Shows only “A task is due today”. Open Ledger to see which.'}>
-        {() => <div><Segmented label="On the lock screen" value={s.details ? 'show' : 'hide'} onChange={(v) => void save({ details: v === 'show' })}
-          options={[{ value: 'show', label: 'Show names' }, { value: 'hide', label: 'Hide names' }]} /></div>}
-      </Field>
+        )}>
+        <Switch aria-label="Send a morning summary" checked={s.summary} onChange={(summary) => void save({ summary }, summary ? `Morning summary at ${s.summaryTime}` : 'Morning summary off')} />
+      </SettingRow>
+      <SettingRow label="On the lock screen" hint={s.details ? 'Shows the task or meeting and the client.' : 'Shows only “A task is due today”. Open Ledger to see which.'}>
+        <Segmented label="On the lock screen" value={s.details ? 'show' : 'hide'} onChange={(v) => void save({ details: v === 'show' })}
+          options={[{ value: 'show', label: 'Show names' }, { value: 'hide', label: 'Hide names' }]} />
+      </SettingRow>
       {repo.push && repo.notify && devices && devices.length > 0 && (
-        <Field label="Your devices" hint="Each gets the same notifications. Remove one you no longer use.">
-          {() => <DeviceList devices={devices} endpoint={endpoint} onChange={refresh} />}
-        </Field>
+        <SettingRow label="Your devices" hint="Each gets the same notifications. Remove one you no longer use."
+          below={<DeviceList devices={devices} endpoint={endpoint} onChange={refresh} />} />
       )}
       {repo.push && <ServerStatus status={status} />}
     </>
@@ -320,10 +301,11 @@ function ThisDevice({ status, endpoint, onChange }: { status: PushStatus | null;
   const { enable, busy } = useEnable();
   const { navigate } = useRoute();
   const [testing, setTesting] = useState(false);
-  if (IS_ARTIFACT) return <p className="text-[12.5px] text-ink-3">Not available on this hosted demo page. Open Ledger itself to turn notifications on.</p>;
-  if (needsHomeScreen()) return <p className="text-[12.5px] text-ink-2">On iPhone and iPad, notifications work in the Home Screen app: Safari → Share → <span className="font-medium">Add to Home Screen</span>, open Ledger from the new icon, and turn them on here. Needs iOS 16.4 or newer.</p>;
-  if (!notificationsSupported()) return <p className="text-[12.5px] text-ink-3">This browser can’t show notifications.</p>;
-  if (perm === 'denied') return <p className="text-[12.5px] text-warn">Blocked for Ledger in this browser. Allow notifications in the browser’s settings for this site (the icon left of the address), then reload.</p>;
+  const say = (hint: ReactNode, buttons?: ReactNode) => <SettingRow label="This device" hint={hint}>{buttons}</SettingRow>;
+  if (IS_ARTIFACT) return say('Not available on this hosted demo page. Open Ledger itself to turn notifications on.');
+  if (needsHomeScreen()) return say(<>On iPhone and iPad, notifications work in the Home Screen app: Safari → Share → <span className="font-medium text-ink-2">Add to Home Screen</span>, open Ledger from the new icon, and turn them on here. Needs iOS 16.4 or newer.</>);
+  if (!notificationsSupported()) return say('This browser can’t show notifications.');
+  if (perm === 'denied') return say(<span className="text-warn">Blocked for Ledger in this browser. Allow notifications in the browser’s settings for this site (the icon left of the address), then reload.</span>);
 
   const test = async () => {
     setTesting(true);
@@ -340,26 +322,20 @@ function ThisDevice({ status, endpoint, onChange }: { status: PushStatus | null;
   const canUpgrade = mode === 'local' && repo.push && repo.notify && status?.ok;
 
   if (mode === 'off') {
-    return (
-      <div>
-        <Button loading={busy} onClick={() => void enable().then(onChange)}><Bell /> Turn on for this device</Button>
-        <p className="mt-1.5 text-[12px] text-ink-3">Do this once on your phone and once on your PC. The browser asks for permission.</p>
-      </div>
-    );
+    return say('Do this once on your phone and once on your PC. The browser asks for permission.',
+      <Button loading={busy} onClick={() => void enable().then(onChange)}><Bell /> Turn on for this device</Button>);
   }
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="flex items-start gap-1.5 text-[13px]">
-        <Check className="mt-0.5 size-4 shrink-0 text-ok" />
-        {mode === 'push' ? <span>On. Notifications arrive even when Ledger is closed.</span>
-          : <span>On while Ledger is open (a tab or the installed app).{repo.push ? ' With Ledger closed they need the server setup below.' : ''}</span>}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {canUpgrade && <Button size="sm" variant="primary" loading={busy} onClick={() => void enable().then(onChange)}><BellRing /> Also with Ledger closed</Button>}
-        <Button size="sm" loading={testing} onClick={() => void test()}><Send /> Send a test</Button>
-        <Button size="sm" variant="ghost" onClick={() => void turnOff()}><BellOff /> Turn off here</Button>
-      </div>
-    </div>
+  return say(
+    <span className="flex items-start gap-1.5">
+      <Check className="mt-0.5 size-3.5 shrink-0 text-ok" strokeWidth={2.5} />
+      {mode === 'push' ? 'On. Notifications arrive even when Ledger is closed.'
+        : `On while Ledger is open (a tab or the installed app).${repo.push ? ' With Ledger closed they need the server setup below.' : ''}`}
+    </span>,
+    <div className="flex flex-wrap gap-2">
+      {canUpgrade && <Button size="sm" variant="primary" loading={busy} onClick={() => void enable().then(onChange)}><BellRing /> Also with Ledger closed</Button>}
+      <Button size="sm" loading={testing} onClick={() => void test()}><Send /> Send a test</Button>
+      <Button size="sm" variant="ghost" onClick={() => void turnOff()}><BellOff /> Turn off here</Button>
+    </div>,
   );
 }
 
@@ -371,10 +347,10 @@ function DeviceList({ devices, endpoint, onChange }: { devices: PushDevice[]; en
         const Icon = /iPhone|iPad|Android/.test(d.label) ? Smartphone : Laptop;
         const here = d.endpoint === endpoint;
         return (
-          <li key={d.id} className="flex items-center gap-2.5 px-3 py-2 text-[13px]">
+          <li key={d.id} className="flex items-center gap-2.5 px-3 py-2 text-body">
             <Icon className="size-4 shrink-0 text-ink-3" />
-            <span className="min-w-0 flex-1 truncate">{d.label || 'A device'}{here && <span className="ml-1.5 text-[12px] text-accent-ink">This device</span>}</span>
-            <span className="hidden text-[12px] text-ink-3 sm:inline">since {formatTimestamp(d.createdAt)}</span>
+            <span className="min-w-0 flex-1 truncate">{d.label || 'A device'}{here && <span className="ml-1.5 text-small text-accent-ink">This device</span>}</span>
+            <span className="hidden text-small text-ink-3 sm:inline">since {formatTimestamp(d.createdAt)}</span>
             <button type="button" aria-label={`Remove ${d.label}`} title="Remove" className="rounded p-1 text-ink-3 hover:bg-hover hover:text-danger"
               onClick={() => void run(async () => { if (here) await disableDevice(repo.push); else await repo.push!.removeDevice(d.endpoint); return true; }, { success: 'Device removed' }).then(onChange)}>
               {here ? <X className="size-4" /> : <Trash2 className="size-4" />}
@@ -389,16 +365,16 @@ function DeviceList({ devices, endpoint, onChange }: { devices: PushDevice[]; en
 function ServerStatus({ status }: { status: PushStatus | null }) {
   const { repo } = useStore();
   if (!repo.notify) {
-    return <p className="rounded-lg bg-sunken px-3 py-2 text-[12.5px] text-ink-2">Notifications with Ledger closed, and choosing them per task and meeting, need the database update (see the bottom of this page). Until then they show while Ledger is open.</p>;
+    return <p className="px-[18px] py-3.5 text-small text-pretty text-ink-3">Notifications with Ledger closed, and choosing them per task and meeting, need the database update at the top of this page. Until then they show while Ledger is open.</p>;
   }
   if (!status) return null;
-  const guide = <>Setup (about ten minutes, once): <code className="num rounded bg-surface px-1">apps/ledger/NOTIFICATIONS.md</code>.</>;
+  const guide = <>Setup (about ten minutes, once): <code className="code">apps/ledger/NOTIFICATIONS.md</code>.</>;
   if (!status.ok) {
     if (status.reason === 'offline') return null;
     return (
-      <div className="rounded-lg border border-warn/30 bg-warn-soft p-3 text-[12.5px]">
-        <p className="font-medium text-warn">{status.reason === 'not_configured' ? 'The notification server is missing its keys' : 'Not set up yet for Ledger closed'}</p>
-        <p className="mt-1 text-ink-2">
+      <div className="px-[18px] py-3.5 text-small">
+        <p className="flex items-center gap-2 text-body font-medium"><TriangleAlert className="size-4 shrink-0 text-warn" />{status.reason === 'not_configured' ? 'The notification server is missing its keys' : 'Not set up yet for Ledger closed'}</p>
+        <p className="mt-1 max-w-[70ch] text-pretty text-ink-3">
           {status.reason === 'not_configured' ? 'The ledger-notify function is deployed, but the VAPID keys are not in its secrets. '
             : 'The ledger-notify function is not deployed in Supabase yet, so notifications only show while Ledger is open. '}
           {guide}
@@ -409,11 +385,11 @@ function ServerStatus({ status }: { status: PushStatus | null }) {
   const ago = status.lastRun ? minutesAgo(status.lastRun) : null;
   if (ago === null || ago > 20) {
     return (
-      <div className="rounded-lg border border-warn/30 bg-warn-soft p-3 text-[12.5px]">
-        <p className="font-medium text-warn">{ago === null ? 'The 5-minute schedule has not run yet' : `The 5-minute schedule last ran ${formatTimestamp(status.lastRun!)}`}</p>
-        <p className="mt-1 text-ink-2">The test works, but reminders are only sent when the schedule wakes the function (the Cron step). {guide}</p>
+      <div className="px-[18px] py-3.5 text-small">
+        <p className="flex items-center gap-2 text-body font-medium"><TriangleAlert className="size-4 shrink-0 text-warn" />{ago === null ? 'The 5-minute schedule has not run yet' : `The 5-minute schedule last ran ${formatTimestamp(status.lastRun!)}`}</p>
+        <p className="mt-1 max-w-[70ch] text-pretty text-ink-3">The test works, but reminders are only sent when the schedule wakes the function (the Cron step). {guide}</p>
       </div>
     );
   }
-  return <p className="flex items-center gap-1.5 text-[12.5px] text-ink-3"><Check className="size-3.5 text-ok" /> Notification server running · checked {ago <= 1 ? 'just now' : `${ago} min ago`}</p>;
+  return <p className="flex items-center gap-1.5 px-[18px] py-3 text-small text-ink-3"><Check className="size-3.5 text-ok" /> Notification server running · checked {ago <= 1 ? 'just now' : `${ago} min ago`}</p>;
 }

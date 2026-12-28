@@ -3,14 +3,16 @@
 // has a hover/focus tooltip and each chart a table for screen readers. Colours: the accent for this season, ink-3 for
 // last season (a reference, not a second category), status colours where the colour means early or late.
 import { useMemo, useState } from 'react';
-import { Gauge, History, Layers, TrendingUp } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import { addDays, diffDays, type ISODate } from '../../lib/dates';
 import { formatMonth } from '../../lib/format';
 import { averageMargin, byForm, seasonPace, vsLastYear } from '../../lib/yearEndStats';
 import { MILESTONE } from '../../lib/yearEnd';
 import { cn } from '../../ui/cn';
+import { Bar } from '../../ui/meter';
+import { QuietLine } from '../../ui/states';
 import { Legend, Tip, TipRow, useSize } from '../home/charts';
-import { ANY_PROFILE, Bar, dayMonth, FormPill, Panel, pct } from './bits';
+import { ANY_PROFILE, dayMonth, FormPill, Panel, pct } from './bits';
 import type { Season } from './useSeason';
 
 const NOW = 'var(--c-accent)';
@@ -60,11 +62,11 @@ export function PaceChart({ season, height = 240 }: { season: Season; height?: n
           {[0, 0.25, 0.5, 0.75, 1].map((t) => (
             <g key={t}>
               <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--c-line-strong)' : 'var(--c-line)'} strokeWidth={1} />
-              <text x={padL - 6} y={y(t) + 3.5} textAnchor="end" className="num fill-[var(--c-ink-3)] text-[10.5px]">{t * 100}%</text>
+              <text x={padL - 6} y={y(t) + 3.5} textAnchor="end" className="num fill-[var(--c-ink-3)] text-micro">{t * 100}%</text>
             </g>
           ))}
           {months.map((m, i) => (i % every === 0 ? (
-            <text key={m} x={x(addDays(m, 14))} y={H - 6} textAnchor="middle" className="fill-[var(--c-ink-3)] text-[10.5px]">{formatMonth(m).slice(0, 3)}</text>
+            <text key={m} x={x(addDays(m, 14))} y={H - 6} textAnchor="middle" className="fill-[var(--c-ink-3)] text-micro">{formatMonth(m).slice(0, 3)}</text>
           ) : null))}
           {inSeason && <line x1={x(today)} x2={x(today)} y1={padT} y2={y(0)} stroke="var(--c-line-strong)" strokeWidth={1} strokeDasharray="4 3" />}
           {hasLast && <path d={path(pace.last)} fill="none" stroke={LAST} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
@@ -73,7 +75,7 @@ export function PaceChart({ season, height = 240 }: { season: Season; height?: n
           {lastToday !== null && <circle cx={x(today)} cy={y(lastToday)} r={3.5} fill={LAST} stroke="var(--c-surface)" strokeWidth={2} />}
           {lastPt && <>
             <circle cx={x(lastPt.date)} cy={y(lastPt.share)} r={4.5} fill={NOW} stroke="var(--c-surface)" strokeWidth={2} />
-            <text x={x(lastPt.date) + 8} y={y(lastPt.share) - 8} className="num fill-[var(--c-ink)] text-[12px] font-semibold">{pct(lastPt.share)}</text>
+            <text x={x(lastPt.date) + 8} y={y(lastPt.share) - 8} className="num fill-[var(--c-ink)] text-small font-semibold">{pct(lastPt.share)}</text>
           </>}
           {hover && <>
             <line x1={x(hover)} x2={x(hover)} y1={padT} y2={y(0)} stroke="var(--c-ink-3)" strokeWidth={1} />
@@ -114,8 +116,8 @@ export function PacePanel({ season, height, className }: { season: Season; heigh
   const line = useMemo(() => paceLine(season), [season]);
   const hasLast = season.rows.some((r) => r.prev);
   return (
-    <Panel title="Pace" icon={TrendingUp} className={className}
-      sub={<>Share of all steps done{hasLast ? ', against the same clients last season' : ''}{line && <> · <span className={cn('font-medium', line.tone === 'ok' ? 'text-ok' : line.tone === 'warn' ? 'text-warn' : 'text-ink-2')}>{line.text}</span></>}</>}
+    <Panel title="Pace" className={className}
+      sub={<>Share of all steps done{hasLast ? ', against the same clients last season' : ''}{line && <>. <span className={cn('font-medium', line.tone === 'ok' ? 'text-ok' : line.tone === 'warn' ? 'text-warn' : 'text-ink-2')}>{line.text}</span></>}</>}
       actions={hasLast ? <Legend items={[{ label: 'This season', color: NOW }, { label: 'Last season', color: LAST }]} /> : undefined}>
       <PaceChart season={season} height={height} />
     </Panel>
@@ -128,7 +130,7 @@ function VsLastYear({ season }: { season: Season }) {
   const [hover, setHover] = useState<string | null>(null);
   const hasLast = data.some((d) => d.last);
   return (
-    <Panel title="Against this day last year" icon={History}
+    <Panel title="Against this day last year"
       sub={hasLast ? 'How far each step had come by the same date' : 'Shows once there is a season before this one'}
       actions={hasLast ? <Legend items={[{ label: 'This season', color: NOW }, { label: 'Last season, same day', color: LAST }]} /> : undefined}>
       <ul className="flex flex-col gap-2.5">
@@ -137,19 +139,19 @@ function VsLastYear({ season }: { season: Season }) {
           const last = d.last && d.last.total ? d.last.done / d.last.total : null;
           const diff = last === null ? null : Math.round((now - last) * 100);
           return (
-            <li key={d.key} tabIndex={0} className="relative grid grid-cols-[110px_minmax(0,1fr)_64px] items-center gap-3 rounded-lg outline-none focus-visible:bg-hover"
+            <li key={d.key} tabIndex={0} className="relative grid grid-cols-[110px_minmax(0,1fr)_60px] items-center gap-3 rounded-lg outline-none focus-visible:bg-hover"
               onMouseEnter={() => setHover(d.key)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(d.key)} onBlur={() => setHover(null)}
               aria-label={`${MILESTONE[d.key].short}: ${d.now.done} of ${d.now.total} done${d.last ? `; last year by this day ${d.last.done} of ${d.last.total}` : ''}`}>
-              <span className="truncate text-[12.5px] text-ink-2" lang="nb">{MILESTONE[d.key].short}</span>
+              <span className="truncate text-small text-ink-2" lang="nb">{MILESTONE[d.key].short}</span>
               <span className="flex flex-col gap-[3px]">
-                <span className="h-2 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${now * 100}%`, background: NOW }} /></span>
-                {last !== null && <span className="h-2 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full" style={{ width: `${last * 100}%`, background: LAST }} /></span>}
+                <span className="h-1.5 overflow-hidden rounded-full bg-track"><span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${now * 100}%`, background: NOW }} /></span>
+                {last !== null && <span className="h-1.5 overflow-hidden rounded-full bg-track"><span className="block h-full rounded-full" style={{ width: `${last * 100}%`, background: LAST }} /></span>}
               </span>
-              <span className={cn('num text-right text-[12px]', diff === null ? 'text-ink-3' : diff > 1 ? 'text-ok' : diff < -1 ? 'text-warn' : 'text-ink-3')}>
+              <span className={cn('num text-right text-small', diff === null ? 'text-ink-3' : diff > 1 ? 'text-ok' : diff < -1 ? 'text-warn' : 'text-ink-3')}>
                 {diff === null ? pct(now) : !d.now.done && !d.last!.done ? 'not yet' : diff === 0 ? '±0' : `${diff > 0 ? '+' : '−'}${Math.abs(diff)} pts`}
               </span>
               {hover === d.key && (
-                <div role="tooltip" className="pointer-events-none absolute top-full left-[110px] z-10 mt-1 w-[220px] rounded-lg bg-surface px-3 py-2 text-[12px] shadow-pop">
+                <div role="tooltip" className="pointer-events-none absolute top-full left-[110px] z-10 mt-1 w-[220px] rounded-lg bg-surface px-3 py-2 text-small shadow-pop">
                   <p className="mb-1 font-medium text-ink" lang="nb">{MILESTONE[d.key].label(ANY_PROFILE)}</p>
                   <TipRow color={NOW} label="This season" value={`${d.now.done} of ${d.now.total}`} />
                   {d.last && <TipRow color={LAST} label="Last season, same day" value={`${d.last.done} of ${d.last.total}`} />}
@@ -172,21 +174,21 @@ function Margins({ season }: { season: Season }) {
   const max = Math.max(7, ...data.map((d) => Math.abs(d.days)));
   const late = data.filter((d) => d.days < 0).length;
   return (
-    <Panel title="How early last season" icon={Gauge}
-      sub={data.length ? `Average days before each step’s date${late ? ` · ${late} step${late === 1 ? '' : 's'} late on average` : ', all ahead of time'}` : 'Shows once a season before this one has steps done'}
+    <Panel title="How early last season"
+      sub={data.length ? `Average days before each step’s date${late ? `, ${late} step${late === 1 ? '' : 's'} late on average` : ', all ahead of time'}` : undefined}
       actions={data.length ? <Legend items={[{ label: 'Early', color: 'var(--c-ok)' }, { label: 'Late', color: 'var(--c-danger)' }]} /> : undefined}>
-      {data.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Days early, by step">
+      {!data.length ? <QuietLine icon={Gauge}>Shows once a season before this one has steps done.</QuietLine> : (
+        <ul className="flex flex-col gap-2.5" aria-label="Days early, by step">
           {data.map((d) => {
             const w = (Math.abs(d.days) / max) * 50;
             return (
               <li key={d.key} className="grid grid-cols-[110px_minmax(0,1fr)_92px] items-center gap-3" title={MILESTONE[d.key].label(ANY_PROFILE)}>
-                <span className="truncate text-[12.5px] text-ink-2" lang="nb">{MILESTONE[d.key].short}</span>
-                <span className="relative h-3">
+                <span className="truncate text-small text-ink-2" lang="nb">{MILESTONE[d.key].short}</span>
+                <span className="relative h-2">
                   <span className="absolute inset-y-[-3px] left-1/2 w-px bg-line-strong" />
                   <span className={cn('absolute inset-y-0 rounded-[4px]', d.days >= 0 ? 'left-1/2 bg-ok' : 'right-1/2 bg-danger')} style={{ width: `${w}%`, minWidth: d.days ? 3 : 0 }} />
                 </span>
-                <span className="num text-right text-[12px] text-ink-2">{d.days === 0 ? 'on the day' : d.days > 0 ? `${d.days} d early` : `${-d.days} d late`}</span>
+                <span className="num text-right text-small text-ink-2">{d.days === 0 ? 'on the day' : d.days > 0 ? `${d.days} d early` : `${-d.days} d late`}</span>
               </li>
             );
           })}
@@ -201,28 +203,27 @@ function ByForm({ season }: { season: Season }) {
   const data = useMemo(() => byForm(season.rows), [season.rows]);
   const hours = data.reduce((s, f) => s + f.hours, 0);
   return (
-    <Panel title="By company form" icon={Layers} sub={`${season.rows.length} clients · about ${Math.round(hours)} hours estimated`}>
-      <table className="w-full text-[12.5px]">
+    <Panel title="By company form" sub={`${season.rows.length} clients, about ${Math.round(hours)} hours. Hours are your estimates, or the usual for the form when none is set.`} flush>
+      <table className="w-full text-small">
         <thead>
-          <tr className="border-b border-line text-left text-[11.5px] text-ink-3">
-            <th className="pb-2 font-medium">Form</th><th className="pb-2 text-right font-medium">Clients</th>
-            <th className="w-[40%] pb-2 pl-4 font-medium">Steps done</th><th className="pb-2 text-right font-medium">Hours</th>
+          <tr className="h-9 border-b border-line text-left text-caption text-ink-3">
+            <th className="pl-[18px] font-medium">Form</th><th className="text-right font-medium">Clients</th>
+            <th className="w-[44%] pl-6 font-medium">Steps done</th><th className="pr-[18px] text-right font-medium">Hours</th>
           </tr>
         </thead>
         <tbody>
           {data.map((f) => (
-            <tr key={f.form} className="border-b border-line/60 last:border-0">
-              <td className="py-2"><FormPill form={f.form} /></td>
-              <td className="num py-2 text-right">{f.clients}</td>
-              <td className="py-2 pl-4">
-                <span className="flex items-center gap-2"><Bar done={f.done} total={f.total} className="flex-1" /><span className="num w-14 shrink-0 text-right text-[11.5px] text-ink-3">{f.done}/{f.total}</span></span>
+            <tr key={f.form} className="h-10 border-b border-line/70 last:border-0">
+              <td className="pl-[18px]"><FormPill form={f.form} /></td>
+              <td className="num text-right">{f.clients}</td>
+              <td className="pl-6">
+                <span className="flex items-center gap-3"><Bar value={f.done} total={f.total} tone="ok" className="flex-1" /><span className="num w-12 shrink-0 text-right text-ink-3">{f.done}/{f.total}</span></span>
               </td>
-              <td className="num py-2 text-right text-ink-2">{Math.round(f.hours)}</td>
+              <td className="num pr-[18px] text-right">{Math.round(f.hours)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-3 text-[11.5px] text-ink-3">Hours are your estimates, or the usual for the form when none is set.</p>
     </Panel>
   );
 }
@@ -233,11 +234,9 @@ export function InsightsView({ season }: { season: Season }) {
       <PacePanel season={season} height={280} />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-2">
         <VsLastYear season={season} />
-        <div className="flex flex-col gap-4">
-          <Margins season={season} />
-          <ByForm season={season} />
-        </div>
+        <Margins season={season} />
       </div>
+      <ByForm season={season} />
     </div>
   );
 }

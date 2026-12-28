@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { Compass } from 'lucide-react';
 import { CatchUp } from './components/CatchUp';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -24,14 +25,16 @@ import { Home } from './pages/Home';
 import { LoadError, NotInstalled, SignIn, Starting, useAfter } from './pages/Auth';
 import { Recurring } from './pages/Recurring';
 import { Settings } from './pages/Settings';
+import { PHONE } from './lib/media';
 import { Tasks } from './pages/Tasks';
 import { YearEnd } from './pages/YearEnd';
 import { Review } from './pages/Review';
 import { YearEndWall } from './pages/YearEndWall';
 import { match, RouterProvider, useRoute } from './router';
 import { Button } from './ui/button';
-import { PageSkeleton } from './ui/states';
+import { EmptyState, PageSkeleton } from './ui/states';
 import { ToastProvider } from './ui/toast';
+import { TipProvider } from './ui/tooltip';
 
 function applyTheme(theme: string | undefined) {
   const t = theme ?? DEFAULT_THEME;
@@ -40,11 +43,24 @@ function applyTheme(theme: string | undefined) {
   try { localStorage.setItem('ledger-theme', t); } catch { /* ignore */ }
 }
 
+/** The browser's own bar takes the page's colour on a phone, and the sidebar's where there is one beside it. */
+function paintBar() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const colour = getComputedStyle(document.documentElement).getPropertyValue(window.matchMedia(PHONE).matches ? '--c-canvas' : '--c-side').trim();
+  if (meta && colour) meta.content = colour;
+}
+
 function Screens({ email }: { email?: string | null }) {
   const { path, navigate } = useRoute();
   const { state, snap, reload } = useStore();
   const { theme, accent, density, startPage } = snap.workspace.settings;
-  useEffect(() => applyTheme(theme), [theme]);
+  useEffect(() => {
+    applyTheme(theme);
+    paintBar();
+    const watch = [PHONE, '(prefers-color-scheme: dark)'].map((q) => window.matchMedia(q));
+    for (const m of watch) m.addEventListener('change', paintBar);
+    return () => { for (const m of watch) m.removeEventListener('change', paintBar); };
+  }, [theme]);
   useEffect(() => {
     const root = document.documentElement;
     if (accent && accent !== 'cobalt') root.dataset.accent = accent; else delete root.dataset.accent;
@@ -77,10 +93,9 @@ function Screens({ email }: { email?: string | null }) {
   else if (path === '/settings') page = <Settings email={email} />;
   else page = (
     <Page title="Page not found" hideTitle>
-      <div className="flex flex-col items-center justify-center gap-3 p-12 text-center">
-        <h1 className="text-[18px] font-semibold">Page not found</h1>
-        <p className="max-w-sm text-[13px] text-ink-2">The link may be old, or the page has moved. Search or pick a page from the menu.</p>
-        <Button onClick={() => navigate('/')}>Go to Home</Button>
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <EmptyState as="h1" icon={Compass} title="Page not found" body="The link may be old, or the page has moved. Search, or pick a page from the menu."
+          action={<Button onClick={() => navigate('/')}>Go to Home</Button>} />
       </div>
     </Page>
   );
@@ -100,7 +115,7 @@ function Loading() {
       {slow && (
         <div role="status" className="mx-auto w-full max-w-6xl px-8 pt-8">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-warn-soft px-4 py-3">
-            <p className="min-w-0 flex-1 text-[13px] text-ink-2">
+            <p className="min-w-0 flex-1 text-body text-ink-2">
               <strong className="font-semibold text-ink">Still loading.</strong> The database is slow to answer. Check your connection; if it stays like this, check that the Supabase project is running.
             </p>
             <Button onClick={() => location.reload()}>Reload</Button>
@@ -142,11 +157,13 @@ export function App() {
   const demoRepo = useMemo(() => (demo ? new DemoRepo() : null), [demo]);
   return (
     <ErrorBoundary>
-      <ToastProvider>
-        <RouterProvider>
-          {demoRepo ? <Workspace repo={demoRepo} /> : <SupabaseApp />}
-        </RouterProvider>
-      </ToastProvider>
+      <TipProvider>
+        <ToastProvider>
+          <RouterProvider>
+            {demoRepo ? <Workspace repo={demoRepo} /> : <SupabaseApp />}
+          </RouterProvider>
+        </ToastProvider>
+      </TipProvider>
     </ErrorBoundary>
   );
 }

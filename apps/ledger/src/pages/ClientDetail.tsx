@@ -1,40 +1,67 @@
 import { useMemo, useState } from 'react';
-import { Archive, CheckCircle2, ChevronRight, Edit3, ListChecks, Mail, MoreHorizontal, Phone, Pin, PinOff, Plus, Repeat, RotateCcw, Trash2, User, Users } from 'lucide-react';
+import { Archive, CalendarPlus, CheckCircle2, ChevronRight, Edit3, ListChecks, Mail, MoreHorizontal, Phone, Pin, PinOff, Repeat, RotateCcw, Trash2, Users } from 'lucide-react';
 import { ClientDocuments, outstanding } from '../components/ClientDocuments';
 import { ActivityList } from '../components/ActivityList';
+import { ClientPanel } from '../components/ClientPanel';
 import { Page } from '../components/Shell';
 import { ClientDialog } from '../components/TaskForms';
-import { ClientRegistryLine, RegistryWork } from '../components/Registry';
+import { RegistryWork } from '../components/Registry';
 import { ClientYearEnd } from '../components/yearEnd/ClientSeason';
 import { TaskTable } from '../components/TaskTable';
-import { useUI } from '../components/ui-state';
+import { usePageClient, useUI } from '../components/ui-state';
 import { useStore } from '../data/store';
-import { formatDayShort, formatDue } from '../lib/format';
-import { sortMeetings } from '../lib/meetings';
 import { sortTasks } from '../lib/filters';
-import { isOpen } from '../lib/types';
+import { formatDue } from '../lib/format';
+import { PHONE, useMedia } from '../lib/media';
+import { sortMeetings } from '../lib/meetings';
+import { isOpen, type Meeting } from '../lib/types';
 import { Link, useRoute } from '../router';
+import { ClientAvatar } from '../ui/avatar';
 import { Pill } from '../ui/badges';
-import { Button, IconButton } from '../ui/button';
+import { Button, buttonCls, IconButton } from '../ui/button';
+import { Card } from '../ui/card';
 import { cn } from '../ui/cn';
-import { Textarea } from '../ui/field';
+import { Notice } from '../ui/notice';
 import { Confirm, Menu, MenuItem, MenuSeparator } from '../ui/overlay';
 import { EmptyState } from '../ui/states';
+import { Tabs, type TabItem } from '../ui/tabs';
 import { useClientStats } from './Clients';
 import { ScheduleList } from './Recurring';
 
-type Tab = 'open' | 'recurring' | 'completed' | 'meetings' | 'documents' | 'yearEnd' | 'notes' | 'activity';
+type Tab = 'open' | 'recurring' | 'completed' | 'meetings' | 'documents' | 'yearEnd' | 'activity';
+
+function MeetingRows({ label, meetings, past, onOpen }: { label: string; meetings: Meeting[]; past?: boolean; onOpen: (m: Meeting) => void }) {
+  const { today } = useStore();
+  if (!meetings.length) return null;
+  return (
+    <section aria-label={label} className="border-t border-line first:border-t-0">
+      <h3 className="flex h-9 items-center gap-2 border-b border-line/70 bg-band px-[18px] text-small font-semibold text-ink-2">{label}<span className="num font-normal text-ink-3">{meetings.length}</span></h3>
+      <ul className="divide-y divide-line/70">
+        {meetings.map((m) => (
+          <li key={m.id}>
+            <button onClick={() => onOpen(m)} className={cn('flex min-h-(--row-h) w-full items-center gap-4 px-[18px] py-1.5 text-left hover:bg-hover/70', past && 'text-ink-3')}>
+              <span className="num w-32 shrink-0 text-small text-ink-2">{formatDue(m.date, today)} · {m.start}</span>
+              <span className="min-w-0 flex-1 truncate text-body font-medium">{m.title}</span>
+              {m.location && <span className="max-w-48 shrink-0 truncate text-small text-ink-3 max-sm:hidden">{m.location}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export function ClientDetail({ id }: { id: string }) {
   const { snap, clientById, run, today, repo } = useStore();
   const ui = useUI();
   const { navigate } = useRoute();
+  const phone = useMedia(PHONE);
+  usePageClient(id);
   const client = clientById.get(id);
   const stats = useClientStats().get(id);
   const [tab, setTab] = useState<Tab>('open');
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
-  const [notes, setNotes] = useState<string | null>(null);
 
   const tasks = useMemo(() => snap.occurrences.filter((o) => o.clientId === id), [snap.occurrences, id]);
   const open = useMemo(() => sortTasks(tasks.filter((o) => isOpen(o.status)), 'due', clientById), [tasks, clientById]);
@@ -49,14 +76,25 @@ export function ClientDetail({ id }: { id: string }) {
   }
   const archived = client.status === 'archived';
   const isPinned = (snap.workspace.settings.pinnedClients ?? []).includes(id);
-  const tabs: { id: Tab; label: string; count?: number }[] = [
+  const tabs: TabItem<Tab>[] = [
     { id: 'open', label: 'Open tasks', count: open.length }, { id: 'recurring', label: 'Recurring', count: schedules.length },
     { id: 'completed', label: 'Completed', count: done.length },
     ...(repo.meetings ? [{ id: 'meetings' as const, label: 'Meetings', count: upcomingMeetings.length || undefined }] : []),
     ...(repo.current ? [{ id: 'documents' as const, label: 'Documents', count: outstanding(client).length || undefined }] : []),
     ...(repo.yearEnd ? [{ id: 'yearEnd' as const, label: 'Årsoppgjør' }] : []),
-    { id: 'notes', label: 'Notes' }, { id: 'activity', label: 'Activity' },
+    { id: 'activity', label: 'Activity' },
   ];
+
+  const overdue = stats?.overdue ?? 0, late = outstanding(client).length;
+  const togglePin = () => {
+    const cur = snap.workspace.settings.pinnedClients ?? [];
+    const next = isPinned ? cur.filter((x) => x !== id) : [...cur, id];
+    void run((r) => r.updateWorkspace({ settings: { ...snap.workspace.settings, pinnedClients: next } }), { success: isPinned ? 'Removed from the sidebar' : 'Pinned to the sidebar' });
+  };
+  const reactivate = () => run((r) => r.updateClient(id, { status: 'active' }), { generate: true, success: 'Client reactivated' });
+  const addSchedule = () => ui.openSchedule({ mode: 'new', clientId: id });
+  const bookMeeting = () => ui.openMeeting({ mode: 'new', clientId: id });
+  const canMeet = !!repo.meetings && !archived;
 
   return (
     <Page title={client.name} hideTitle crumb={
@@ -66,117 +104,84 @@ export function ClientDetail({ id }: { id: string }) {
         <span className="truncate font-medium text-ink-2">{client.name}</span>
       </span>
     }>
-      <div className="mb-5 flex flex-wrap items-start gap-4">
-        {/* The actions move below the name when there isn't room beside it. */}
-        <div className="min-w-0 flex-[1_1_20rem]">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.02em]">{client.name}</h1>
-            {client.reference && <span className="num text-[13px] text-ink-3">{client.reference}</span>}
-            {archived && <Pill>Archived</Pill>}
-          </div>
-          <p className="tnum mt-1 flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-3">
-            <span><span className="font-medium text-ink">{stats?.open ?? 0}</span> open</span>
-            <span aria-hidden>·</span>
-            <span className={stats?.overdue ? 'font-medium text-danger' : ''}>{stats?.overdue ?? 0} overdue</span>
-            <span aria-hidden>·</span>
-            <span>Next deadline <span className={stats?.next === today ? 'font-medium text-accent-ink' : 'text-ink-2'}>{stats?.next ? formatDue(stats.next, today) : 'none'}</span></span>
-            {outstanding(client).length > 0 && <><span aria-hidden>·</span><button onClick={() => setTab('documents')} className="font-medium text-warn hover:underline">{outstanding(client).length} document{outstanding(client).length === 1 ? '' : 's'} outstanding</button></>}
-          </p>
-          {(client.contactName || client.contactEmail || client.contactPhone) && (
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-2">
-              {client.contactName && <span className="inline-flex items-center gap-1.5"><User className="size-3.5 text-ink-3" />{client.contactName}</span>}
-              {client.contactEmail && <a href={`mailto:${client.contactEmail}`} className="inline-flex items-center gap-1.5 text-accent hover:underline"><Mail className="size-3.5" />{client.contactEmail}</a>}
-              {client.contactPhone && <a href={`tel:${client.contactPhone.replace(/\s/g, '')}`} className="inline-flex items-center gap-1.5 text-accent hover:underline"><Phone className="size-3.5" /><span className="num">{client.contactPhone}</span></a>}
+      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3.5">
+        <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3.5">
+          <ClientAvatar id={client.id} name={client.name} size="lg" className={cn(archived && 'opacity-50')} />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h1 className="text-display leading-tight font-semibold">{client.name}</h1>
+              {archived && <Pill>Archived</Pill>}
+            </div>
+            <p className="num mt-0.5 flex flex-wrap items-center gap-x-2 text-small text-ink-3">
+              {overdue > 0 && <><span className="font-medium text-danger max-sm:w-full">{overdue} overdue</span><span aria-hidden className="max-sm:hidden">·</span></>}
+              {stats?.next
+                ? <span>Next: <span className="text-ink-2">{stats.nextTitle}</span>, <span className={stats.next === today ? 'font-medium text-accent-ink' : 'text-ink-2'}>{formatDue(stats.next, today).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase())}</span></span>
+                : <span>{overdue ? 'Nothing else is due' : 'Nothing is due'}</span>}
+              {late > 0 && <><span aria-hidden className="max-sm:hidden">·</span><button onClick={() => setTab('documents')} className="font-medium text-warn hover:underline">{late} document{late === 1 ? '' : 's'} outstanding</button></>}
             </p>
-          )}
-          <ClientRegistryLine client={client} />
-          {client.notes && <p className="mt-1.5 line-clamp-2 max-w-2xl text-[13px] text-ink-2">{client.notes}</p>}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {archived ? (
-            <Button size="sm" onClick={() => run((r) => r.updateClient(id, { status: 'active' }), { generate: true, success: 'Client reactivated' })}><RotateCcw /> Reactivate</Button>
-          ) : <>
-            <Button size="sm" onClick={() => ui.openSchedule({ mode: 'new', clientId: id })}><Repeat /> Add schedule</Button>
-            <Button size="sm" variant="primary" onClick={() => ui.openNewTask({ clientId: id })}><Plus /> Add task</Button>
+        <div className="flex items-center gap-2 max-md:w-full">
+          {archived ? <Button onClick={reactivate}><RotateCcw /> Reactivate</Button> : phone ? <>
+            {/* On a phone the useful thing is to reach the client; the rest is in the menu. */}
+            {client.contactPhone && <a href={`tel:${client.contactPhone.replace(/\s/g, '')}`} className={cn(buttonCls(), 'flex-1')}><Phone /> Call</a>}
+            {client.contactEmail && <a href={`mailto:${client.contactEmail}`} className={cn(buttonCls(), 'flex-1')}><Mail /> Email</a>}
+            {!(client.contactPhone && client.contactEmail) && canMeet && <Button onClick={bookMeeting} className="flex-1"><CalendarPlus /> New meeting</Button>}
+          </> : <>
+            <Button onClick={addSchedule}><Repeat /> Add schedule</Button>
+            {canMeet && <Button onClick={bookMeeting}><CalendarPlus /> New meeting</Button>}
           </>}
           <Menu align="end" label="More client actions" trigger={<IconButton label="More client actions"><MoreHorizontal /></IconButton>}>
+            {phone && !archived && <>
+              <MenuItem onSelect={addSchedule}><Repeat /> Add schedule</MenuItem>
+              {canMeet && client.contactPhone && client.contactEmail && <MenuItem onSelect={bookMeeting}><CalendarPlus /> New meeting</MenuItem>}
+              <MenuSeparator />
+            </>}
             <MenuItem onSelect={() => setEditing(true)}><Edit3 /> Edit details</MenuItem>
-            {repo.meetings && !archived && <MenuItem onSelect={() => ui.openMeeting({ mode: 'new', clientId: id })}><Users /> Book a meeting</MenuItem>}
-            {!archived && (
-              <MenuItem onSelect={() => {
-                const cur = snap.workspace.settings.pinnedClients ?? [];
-                const next = isPinned ? cur.filter((x) => x !== id) : [...cur, id];
-                void run((r) => r.updateWorkspace({ settings: { ...snap.workspace.settings, pinnedClients: next } }), { success: isPinned ? 'Removed from the sidebar' : 'Pinned to the sidebar' });
-              }}>{isPinned ? <><PinOff /> Unpin from sidebar</> : <><Pin /> Pin to sidebar</>}</MenuItem>
-            )}
-            {!archived && <MenuItem onSelect={() => setConfirm('archive')}><Archive /> Archive client</MenuItem>}
+            {!archived && <MenuItem onSelect={togglePin}>{isPinned ? <><PinOff /> Unpin from sidebar</> : <><Pin /> Pin to sidebar</>}</MenuItem>}
+            {!archived && <><MenuSeparator /><MenuItem onSelect={() => setConfirm('archive')}><Archive /> Archive client</MenuItem></>}
             {tasks.length === 0 && schedules.length === 0 && <><MenuSeparator /><MenuItem danger onSelect={() => setConfirm('delete')}><Trash2 /> Delete client</MenuItem></>}
           </Menu>
         </div>
       </div>
       <RegistryWork client={client} />
       {archived && (
-        <div className="mb-5 rounded-lg border border-line bg-sunken px-4 py-3 text-[12.5px] text-ink-2">
-          This client is archived. Its history is kept, but its schedules no longer create or expect tasks. Reactivate it to resume.
-        </div>
+        <Notice icon={Archive} title="This client is archived." className="mb-5">
+          Its history is kept, but its schedules no longer create tasks. Reactivate it to go on.
+        </Notice>
       )}
 
-
-      <div role="tablist" className="-mx-4 mb-3 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
-        {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-            className={cn('-mb-px flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-3 text-[13px] font-medium transition-colors', tab === t.id ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink')}>
-            {t.label}{t.count !== undefined && <span className="tnum text-[11.5px] text-ink-3">{t.count}</span>}
-          </button>
-        ))}
+      <div className="@container">
+        <div className="flex flex-col gap-4 @min-[960px]:grid @min-[960px]:grid-cols-[minmax(0,1fr)_308px] @min-[960px]:items-start @min-[960px]:gap-x-6">
+          <div className="min-w-0">
+            <Tabs label="Client" items={tabs} value={tab} onChange={setTab} className="mb-3.5" />
+            {tab === 'open' && (
+              <Card>
+                {open.length || !archived
+                  ? <TaskTable tasks={open} showClient={false} addRow={archived ? undefined : { clientId: id }} groupBy="day" />
+                  : <EmptyState compact icon={CheckCircle2} title="No open tasks" />}
+              </Card>
+            )}
+            {tab === 'recurring' && <ScheduleList schedules={schedules} showClient={false} emptyAction={!archived ? addSchedule : undefined} />}
+            {tab === 'completed' && (
+              <Card>{done.length ? <TaskTable tasks={done} showClient={false} groupBy="completed" /> : <EmptyState compact icon={ListChecks} title="Nothing completed yet" body="Finished tasks are kept here, with the day they were done." />}</Card>
+            )}
+            {tab === 'meetings' && (
+              <Card>
+                {clientMeetings.length ? <>
+                  <MeetingRows label="Coming up" meetings={upcomingMeetings} onOpen={(m) => ui.openMeeting({ mode: 'edit', id: m.id })} />
+                  <MeetingRows label="Held" past meetings={clientMeetings.filter((m) => m.date < today).reverse()} onOpen={(m) => ui.openMeeting({ mode: 'edit', id: m.id })} />
+                </> : <EmptyState compact icon={Users} title="No meetings yet" body="Meetings you book with this client show up here and in the calendar."
+                  action={!archived && <Button onClick={bookMeeting}><CalendarPlus /> New meeting</Button>} />}
+              </Card>
+            )}
+            {tab === 'documents' && <ClientDocuments client={client} disabled={archived} />}
+            {tab === 'yearEnd' && <ClientYearEnd client={client} />}
+            {tab === 'activity' && <Card className="px-[18px] py-2"><ActivityList items={activity} empty="No activity recorded yet." limit={100} /></Card>}
+          </div>
+          <ClientPanel client={client} onEdit={() => setEditing(true)} className="@max-[960px]:order-first @min-[960px]:sticky @min-[960px]:top-[72px]" />
+        </div>
       </div>
-
-      {tab === 'open' && (
-        <div className="overflow-clip rounded-xl border border-line bg-surface">
-          {open.length || !archived
-            ? <TaskTable tasks={open} showClient={false} addRow={archived ? undefined : { clientId: id }} groupBy="day" />
-            : <EmptyState compact icon={CheckCircle2} title="No open tasks" />}
-        </div>
-      )}
-      {tab === 'recurring' && <ScheduleList schedules={schedules} showClient={false} emptyAction={!archived ? () => ui.openSchedule({ mode: 'new', clientId: id }) : undefined} />}
-      {tab === 'completed' && (
-        <div className="overflow-clip rounded-xl border border-line bg-surface">
-          {done.length ? <TaskTable tasks={done} showClient={false} /> : <EmptyState compact icon={ListChecks} title="Nothing completed yet" />}
-        </div>
-      )}
-      {tab === 'meetings' && (
-        <div className="overflow-clip rounded-xl border border-line bg-surface">
-          {!archived && (
-            <button onClick={() => ui.openMeeting({ mode: 'new', clientId: id })} className="flex h-11 w-full items-center gap-2 border-b border-line px-4 text-left text-[13px] text-ink-3 hover:bg-hover/60 hover:text-ink">
-              <Plus className="size-4" /> Book a meeting
-            </button>
-          )}
-          {clientMeetings.length ? (
-            <ul className="divide-y divide-line/70">
-              {[...upcomingMeetings, ...clientMeetings.filter((m) => m.date < today).reverse()].map((m) => (
-                <li key={m.id}>
-                  <button onClick={() => ui.openMeeting({ mode: 'edit', id: m.id })} className={cn('flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-hover/70', m.date < today && 'text-ink-3')}>
-                    <span className="num w-36 shrink-0 text-[12.5px]">{formatDayShort(m.date)} · {m.start}</span>
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{m.title}</span>
-                    {m.location && <span className="max-w-48 shrink-0 truncate text-[12px] text-ink-3">{m.location}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : <EmptyState compact icon={Users} title="No meetings yet" body="Book one from here, or from the calendar." />}
-        </div>
-      )}
-      {tab === 'documents' && <ClientDocuments client={client} disabled={archived} />}
-      {tab === 'yearEnd' && <ClientYearEnd client={client} />}
-      {tab === 'notes' && (
-        <div className="max-w-2xl">
-          <Textarea aria-label="Client notes" rows={10} maxLength={10000} value={notes ?? client.notes} onChange={(e) => setNotes(e.target.value)}
-            placeholder="Working notes: how the client sends documents, deadlines to watch, contacts by role. Avoid sensitive personal or financial details."
-            onBlur={() => { if (notes !== null && notes !== client.notes) void run((r) => r.updateClient(id, { notes }), { success: 'Notes saved' }); }} />
-          <p className="mt-1.5 text-[12px] text-ink-3">Saved when you click outside the field.</p>
-        </div>
-      )}
-      {tab === 'activity' && <div className="rounded-xl border border-line bg-surface px-4 py-2"><ActivityList items={activity} empty="No activity recorded yet." limit={100} /></div>}
 
       <ClientDialog open={editing} onOpenChange={setEditing} client={client} />
       <Confirm open={confirm === 'archive'} onOpenChange={(o) => !o && setConfirm(null)} tone="primary" title={`Archive ${client.name}?`} confirmLabel="Archive client"

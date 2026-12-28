@@ -70,7 +70,9 @@ test('the calendar has year, month, agenda and client views, and folds the same 
   await page.getByRole('radio', { name: 'Year' }).click();
   await expect(page.getByRole('region', { name: 'January' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'December' })).toBeVisible();
-  await page.getByRole('region', { name: 'December' }).getByRole('button', { name: 'December', exact: true }).click();
+  // The month it is now: that one has something in it whatever time of the year this runs.
+  const month = await page.evaluate(() => new Date().toLocaleDateString('en-GB', { month: 'long' }));
+  await page.getByRole('region', { name: month }).getByRole('button', { name: month, exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Month', checked: true })).toBeVisible();
   await page.getByRole('radio', { name: 'Agenda' }).click();
   await expect(page.locator('section[aria-label]').first()).toBeVisible();

@@ -105,6 +105,8 @@ test('while Ledger is open, reminders that fall due are shown', async ({ page })
     snap.workspace.settings.notifications = { taskTime: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
     snap.workspace.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     localStorage.setItem('ledger-demo-v1', JSON.stringify(snap));
+    // Between 08:00 and 08:30 they were already shown as Home opened above, and each comes only once.
+    localStorage.removeItem('ledger-notified');
   });
   await page.reload();
   await expect.poll(() => shown(page)).toContainEqual(expect.objectContaining({ title: expect.stringMatching(/due today/i) }));
@@ -135,6 +137,8 @@ test('a morning summary is chosen in Settings, and arrives with the day ahead', 
       summaryTime: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` };
     snap.workspace.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     localStorage.setItem('ledger-demo-v1', JSON.stringify(snap));
+    // Between 07:30 and 08:00 today's was already shown above, and it comes only once a day.
+    localStorage.removeItem('ledger-notified');
   });
   await page.goto('/');
   await expect.poll(() => shown(page)).toContainEqual(expect.objectContaining({ title: expect.stringMatching(/^Today: \d+ due/), tag: 'ledger-summary' }));

@@ -1,22 +1,20 @@
-// The step board: one column per step of the year-end, each client a card in the column of its next step. Cards
-// turn amber as a deadline nears and red once it has passed. Drag a card to a later column (or press its tick) to
+// The step board: one column per step of the year-end, each client a card in the column of its next step. Its date
+// turns amber as a deadline nears and red once it has passed. Drag a card to a later column (or press its tick) to
 // mark the steps in between done; the client's panel has every step for anything finer.
 
 import { useMemo, useState, type DragEvent } from 'react';
-import { Check, CircleCheckBig, GripVertical } from 'lucide-react';
+import { Check, CircleCheckBig } from 'lucide-react';
 import { boardColumn, MILESTONES, stepsBefore, type MilestoneKey, type YearEndData } from '../../lib/yearEnd';
 import { cn } from '../../ui/cn';
+import { Bar } from '../../ui/meter';
 import { useToast } from '../../ui/toast';
-import { Bar, dayMonth, daysText, FormPill, urgency } from './bits';
+import { dayMonth, daysText, FormPill, urgency } from './bits';
 import type { Season, SeasonRow } from './useSeason';
+import { byName } from '../../lib/names';
 
 type Col = MilestoneKey | 'done';
 
-const TONE = {
-  overdue: 'border-danger/50 bg-danger-soft/60',
-  soon: 'border-warn/50 bg-warn-soft/60',
-  later: 'border-line bg-surface',
-} as const;
+const NEAR = { overdue: 'font-medium text-danger', soon: 'font-medium text-warn', later: 'text-ink-3' } as const;
 
 export function Board({ season, onOpen }: { season: Season; onOpen: (r: SeasonRow) => void }) {
   const toast = useToast();
@@ -35,7 +33,7 @@ export function Board({ season, onOpen }: { season: Season; onOpen: (r: SeasonRo
       m.set(c, [...(m.get(c) ?? []), r]);
     }
     // Most urgent first within a column.
-    for (const list of m.values()) list.sort((a, b) => (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999) || a.client.name.localeCompare(b.client.name));
+    for (const list of m.values()) list.sort((a, b) => (a.next?.daysLeft ?? 9999) - (b.next?.daysLeft ?? 9999) || byName(a.client, b.client));
     return m;
   }, [season.rows]);
 
@@ -67,29 +65,31 @@ export function Board({ season, onOpen }: { season: Season; onOpen: (r: SeasonRo
   };
 
   return (
-    <section aria-label="Step board" className="flex flex-col gap-2">
-      <p className="text-[12px] text-ink-3">Each client sits at its next step. Drag a card to the right, or press its tick, to mark the steps in between done.</p>
-      <div className="-mx-1 overflow-x-auto px-1 pb-2">
+    <section aria-label="Step board" className="flex flex-col gap-3">
+      <p className="text-small text-ink-3">Each client sits at its next step. Drag a card to the right, or press its circle, to mark the steps in between done.</p>
+      {/* The columns run past the page's edge, so it is plain there are more. */}
+      <div className="-mx-4 relative overflow-x-auto px-4 pb-3 max-md:snap-x max-md:snap-proximity md:-mx-8 md:px-8">
         <div className="flex min-w-max items-start gap-3">
           {columns.map((col) => {
             const list = byCol.get(col.key) ?? [];
-            const def = MILESTONES.find((m) => m.key === col.key);
-            const due = list[0]?.views.find((v) => v.key === col.key)?.due.date;
+            const due = season.summary.find((x) => x.key === col.key)?.date;
             return (
               <div key={col.key} role="group" aria-label={`${col.label}: ${list.length} client${list.length === 1 ? '' : 's'}`}
                 onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(col.key); }}
                 onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
                 onDrop={(e) => drop(e, col.key)}
-                className={cn('flex shrink-0 flex-col rounded-xl border bg-sunken/60 transition-colors', list.length ? 'w-[232px]' : 'w-[150px]', over === col.key ? 'border-accent bg-accent-soft/50' : 'border-transparent')}>
-                <div className="flex items-baseline justify-between gap-2 px-3 pt-2.5 pb-2">
-                  <h3 className="truncate text-[12.5px] font-semibold" lang="nb">{col.key === 'done' ? <span className="inline-flex items-center gap-1.5"><CircleCheckBig className="size-3.5 text-ok" />{col.label}</span> : col.label}</h3>
-                  <span className="num shrink-0 text-[11px] text-ink-3">{def && due ? `${dayMonth(due)} · ` : ''}{list.length}</span>
-                </div>
-                <ul className="flex max-h-[max(420px,calc(100dvh-300px))] min-h-16 flex-col gap-1.5 overflow-y-auto px-1.5 pb-1.5">
-                  {list.map((r) => <Card key={r.client.id} row={r} col={col.key} onOpen={() => onOpen(r)} onNext={() => r.next && void moveTo(r, nextCol(columns.map((c) => c.key), r.next.key))}
+                className={cn('flex shrink-0 snap-center flex-col rounded-xl px-2 pb-2 transition-[background-color,box-shadow]', list.length ? 'w-[264px]' : 'w-[180px]', over === col.key ? 'bg-accent-soft ring-2 ring-accent/30' : 'bg-well')}>
+                <header className="flex h-11 items-center gap-2 px-1.5">
+                  {col.key === 'done' && <CircleCheckBig className="size-4 shrink-0 text-ok" aria-hidden />}
+                  <h2 className={cn('truncate text-body font-semibold', !list.length && 'text-ink-2')} lang="nb">{col.label}</h2>
+                  <span className="num text-small text-ink-3">{list.length || ''}</span>
+                  {due && <span className="num ml-auto shrink-0 text-caption text-ink-3">{dayMonth(due)}</span>}
+                </header>
+                <ul className="flex max-h-[max(420px,calc(100dvh-290px))] min-h-20 flex-col gap-2 overflow-y-auto [scrollbar-width:thin]">
+                  {list.map((r) => <BoardCard key={r.client.id} row={r} col={col.key} onOpen={() => onOpen(r)} onNext={() => r.next && void moveTo(r, nextCol(columns.map((c) => c.key), r.next.key))}
                     onDragStart={(e) => { e.dataTransfer.setData('text/x-ledger-client', r.client.id); e.dataTransfer.effectAllowed = 'move'; setDragging(r.client.id); }}
                     onDragEnd={() => { setDragging(null); setOver(null); }} dragging={dragging === r.client.id} />)}
-                  {!list.length && <li className="px-2 py-3 text-center text-[11.5px] text-ink-3">None</li>}
+                  {!list.length && <li className="px-1.5 py-6 text-center text-small text-ink-3">{col.key === 'done' ? 'No one yet' : 'No one here'}</li>}
                 </ul>
               </div>
             );
@@ -103,35 +103,30 @@ export function Board({ season, onOpen }: { season: Season; onOpen: (r: SeasonRo
 /** The column after a step: where a client goes when that step is done. */
 const nextCol = (cols: Col[], key: MilestoneKey): Col => cols[cols.indexOf(key) + 1] ?? 'done';
 
-function Card({ row, col, onOpen, onNext, onDragStart, onDragEnd, dragging }: {
+function BoardCard({ row, col, onOpen, onNext, onDragStart, onDragEnd, dragging }: {
   row: SeasonRow; col: Col; onOpen: () => void; onNext: () => void; onDragStart: (e: DragEvent) => void; onDragEnd: () => void; dragging: boolean;
 }) {
   const v = row.next;
-  const u = v ? urgency(v) : 'later';
   return (
     <li draggable={col !== 'done'} onDragStart={onDragStart} onDragEnd={onDragEnd}
-      className={cn('group relative rounded-lg border px-2.5 py-2 shadow-soft transition-[opacity,transform]', TONE[u], col !== 'done' && 'cursor-grab active:cursor-grabbing', dragging && 'scale-[0.98] opacity-50')}>
-      <div className="flex items-start gap-1.5">
-        {col !== 'done' && <GripVertical aria-hidden className="mt-0.5 -ml-1 size-3.5 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />}
-        <button onClick={onOpen} className="min-w-0 flex-1 text-left text-[12.5px] leading-snug font-medium hover:text-accent">
-          <span className="line-clamp-2">{row.client.name}</span>
+      className={cn('group flex gap-2.5 rounded-[10px] border border-line bg-surface p-3 shadow-card transition-[border-color,box-shadow,opacity] hover:border-line-strong hover:shadow-soft', col !== 'done' && 'cursor-grab active:cursor-grabbing', dragging && 'opacity-40')}>
+      {v ? (
+        <button onClick={onNext} aria-label={`Mark ${v.label} done for ${row.client.name}`} title={`Mark “${v.def.short}” done`}
+          className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-control text-transparent transition-colors hover:border-ok hover:bg-ok-soft hover:text-ok focus-visible:text-ok">
+          <Check className="size-2.5" strokeWidth={3.5} />
         </button>
-        {v && (
-          <button onClick={onNext} aria-label={`Mark ${v.label} done for ${row.client.name}`} title={`Mark “${v.def.short}” done`}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-ok-soft hover:text-ok focus-visible:text-ok">
-            <Check className="size-3.5" strokeWidth={2.5} />
-          </button>
-        )}
+      ) : <span aria-hidden className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full bg-ok text-surface"><Check className="size-2.5" strokeWidth={3.5} /></span>}
+      <div className="min-w-0 flex-1">
+        <button onClick={onOpen} className="block w-full text-left text-body leading-snug font-semibold hover:text-accent"><span className="line-clamp-2">{row.client.name}</span></button>
+        <p className="mt-1.5 flex items-center gap-1.5 text-small">
+          <FormPill form={row.data.profile.form} audited={row.data.profile.audited} />
+          {v ? <span className={cn('num truncate', NEAR[urgency(v)])}>{daysText(v.daysLeft).replace(/^./, (c) => c.toUpperCase())}</span> : <span className="text-ok">All steps done</span>}
+        </p>
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <Bar value={row.progress.done} total={row.progress.total} tone="ok" className="!h-1 flex-1" />
+          <span className="num text-caption text-ink-3">{row.progress.done}/{row.progress.total}</span>
+        </div>
       </div>
-      <div className="mt-1.5 flex items-center gap-2">
-        <FormPill form={row.data.profile.form} audited={row.data.profile.audited} />
-        {v ? (
-          <span className={cn('num truncate text-[11.5px]', u === 'overdue' ? 'font-medium text-danger' : u === 'soon' ? 'font-medium text-warn' : 'text-ink-3')}>
-            {dayMonth(v.due.date)} · {daysText(v.daysLeft)}
-          </span>
-        ) : <span className="text-[11.5px] text-ok">All steps done</span>}
-      </div>
-      <Bar done={row.progress.done} total={row.progress.total} className="mt-2" />
     </li>
   );
 }

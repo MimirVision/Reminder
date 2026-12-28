@@ -11,6 +11,7 @@ import {
   type StrayTask, type YearEndData, type YearEndProfile,
 } from '../../lib/yearEnd';
 import { docsDue, docsSummary, seasonDocItems, type DocItem, type DocsDue, type DocsSummary } from '../../lib/yearEndDocs';
+import { byName } from '../../lib/names';
 
 export interface SeasonRow {
   client: Client;
@@ -70,7 +71,7 @@ export function useSeason(year: number) {
   const { rows, excluded } = useMemo(() => {
     const rows: SeasonRow[] = [];
     const excluded: { client: Client; data: YearEndData }[] = [];
-    for (const c of [...snap.clients].sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const c of [...snap.clients].sort(byName)) {
       const data = read(c, year);
       if (!data) continue;
       if (!data.inScope) { excluded.push({ client: c, data }); continue; }

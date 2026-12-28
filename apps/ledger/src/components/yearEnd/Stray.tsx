@@ -10,6 +10,7 @@ import { MILESTONE, type MilestoneKey } from '../../lib/yearEnd';
 import type { TaskStatus } from '../../lib/types';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
+import { Notice } from '../../ui/notice';
 import { Dialog } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
 import type { Season, SeasonRow } from './useSeason';
@@ -59,7 +60,7 @@ export function StrayList({ season, rows, showClient, className }: { season: Sea
   if (!n) return null;
   const act = async (fn: (rows: SeasonRow[]) => Promise<void>) => { setBusy(true); try { await fn(list); } finally { setBusy(false); } };
   return (
-    <div role="region" aria-label="Tasks for steps that no longer apply" className={cn('rounded-lg border border-warn/40 bg-warn-soft px-3 py-2.5 text-[12.5px]', className)}>
+    <div role="region" aria-label="Tasks for steps that no longer apply" className={cn('rounded-lg bg-warn-soft px-3.5 py-3 text-small', className)}>
       <p className="flex items-start gap-2 font-medium text-ink">
         <ListX className="mt-px size-4 shrink-0 text-warn" />
         {n === 1 ? 'An open task is for a step that no longer applies.' : `${n} open tasks are for steps that no longer apply.`}
@@ -69,8 +70,8 @@ export function StrayList({ season, rows, showClient, className }: { season: Sea
           <li key={s.task.id} className="flex flex-wrap items-baseline gap-x-2">
             {showClient && <span className="font-medium text-ink">{r.client.name}:</span>}
             <span>{s.task.title}</span>
-            <span className="num text-[11.5px] text-ink-3">{formatDayShort(s.task.dueDate)}</span>
-            <span className="text-[11.5px] text-ink-3">{MILESTONE[s.key].short}, {why(r, s.key)}</span>
+            <span className="num text-caption text-ink-3">{formatDayShort(s.task.dueDate)}</span>
+            <span className="text-caption text-ink-3">{MILESTONE[s.key].short}, {why(r, s.key)}</span>
           </li>
         )))}
       </ul>
@@ -90,16 +91,15 @@ export function StrayNotice({ season }: { season: Season }) {
   if (!n && !open) return null;
   return <>
     {n > 0 && (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-[12.5px] text-ink-2 print:hidden">
-        <ListX className="size-4 text-warn" />
-        <span>{n === 1 ? 'An open task is for a step that no longer applies' : `${n} open tasks are for steps that no longer apply`} to {rows.length === 1 ? rows[0].client.name : `${rows.length} clients`}.</span>
-        <button className="font-medium text-accent hover:underline" onClick={() => setOpen(true)}>Review</button>
-      </div>
+      <Notice icon={ListX} tone="warn" className="print:hidden" actions={<Button size="sm" onClick={() => setOpen(true)}>Review</Button>}
+        title={n === 1 ? 'An open task is for a step that no longer applies.' : `${n} open tasks are for steps that no longer apply.`}>
+        {rows.length === 1 ? `It belongs to ${rows[0].client.name}.`.replace('It belongs', n === 1 ? 'It belongs' : 'They belong') : `Across ${rows.length} clients.`}
+      </Notice>
     )}
     <Dialog open={open} onOpenChange={setOpen} title="Tasks for steps that no longer apply" width="max-w-xl"
       description="A profile change (no employees, no auditor, another company form) or a step marked not applicable leaves these open. Cancel them, or keep them if the work is still needed."
       footer={<Button onClick={() => setOpen(false)}>Done</Button>}>
-      {n ? <StrayList season={season} rows={rows} showClient /> : <p className="text-[13px] text-ink-3">Nothing left to tidy.</p>}
+      {n ? <StrayList season={season} rows={rows} showClient /> : <p className="text-body text-ink-3">Nothing left to tidy.</p>}
     </Dialog>
   </>;
 }

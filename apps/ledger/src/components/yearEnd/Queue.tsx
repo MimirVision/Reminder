@@ -3,14 +3,15 @@
 // it has them) until the reconciliation and entries checklist is done. After them come the clients with only a little
 // still missing, with what it is, for when you would rather start on the rest than wait.
 import { useState } from 'react';
-import { CheckCircle2, CirclePlay, Hourglass, Play } from 'lucide-react';
+import { CirclePlay, Hourglass, Inbox, Play } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { diffDays, isoWeek, startOfWeek } from '../../lib/dates';
 import type { MilestoneEntry, QueueItem, YearEndData } from '../../lib/yearEnd';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
+import { QuietLine } from '../../ui/states';
 import { useToast } from '../../ui/toast';
-import { dayMonth, FormPill, Panel } from './bits';
+import { dayMonth, FormPill, MoreRow, Panel } from './bits';
 import type { Season, SeasonRow } from './useSeason';
 
 /** Starts the closing work for a client, with an undo. */
@@ -80,58 +81,54 @@ export function ReadyQueue({ season, onOpen, limit = 5 }: { season: Season; onOp
   const go = async (r: SeasonRow) => { setBusy(r.client.id); await start(r); setBusy(null); };
 
   return (
-    <Panel title="Ready to start" icon={CirclePlay}
-      sub="Everything from these clients is in and the closing work hasn’t begun. The one to start first is at the top."
-      actions={ready.length > 0 && <span className="num pt-1 text-[12px] text-ink-3">{ready.length} client{s(ready.length)} · {hours} h</span>}>
+    <Panel title="Ready to start" count={ready.length ? `${ready.length} client${s(ready.length)} · ${hours} h` : undefined} flush
+      sub={ready.length ? 'Everything from these clients is in and the closing work hasn’t begun. The one to start first is at the top.' : undefined}>
       {ready.length ? (
-        <ol aria-label="Queue" className="-mx-2 flex flex-col">
+        <ol aria-label="Queue" className="divide-y divide-line/70">
           {shown.map((q, i) => {
             const r = rowOf.get(q.clientId);
             if (!r) return null;
             return (
-              <li key={q.clientId} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-hover/60">
-                <span className={cn('num flex size-6 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold', i === 0 ? 'bg-accent text-on-accent' : 'bg-accent-soft text-accent-ink')}>{i + 1}</span>
+              <li key={q.clientId} className="flex items-center gap-3 px-[18px] py-2.5 transition-colors hover:bg-hover/60">
+                <span className={cn('num w-4 shrink-0 text-center text-small', i === 0 ? 'font-semibold text-accent' : 'text-ink-3')}>{i + 1}</span>
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
-                    <button onClick={() => onOpen(q.clientId)} className="truncate text-[13px] font-medium hover:text-accent hover:underline">{r.client.name}</button>
+                    <button onClick={() => onOpen(q.clientId)} className="truncate text-body font-medium hover:text-accent hover:underline">{r.client.name}</button>
                     <FormPill form={r.data.profile.form} audited={r.data.profile.audited} />
-                    {i === 0 && <span className="hidden shrink-0 text-[11px] font-medium text-accent sm:inline">Next up</span>}
+                    {i === 0 && <span className="hidden shrink-0 text-caption font-medium text-accent sm:inline">Next up</span>}
                   </span>
-                  <span className="mt-0.5 block text-[11.5px] leading-snug text-ink-3">
+                  <span className="mt-0.5 block text-small leading-snug text-ink-3">
                     {details(q, today).map((d, k) => <span key={k}>{k > 0 && ' · '}<span className={cn(d.tone === 'warn' && 'font-medium text-warn')}>{d.text}</span></span>)}
                   </span>
                 </span>
-                <span className="num hidden shrink-0 text-[12px] text-ink-3 sm:inline">{q.hours} h</span>
-                <Button size="sm" variant={i === 0 ? 'primary' : 'secondary'} loading={busy === q.clientId} aria-label={`Start ${r.client.name}`} onClick={() => void go(r)}>
+                <span className="num hidden shrink-0 text-small text-ink-3 sm:inline">{q.hours} h</span>
+                <Button size="sm" loading={busy === q.clientId} aria-label={`Start ${r.client.name}`} onClick={() => void go(r)}>
                   <Play /> Start
                 </Button>
               </li>
             );
           })}
-          {ready.length > limit && (
-            <li><button onClick={() => setAll(!all)} className="w-full rounded-lg py-1.5 text-[12px] font-medium text-ink-3 hover:bg-hover hover:text-ink">{all ? 'Show fewer' : `Show all ${ready.length}`}</button></li>
-          )}
+          {ready.length > limit && <li><MoreRow open={all} onToggle={() => setAll(!all)}>Show all {ready.length}</MoreRow></li>}
         </ol>
       ) : (
-        <p className="flex items-start gap-2.5 text-[12.5px] text-ink-2">
-          <CheckCircle2 className="mt-px size-5 shrink-0 text-ink-3" />
-          <span>No client has everything in yet. A client joins the queue when the last document from them is ticked off, or when its documents step is marked done.</span>
-        </p>
+        <QuietLine icon={Inbox}>No client has everything in yet. One joins the queue when its last document is ticked off, or its documents step is marked done.</QuietLine>
       )}
 
       {nearly.length > 0 && (
-        <div className={cn('flex flex-col', ready.length ? 'mt-3 border-t border-line pt-3' : 'mt-4')}>
-          <p className="flex items-center gap-2 text-[12.5px] font-medium text-ink-2"><Hourglass className="size-3.5 text-ink-3" /> Nearly ready <span className="num font-normal text-ink-3">{nearly.length}</span></p>
-          <p className="mt-0.5 text-[11.5px] text-ink-3">Only a little still to come. Start on the rest if you would rather not wait.</p>
-          <ul aria-label="Nearly ready" className="-mx-2 mt-1 flex flex-col">
+        <div className="border-t border-line">
+          <div className="bg-band px-[18px] py-2">
+            <p className="flex items-center gap-2 text-small font-medium text-ink-2">Nearly ready <span className="num font-normal text-ink-3">{nearly.length}</span></p>
+            <p className="text-caption text-ink-3">Only a little still to come. Start on the rest if you would rather not wait.</p>
+          </div>
+          <ul aria-label="Nearly ready" className="divide-y divide-line/70 border-t border-line/70">
             {nearly.map((q) => {
               const r = rowOf.get(q.clientId);
               if (!r) return null;
               return (
-                <li key={q.clientId} className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-hover/60">
+                <li key={q.clientId} className="flex items-center gap-3 px-[18px] py-2 transition-colors hover:bg-hover/60">
                   <span className="min-w-0 flex-1">
-                    <button onClick={() => onOpen(q.clientId)} className="block max-w-full truncate text-left text-[12.5px] font-medium hover:text-accent hover:underline">{r.client.name}</button>
-                    <span className="block truncate text-[11.5px] text-ink-3" title={q.missing.map((d) => d.text).join('; ')}>Waiting on {q.missing.map((d) => d.text).join('; ')}</span>
+                    <button onClick={() => onOpen(q.clientId)} className="block max-w-full truncate text-left text-body font-medium hover:text-accent hover:underline">{r.client.name}</button>
+                    <span className="block truncate text-small text-ink-3" title={q.missing.map((d) => d.text).join('; ')}>Waiting on {q.missing.map((d) => d.text).join('; ')}</span>
                   </span>
                   <Button size="sm" variant="ghost" loading={busy === q.clientId} aria-label={`Start ${r.client.name} anyway`} onClick={() => void go(r)}>Start anyway</Button>
                 </li>
@@ -154,9 +151,9 @@ export function ReadyBanner({ season, row }: { season: Season; row: SeasonRow })
   const place = ready.findIndex((x) => x.clientId === row.client.id) + 1;
   const go = async () => { setBusy(true); await start(row); setBusy(false); };
   return (
-    <div role="group" aria-label="Ready to start" className={cn('mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5', q.ready ? 'border-accent/30 bg-accent-soft/60' : 'border-line bg-sunken/60')}>
+    <div role="group" aria-label="Ready to start" className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3.5 py-2.5', q.ready ? 'bg-accent-soft' : 'bg-sunken')}>
       {q.ready ? <CirclePlay className="size-4 shrink-0 text-accent" /> : <Hourglass className="size-4 shrink-0 text-ink-3" />}
-      <p className="min-w-0 flex-1 basis-48 text-[12.5px] text-ink-2">
+      <p className="min-w-0 flex-1 basis-48 text-small text-ink-2">
         {q.ready
           ? <><span className="font-medium text-ink">Ready to start</span>: everything from the client is in. {place === 1 ? 'First' : <>Number <span className="num">{place}</span></>} in the queue of <span className="num">{ready.length}</span>.</>
           : <><span className="font-medium text-ink">Nearly ready</span>: waiting on {q.missing.map((d) => d.text).join('; ')}.</>}

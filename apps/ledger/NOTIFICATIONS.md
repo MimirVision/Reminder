@@ -60,13 +60,13 @@ Open Ledger → **Settings → Notifications**. It should say *Notification serv
 this device* (or *Also with Ledger closed*), then **Send a test**.
 - **iPhone / iPad** (iOS 16.4 or newer): notifications only work in the Home Screen app. Safari → Share → *Add to Home
   Screen*, open Ledger from the new icon, then turn them on there.
-- **Android**: Chrome works in the browser; installing Ledger (Settings → Install) is still nicer.
+- **Android**: Chrome works in the browser; installing Ledger (Settings → App and data) is still nicer.
 - **PC**: Chrome, Edge or Firefox. Windows' own notification settings must allow the browser.
 
 ## Good to know
 - **Privacy.** A notification is encrypted on the server for your device alone (RFC 8291). The push service that
   carries it (Google, Apple, Mozilla or Microsoft, depending on the browser) can't read it; it only sees that something
-  was sent. *Settings → On the lock screen → Hide names* leaves task titles and client names out entirely.
+  was sent. *Settings → Notifications → On the lock screen → Hide names* leaves task titles and client names out entirely.
 - **Timing.** Reminders arrive within five minutes of their time (the schedule's interval). One missed by more than
   30 minutes (the server was down, the schedule was off) is skipped rather than sent late. A phone that is off gets a
   task reminder when it comes back within 12 hours, and a meeting reminder only until the meeting starts.
@@ -76,7 +76,7 @@ this device* (or *Also with Ledger closed*), then **Send a test**.
   with nothing, and on weekends unless you include them; a phone that is off gets it for six hours. If the function was
   deployed before the summary existed, deploy `dashboard/ledger-notify.ts` again (step 4) for it to arrive with Ledger closed.
 - **Moving a task** to another date re-arms its reminders for the new date. Done and cancelled tasks never remind.
-- **Time zone**: the one in Settings → Date and locale decides when 08:00 is.
+- **Time zone**: the one in Settings → Dates and calendar decides when 08:00 is.
 - **Pause** everything with *Send notifications* in Settings. **Remove a device** from the list there; a device whose
   browser dropped the subscription is removed automatically.
 - Each device keeps its own on/off state. *Turn off here* only affects the device you are on.

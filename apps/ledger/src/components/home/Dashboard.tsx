@@ -3,11 +3,14 @@
 // added from a gallery. Widgets in the way move down, and everything settles upward, so there are never holes; the
 // rules are in lib/widgets.ts.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { GripVertical, LayoutGrid, Maximize2, Plus, RotateCcw, X } from 'lucide-react';
+import {
+  AlarmClock, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, ChartBar, ChartColumn, ChartColumnStacked, ChartLine, ChartNoAxesColumn, ChartPie, Check, CircleAlert,
+  CirclePlus, FileText, Gauge, Grid3x3, GripVertical, History, Hourglass, LayoutGrid, Maximize2, NotebookPen, Pin, Plus, Radar, RotateCcw, Sun, Sunrise, Timer, X, type LucideIcon,
+} from 'lucide-react';
 import { useStore } from '../../data/store';
 import {
   addWidget, canAdd, COLS, defaultLayout, GAP_PX, minWidth, moveTo, normalizeLayout, nudge, removeWidget, resizeTo, ROW_PX, rowsToPx, rowsUsed,
-  SPEC, WIDE_COLS, WIDE_FROM_PX, WIDGETS, type WidgetItem, type WidgetType,
+  SPEC, WIDE_COLS, WIDE_FROM_PX, type WidgetItem, type WidgetType,
 } from '../../lib/widgets';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
@@ -26,6 +29,17 @@ const RENDER: Record<WidgetType, (p: WidgetProps) => React.ReactNode> = {
   attention: AttentionWidget, pinned: PinnedWidget, activity: ActivityWidget, notes: NotesWidget, deadlines: DeadlinesWidget, calendar: CalendarWidget, documents: DocumentsWidget, agenda: AgendaWidget,
   workload: WorkloadWidget, heatmap: HeatmapWidget, pace: PaceWidget, ontime: OnTimeWidget, mix: MixWidget, clients: ClientLoadWidget, yearEnd: YearEndWidget,
 };
+
+/** The gallery: every widget with a picture of what it is, by what you would look for it under. */
+const GALLERY: { label: string; types: [WidgetType, LucideIcon][] }[] = [
+  { label: 'Your day', types: [['greeting', Sunrise], ['quickAdd', CirclePlus], ['today', Sun], ['agenda', CalendarClock], ['stats', Gauge], ['notes', NotebookPen]] },
+  { label: 'Deadlines', types: [['overdue', AlarmClock], ['upcoming', CalendarRange], ['week', ChartBar], ['deadlines', Radar], ['calendar', CalendarDays], ['heatmap', Grid3x3], ['workload', ChartColumnStacked]] },
+  { label: 'Clients', types: [['waiting', Hourglass], ['attention', CircleAlert], ['pinned', Pin], ['documents', FileText], ['clients', ChartNoAxesColumn], ['yearEnd', CalendarCheck]] },
+  { label: 'How it is going', types: [['progress', ChartColumn], ['pace', ChartLine], ['ontime', Timer], ['mix', ChartPie], ['activity', History]] },
+];
+
+/** Widgets arrive one after another the first time Home opens; coming back to it, they are simply there. */
+let arrived = false;
 
 const CONTENT_SIZED = new Set<WidgetType>(['greeting', 'quickAdd', 'stats']);
 
@@ -66,6 +80,9 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
   const [gallery, setGallery] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [announce, setAnnounce] = useState('');
+  const entrance = useRef(!arrived);
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => { arrived = true; }, []);
   const grid = useRef<HTMLDivElement>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -192,6 +209,7 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
     setGallery(false);
     const added = next.find((x) => !before.has(x.id));
     if (!added) return;
+    setFresh(added.id);
     setAnnounce(`${SPEC[type].name} added at column ${added.x + 1}, row ${added.y + 1}`);
     requestAnimationFrame(() => document.querySelector(`[data-widget-id="${added.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   };
@@ -204,15 +222,16 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
   return (
     <div ref={outer}>
       {editing && (
-        <div role="toolbar" aria-label="Customize Home" className="sticky top-[60px] z-20 mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-surface/95 py-2 pr-2 pl-4 shadow-pop backdrop-blur">
-          <LayoutGrid className="size-4 text-accent" />
-          <p className="min-w-0 flex-1 text-[13px] text-ink-2">
-            <span className="font-medium text-ink">Customizing Home.</span><span className="hidden sm:inline"> Drag a widget where you want it, drag its corner to resize. Widgets in the way move down.</span>
-            <span className="hidden xl:inline"> From a handle: arrows move, Shift + arrows resize. Esc cancels a drag.</span>
-            {wide && <span className="hidden xl:inline"> This is the wide-screen layout; smaller screens keep their own.</span>}
+        <div role="toolbar" aria-label="Customize Home" className="sticky top-[60px] z-20 mb-5 flex items-center gap-2 rounded-xl border border-accent/30 bg-surface/95 p-2 shadow-pop backdrop-blur sm:pl-4">
+          <LayoutGrid className="size-4 shrink-0 text-accent max-sm:hidden" />
+          <p className="min-w-0 flex-1 text-small text-ink-3 max-sm:hidden">
+            <span className="mr-2 text-body font-medium text-ink">Customizing Home</span>
+            <span className="max-lg:hidden">Drag a widget to move it, or its corner to resize it.</span>
+            <span className="max-xl:hidden"> With the keyboard: arrows move, Shift + arrows resize.</span>
+            {wide && <span className="max-xl:hidden"> This layout is for wide screens; smaller ones keep their own.</span>}
           </p>
           <Button size="sm" onClick={() => setGallery(true)}><Plus /> Add widget</Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirmReset(true)}><RotateCcw /> Reset</Button>
+          <Button size="sm" variant="ghost" className="max-sm:mr-auto" onClick={() => setConfirmReset(true)}><RotateCcw /> Reset</Button>
           <Button size="sm" variant="primary" onClick={() => setEditing(false)}>Done</Button>
         </div>
       )}
@@ -234,14 +253,16 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
             const isResizing = gesture?.kind === 'resize' && gesture.id === it.id;
             return (
               <div key={it.id} data-widget-id={it.id} data-widget-type={it.type}
-                // Widgets arrive one after another, in reading order, when Home opens (and a new one when it is added).
-                style={{ '--x': it.x + 1, '--y': it.y + 1, '--w': it.w, '--h': it.h, '--px': `${rowsToPx(it.h)}px`, animationDelay: `${Math.min(i, 14) * 28}ms` } as CSSProperties}
+                style={{ '--x': it.x + 1, '--y': it.y + 1, '--w': it.w, '--h': it.h, '--px': `${rowsToPx(it.h)}px`, animationDelay: entrance.current ? `${Math.min(i, 8) * 24}ms` : undefined } as CSSProperties}
                 onPointerDown={(e) => startMove(e, it)}
                 // On a phone widgets stack in reading order: the short ones take their content's height, the lists keep theirs.
-                className={cn('relative min-w-0 col-span-1 animate-rise-in lg:col-start-(--x) lg:col-span-(--w) lg:row-start-(--y) lg:row-span-(--h)', !CONTENT_SIZED.has(it.type) && 'max-lg:h-(--px)',
+                className={cn('relative min-w-0 col-span-1 lg:col-start-(--x) lg:col-span-(--w) lg:row-start-(--y) lg:row-span-(--h)', !CONTENT_SIZED.has(it.type) && 'max-lg:h-(--px)',
+                  (entrance.current || fresh === it.id) && 'animate-rise-in',
+                  // The one-line quick add opens over what is below it when it needs a second line.
+                  it.type === 'quickAdd' && 'focus-within:z-[5]',
                   editing && 'cursor-grab touch-none rounded-xl')}>
                 <div className={cn('h-full transition-opacity', editing && 'pointer-events-none select-none', isMoving && 'opacity-30')} inert={editing || undefined}>
-                  <W item={it} update={(p) => update(it.id, p)} />
+                  <W item={it} update={(p) => update(it.id, p)} has={(t) => items.some((x) => x.type === t)} />
                 </div>
                 {editing && (
                   <>
@@ -250,7 +271,7 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
                     <div className="absolute top-2 right-2 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-pop">
                       <button data-handle aria-label={`Move or resize ${SPEC[it.type].name}`} title="Drag to move · arrows move · Shift + arrows resize"
                         onKeyDown={(e) => onHandleKey(e, it)}
-                        className="flex h-7 cursor-grab items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-ink-2 hover:bg-hover">
+                        className="flex h-7 cursor-grab items-center gap-1 rounded-md px-1.5 text-small font-medium text-ink-2 hover:bg-hover">
                         <GripVertical className="size-4 text-ink-3" />
                         <span className="max-w-36 truncate">{SPEC[it.type].name}</span>
                       </button>
@@ -259,7 +280,7 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
                       }>
                         <MenuLabel>Width</MenuLabel>
                         {WIDTHS[cols].filter((o) => o.w >= minWidth(it.type, cols)).map((o) => (
-                          <MenuItem key={o.w} onSelect={() => resize(it.id, o.w, it.h)}>{o.label}{it.w === o.w && <span className="ml-auto text-accent">✓</span>}</MenuItem>
+                          <MenuItem key={o.w} checked={it.w === o.w} onSelect={() => resize(it.id, o.w, it.h)}>{o.label}</MenuItem>
                         ))}
                         <MenuSeparator />
                         <MenuLabel>Height</MenuLabel>
@@ -282,7 +303,7 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
       )}
 
       {moving && gesture?.kind === 'move' && (
-        <div aria-hidden className="pointer-events-none fixed z-50 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-lg bg-ink px-3 py-2 text-[12.5px] font-medium text-canvas shadow-pop"
+        <div aria-hidden className="pointer-events-none fixed z-50 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-lg bg-ink px-3 py-2 text-small font-medium text-canvas shadow-pop"
           style={{ left: gesture.x, top: gesture.y }}>
           <GripVertical className="size-4 opacity-60" /> {SPEC[moving.type].name}
         </div>
@@ -290,23 +311,32 @@ export function Dashboard({ editing, setEditing }: { editing: boolean; setEditin
       <p className="sr-only" aria-live="polite">{announce}</p>
 
       <Dialog open={gallery} onOpenChange={setGallery} title="Add a widget" description="It goes in the first free space big enough for it. You can move and resize it afterwards." width="max-w-3xl">
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {WIDGETS.map((w) => {
-            const ok = canAdd(items, w.type);
-            return (
-              <li key={w.type}>
-                <button disabled={!ok} onClick={() => add(w.type)}
-                  className="flex h-full w-full flex-col gap-1 rounded-xl border border-line p-3.5 text-left transition-colors hover:border-accent/50 hover:bg-accent-soft/30 disabled:cursor-default disabled:opacity-55 disabled:hover:border-line disabled:hover:bg-transparent">
-                  <span className="flex items-center gap-2 text-[13.5px] font-semibold">
-                    {w.name}
-                    <span className="ml-auto text-[11.5px] font-normal text-ink-3">{ok ? <span className="inline-flex items-center gap-1 text-accent"><Plus className="size-3.5" />Add</span> : 'On Home'}</span>
-                  </span>
-                  <span className="text-[12.5px] text-ink-3">{w.description}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex flex-col gap-5">
+          {GALLERY.map((g) => (
+            <section key={g.label} aria-labelledby={`gallery-${g.label}`}>
+              <h3 id={`gallery-${g.label}`} className="mb-2 text-small font-semibold text-ink-2">{g.label}</h3>
+              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {g.types.map(([type, Icon]) => {
+                  const w = SPEC[type], ok = canAdd(items, type);
+                  return (
+                    <li key={type}>
+                      <button disabled={!ok} onClick={() => add(type)}
+                        className="group flex h-full w-full items-start gap-3 rounded-xl border border-line p-3 text-left transition-colors enabled:hover:border-accent/50 enabled:hover:bg-accent-soft/40 disabled:cursor-default">
+                        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-sunken transition-colors', ok ? 'text-ink-2 group-hover:bg-accent-soft group-hover:text-accent-ink' : 'text-ink-3')}><Icon className="size-[18px]" /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className={cn('block text-body font-medium', !ok && 'text-ink-2')}>{w.name}</span>
+                          <span className="block text-small text-pretty text-ink-3">{w.description}</span>
+                        </span>
+                        {ok ? <Plus className="mt-0.5 size-4 shrink-0 text-ink-3 transition-colors group-hover:text-accent" aria-hidden />
+                          : <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-caption text-ink-3"><Check className="size-3.5 text-ok" />On Home</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       </Dialog>
       <Confirm open={confirmReset} onOpenChange={setConfirmReset} tone="primary" title="Reset Home to the default layout?" confirmLabel="Reset"
         body={`Your widgets, their places and sizes${wide ? ' on this wide screen' : ''} go back to how Ledger starts. Your notepad text is kept.`}

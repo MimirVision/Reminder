@@ -7,21 +7,21 @@ import { useStore } from '../data/store';
 import { formatDayLong } from '../lib/format';
 import { PRIORITY_LABEL, TYPE_LABEL } from '../lib/labels';
 import { PRIORITIES, TASK_TYPES, type Client, type Priority, type TaskType } from '../lib/types';
-import { Button } from '../ui/button';
+import { Button, Kbd } from '../ui/button';
 import { DatePicker } from '../ui/datepicker';
-import { Field, Input, Select, Textarea } from '../ui/field';
+import { Field, FieldButton, Input, Select, Textarea } from '../ui/field';
 import { Dialog } from '../ui/overlay';
 import { fromLines } from './Checklist';
 import { ClientsPicker } from './ClientsPicker';
 import { useToast } from '../ui/toast';
-import { cn } from '../ui/cn';
 import { useUI } from './ui-state';
+import { byName } from '../lib/names';
 
 export function NewTaskDialog() {
   const ui = useUI();
   const { snap, today, run, clientById } = useStore();
   const open = ui.newTask !== null;
-  const clients = snap.clients.filter((c) => c.status === 'active').sort((a, b) => a.name.localeCompare(b.name));
+  const clients = snap.clients.filter((c) => c.status === 'active').sort(byName);
   const [title, setTitle] = useState('');
   const [clientId, setClientId] = useState('');
   const [due, setDue] = useState(today);
@@ -85,10 +85,10 @@ export function NewTaskDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && ui.closeNewTask()} title="New task" description="A one-off task. For work that repeats, add a recurring schedule instead."
+    <Dialog open={open} onOpenChange={(o) => !o && ui.closeNewTask()} title="New task" description="A one-off task. For work that repeats, add a recurring schedule instead." width="max-w-xl"
+      aside={<span className="flex items-center gap-1 pointer-coarse:hidden"><Kbd>Shift</Kbd><Kbd>Enter</Kbd><span className="ml-0.5">adds another</span></span>}
       footer={<>
-        <span className={cn('mr-auto hidden text-[12px] text-ink-3', !multi && 'sm:block')}>Enter to create · Shift+Enter to add another</span>
-        <Button onClick={ui.closeNewTask}>Cancel</Button>
+        <Button className="max-sm:hidden" onClick={ui.closeNewTask}>Cancel</Button>
         <Button onClick={() => void submit(true)} disabled={busy}>Create &amp; add another</Button>
         <Button variant="primary" loading={busy} onClick={() => void submit()}>{targets.length > 1 ? `Create ${targets.length} tasks` : 'Create task'}</Button>
       </>}>
@@ -108,13 +108,13 @@ export function NewTaskDialog() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {multi ? (
             <Field label="Clients" className="sm:col-span-2" error={tried ? errors.client : null}
-              hint={<button type="button" className="text-accent hover:underline" onClick={() => { setMulti(false); setClientId(targets[0] ?? ''); }}>Just one client</button>}>
+              action={<button type="button" className="font-medium text-accent hover:underline" onClick={() => { setMulti(false); setClientId(targets[0] ?? ''); }}>Just one client</button>}>
               {() => <ClientsPicker selected={targets} onChange={setMany}
                 onGroup={(g) => { if (g.type && type === 'follow_up') setType(g.type); }} />}
             </Field>
           ) : (
             <Field label="Client" error={tried ? errors.client : null}
-              hint={<button type="button" className="text-accent hover:underline" onClick={() => { setMulti(true); setMany(effective.clientId ? [effective.clientId] : []); }}>Several clients…</button>}>
+              action={<button type="button" className="font-medium text-accent hover:underline" onClick={() => { setMulti(true); setMany(effective.clientId ? [effective.clientId] : []); }}>Several clients…</button>}>
               {(p) => (
                 <Select {...p} value={effective.clientId} disabled={!!parsed.clientId} onChange={(e) => setClientId(e.target.value)}>
                   <option value="" disabled>Choose a client…</option>
@@ -126,9 +126,7 @@ export function NewTaskDialog() {
           <Field label="Due date">
             {(p) => (
               <DatePicker value={effective.due} today={today} onChange={setDue} trigger={
-                <button {...p} type="button" className="flex h-8 items-center gap-2 rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13px] hover:bg-hover">
-                  <CalendarDays className="size-4 text-ink-3" /><span className="tnum truncate">{formatDayLong(effective.due)}</span>
-                </button>
+                <FieldButton {...p} icon={CalendarDays}>{formatDayLong(effective.due)}</FieldButton>
               } />
             )}
           </Field>

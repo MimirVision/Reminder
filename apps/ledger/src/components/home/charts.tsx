@@ -2,7 +2,7 @@
 // and the busiest clients. Plain HTML and SVG, sized to their widget. Every mark has a hover/focus tooltip, every chart
 // a legend where colour carries meaning and a table for screen readers. Colours: the --viz-* tokens in index.css.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { addDays, isoWeek, parts, startOfWeek, type ISODate } from '../../lib/dates';
 import { formatDate, formatDayLong } from '../../lib/format';
@@ -10,6 +10,7 @@ import {
   GROUPS, GROUP_COLOR, GROUP_LABEL, clientLoad, dueByDay, monthPace, niceMax, onTimeRate, typeMix, weeklyLoad, type TypeGroup,
 } from '../../lib/insights';
 import { useRoute } from '../../router';
+import { ClientAvatar } from '../../ui/avatar';
 import { cn } from '../../ui/cn';
 import { Frame } from './widgets';
 
@@ -40,7 +41,7 @@ export function Swatch({ color, round }: { color: string; round?: boolean }) {
 
 export function Legend({ items }: { items: { label: string; color: string }[] }) {
   return (
-    <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11.5px] text-ink-2" aria-label="Legend">
+    <ul className="flex flex-wrap gap-x-3.5 gap-y-1 text-caption text-ink-2" aria-label="Legend">
       {items.map((i) => <li key={i.label} className="inline-flex items-center gap-1.5"><Swatch color={i.color} />{i.label}</li>)}
     </ul>
   );
@@ -50,7 +51,7 @@ export function Legend({ items }: { items: { label: string; color: string }[] })
 export function Tip({ x, y, width, children }: { x: number; y: number; width: number; children: ReactNode }) {
   const left = Math.max(4, Math.min(x - 100, width - 204));
   return (
-    <div role="tooltip" className="pointer-events-none absolute z-10 w-[200px] rounded-lg bg-surface px-3 py-2 text-[12px] shadow-pop" style={{ left, top: Math.max(0, y) }}>
+    <div role="tooltip" className="pointer-events-none absolute z-10 w-[200px] rounded-lg bg-surface px-3 py-2 text-small shadow-pop" style={{ left, top: Math.max(0, y) }}>
       {children}
     </div>
   );
@@ -66,7 +67,7 @@ export function Grid({ max, step, height }: { max: number; step: number; height:
     <div aria-hidden className="pointer-events-none absolute inset-0">
       {ticks.map((t) => (
         <div key={t} className="absolute right-0 left-0 flex items-center" style={{ bottom: (t / max) * height - 0.5 }}>
-          <span className="num w-7 shrink-0 -translate-y-px pr-1.5 text-right text-[10.5px] text-ink-3">{t}</span>
+          <span className="num w-7 shrink-0 -translate-y-px pr-1.5 text-right text-micro text-ink-3">{t}</span>
           <span className={cn('h-px flex-1', t === 0 ? 'bg-line-strong' : 'bg-line')} />
         </div>
       ))}
@@ -95,7 +96,7 @@ export function WorkloadWidget() {
     <Frame title="Workload ahead" count={`${total} open · ${weeks} weeks`} padded>
       <div className="flex h-full min-h-[150px] flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-[12.5px] text-ink-3">
+          <p className="text-small text-ink-3">
             {total ? <>Busiest: <span className="font-medium text-ink">week {isoWeek(data[busiest].start).week}</span> with <span className="num font-medium text-ink">{data[busiest].total}</span> tasks</> : 'Nothing due in these weeks.'}
           </p>
           {used.length > 0 && <Legend items={used.map((g) => ({ label: GROUP_LABEL[g], color: COLOR[g] }))} />}
@@ -118,7 +119,7 @@ export function WorkloadWidget() {
                 </button>
               ))}
             </div>
-            <div aria-hidden className="absolute right-0 bottom-0 left-[30px] flex text-[10.5px] text-ink-3">
+            <div aria-hidden className="absolute right-0 bottom-0 left-[30px] flex text-micro text-ink-3">
               {data.map((w, i) => {
                 const newMonth = i === 0 || parts(w.start)[1] !== parts(data[i - 1].start)[1];
                 const every = band < 40 ? 2 : 1;
@@ -134,11 +135,11 @@ export function WorkloadWidget() {
               </Tip>
             )}
           </>}
-          <table className="sr-only">
+          <div className="sr-only"><table>
             <caption>Open tasks per week, by type</caption>
             <thead><tr><th>Week</th>{used.map((g) => <th key={g}>{GROUP_LABEL[g]}</th>)}<th>Total</th></tr></thead>
             <tbody>{data.map((w) => <tr key={w.start}><td>Week {isoWeek(w.start).week}</td>{used.map((g) => <td key={g}>{w.counts[g]}</td>)}<td>{w.total}</td></tr>)}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </Frame>
@@ -172,9 +173,9 @@ export function HeatmapWidget() {
   return (
     <Frame title="Deadline calendar" count={`${formatDate(first)} – ${formatDate(last)}`} padded>
       <div className="flex h-full min-h-[150px] flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-[12.5px] text-ink-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-small text-ink-3">
           <p><span className="num font-medium text-ink">{totalAhead}</span> open deadlines ahead{late.length > 0 && <> · <span className="text-danger">{late.reduce((n, d) => n + d.open, 0)} overdue</span></>}</p>
-          <div className="flex items-center gap-1.5 text-[11.5px]" aria-label="Legend">
+          <div className="flex items-center gap-1.5 text-caption" aria-label="Legend">
             Fewer
             {OPACITY.map((o, i) => <span key={i} aria-hidden className="size-2.5 rounded-[3px] bg-sunken" style={i ? { background: `color-mix(in oklab, var(--c-accent) ${o * 100}%, var(--c-surface))` } : undefined} />)}
             More
@@ -184,15 +185,16 @@ export function HeatmapWidget() {
         <div ref={box} className="relative min-h-0 flex-1" onMouseLeave={() => setHover(null)}>
           {size.w > 0 && (
             <div className="flex gap-[3px]" role="grid" aria-label="Tasks due per day">
-              <div aria-hidden className="flex w-[27px] shrink-0 flex-col gap-[3px] pt-[18px] text-[10.5px] text-ink-3">
+              <div aria-hidden className="flex w-[27px] shrink-0 flex-col gap-[3px] pt-[18px] text-micro text-ink-3">
                 {DAYS.map((d, i) => <span key={i} className="leading-none" style={{ height: cell, lineHeight: `${cell}px` }}>{d}</span>)}
               </div>
               {Array.from({ length: cols }, (_, c) => {
                 const start = addDays(first, c * 7);
-                const newMonth = c === 0 || parts(start)[1] !== parts(addDays(start, -7))[1];
+                // Named over the first week that ends in it, so no month is written twice.
+                const newMonth = c === 0 || parts(addDays(start, 6))[1] !== parts(addDays(start, -1))[1];
                 return (
                   <div key={start} role="row" className="flex flex-col gap-[3px]">
-                    <span aria-hidden className="h-[15px] text-[10.5px] whitespace-nowrap text-ink-3" style={{ width: cell }}>{newMonth ? monthShort(addDays(start, 6)) : ''}</span>
+                    <span aria-hidden className="h-[15px] text-micro whitespace-nowrap text-ink-3" style={{ width: cell }}>{newMonth ? monthShort(addDays(start, 6)) : ''}</span>
                     {Array.from({ length: 7 }, (_, r) => {
                       const date = addDays(start, r);
                       const d = days.get(date);
@@ -261,7 +263,7 @@ export function PaceWidget() {
     <Frame title={`${monthName}’s pace`} count={`${pace.doneNow} of ${pace.total} done`} padded>
       <div className="flex h-full min-h-[150px] flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-[12.5px] text-ink-3">
+          <p className="text-small text-ink-3">
             {pace.total === 0 ? 'Nothing due this month.' : gapNow <= 0 ? <><span className="font-medium text-ok">On pace</span>: everything due so far is done</>
               : <><span className="num font-medium text-ink">{gapNow}</span> due so far still open</>}
           </p>
@@ -284,8 +286,8 @@ export function PaceWidget() {
                 {pace.days[hover].done !== null && <circle cx={x(hover)} cy={y(pace.days[hover].done!)} r={4} fill="var(--c-accent)" stroke="var(--c-surface)" strokeWidth={2} />}
               </>}
             </svg>
-            <div aria-hidden className="num absolute right-0 bottom-0 left-[30px] flex justify-between text-[10.5px] text-ink-3">
-              <span>1</span>{ti > 2 && ti < n - 3 && <span className="absolute font-medium text-ink-2" style={{ left: x(ti) - 30, transform: 'translateX(-50%)' }}>Today</span>}<span>{n}</span>
+            <div aria-hidden className="num absolute right-0 bottom-0 left-[30px] flex justify-between text-micro text-ink-3">
+              <span className={ti < 4 ? 'invisible' : undefined}>1</span>{ti >= 0 && <span className="absolute font-medium text-ink-2" style={{ left: x(ti) - 30, transform: `translateX(${ti < 2 ? '0' : ti > n - 3 ? '-100%' : '-50%'})` }}>Today</span>}<span className={ti > n - 6 ? 'invisible' : undefined}>{n}</span>
             </div>
             {hover !== null && (
               <Tip x={x(hover)} y={0} width={size.w}>
@@ -295,11 +297,11 @@ export function PaceWidget() {
               </Tip>
             )}
           </>}
-          <table className="sr-only">
+          <div className="sr-only"><table>
             <caption>Tasks due this month by each day, and how many were done by then</caption>
             <thead><tr><th>Day</th><th>Due by then</th><th>Done by then</th></tr></thead>
             <tbody>{pace.days.filter((_, i) => i % 7 === 0 || i === ti || i === n - 1).map((d) => <tr key={d.date}><td>{formatDate(d.date)}</td><td>{d.due}</td><td>{d.done ?? '—'}</td></tr>)}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </Frame>
@@ -312,36 +314,38 @@ export function OnTimeWidget() {
   const { snap, today } = useStore();
   const r = useMemo(() => onTimeRate(snap.occurrences, today), [snap.occurrences, today]);
   const delta = r.rate !== null && r.previous !== null ? Math.round((r.rate - r.previous) * 100) : null;
-  const pts = r.weekly.map((v, i) => ({ v, i })).filter((p): p is { v: number; i: number } => p.v !== null);
-  const sx = (i: number) => (i / 11) * 100, sy = (v: number) => 30 - v * 28 - 1;
-  const spark = pts.map((p, k) => `${k ? 'L' : 'M'}${sx(p.i).toFixed(1)},${sy(p.v).toFixed(1)}`).join('');
-  const lastPt = pts[pts.length - 1];
+  const weeks = r.weekly.length;
+  const weekOf = (i: number) => addDays(startOfWeek(today), -7 * (weeks - 1 - i));
+  const latest = r.weekly.findLastIndex((v) => v !== null);
+  const [hover, setHover] = useState<number | null>(null);
+  const shown = hover !== null ? r.weekly[hover] : null;
   return (
     <Frame title="On time" count="last 90 days" padded>
       <div className="flex h-full min-h-[96px] flex-col gap-2">
-        {r.rate === null ? <p className="text-[12.5px] text-ink-3">Finish a few tasks and the share done by their due date shows here.</p> : <>
+        {r.rate === null ? <p className="text-small text-ink-3">Finish a few tasks and the share done by their due date shows here.</p> : <>
           <div className="flex items-end gap-3">
-            <span className="text-[34px] leading-none font-semibold tracking-[-0.03em]">{pct(r.rate)}</span>
+            <span className="text-hero leading-none font-semibold tracking-[-0.03em]">{pct(r.rate)}</span>
             {delta !== null && (
-              <span className={cn('mb-1 inline-flex items-center gap-0.5 text-[12px] font-medium', delta > 0 ? 'text-ok' : delta < 0 ? 'text-danger' : 'text-ink-3')}>
-                {delta > 0 ? <ArrowUpRight className="size-3.5" /> : delta < 0 ? <ArrowDownRight className="size-3.5" /> : <Minus className="size-3.5" />}
-                {delta > 0 ? '+' : ''}{delta} pts <span className="font-normal text-ink-3">vs the 90 days before</span>
+              <span className={cn('mb-0.5 inline-flex items-center gap-1 text-small font-medium', delta > 0 ? 'text-ok' : delta < 0 ? 'text-danger' : 'text-ink-3')}>
+                {delta > 0 ? <ArrowUpRight className="size-3.5" /> : delta < 0 && <ArrowDownRight className="size-3.5" />}
+                {delta === 0 ? <span className="font-normal">the same as</span> : <>{delta > 0 ? '+' : '−'}{Math.abs(delta)} points on</>} <span className="font-normal text-ink-3">the 90 days before</span>
               </span>
             )}
           </div>
-          <p className="text-[12px] text-ink-3"><span className="num text-ink-2">{r.finished}</span> finished, <span className="num text-ink-2">{Math.round(r.rate * r.finished)}</span> of them by the due date</p>
-          {pts.length > 1 && (
-            <div className="mt-auto flex min-h-8 flex-1 flex-col pt-1">
-              <div className="relative min-h-0 flex-1">
-                <svg viewBox="0 0 100 31" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" role="img" aria-label={`On-time share per week, last 12 weeks: ${r.weekly.map((v) => (v === null ? 'none' : pct(v))).join(', ')}`}>
-                  <line x1={0} x2={100} y1={sy(1)} y2={sy(1)} stroke="var(--c-line)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-                  <path d={spark} fill="none" stroke="var(--c-ink-3)" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
-                </svg>
-                {lastPt && <span aria-hidden className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent ring-2 ring-surface" style={{ left: `${sx(lastPt.i)}%`, top: `${(sy(lastPt.v) / 31) * 100}%` }} />}
-              </div>
-              <p className="mt-1 flex justify-between text-[10.5px] text-ink-3"><span>12 weeks ago</span><span>100% line · this week</span></p>
+          <p className="text-small text-ink-3"><span className="num text-ink-2">{Math.round(r.rate * r.finished)}</span> of <span className="num text-ink-2">{r.finished}</span> tasks finished by the due date</p>
+          <div className="mt-auto flex min-h-14 flex-1 flex-col pt-2" onMouseLeave={() => setHover(null)}>
+            <div className="flex min-h-0 flex-1 items-stretch gap-1.5" role="img" aria-label={`On-time share per week, last ${weeks} weeks: ${r.weekly.map((v) => (v === null ? 'none' : pct(v))).join(', ')}`}>
+              {r.weekly.map((v, i) => (
+                <span key={i} onMouseEnter={() => setHover(i)} className="flex flex-1 items-end overflow-hidden rounded-[4px] bg-track">
+                  <span className={cn('w-full rounded-t-[4px] transition-colors', i === (hover ?? latest) ? 'bg-accent' : 'bg-accent/45')} style={{ height: v === null ? 0 : `${Math.max(4, v * 100)}%` }} />
+                </span>
+              ))}
             </div>
-          )}
+            <p className="num mt-1.5 flex justify-between text-caption text-ink-3" aria-hidden>
+              {hover === null ? <><span>12 weeks</span><span>This week</span></>
+                : <span className="text-ink-2">Week {isoWeek(weekOf(hover)).week}: {shown === null ? 'nothing finished' : `${pct(shown!)} on time`}</span>}
+            </p>
+          </div>
         </>}
       </div>
     </Frame>
@@ -358,7 +362,7 @@ export function MixWidget() {
   const [hover, setHover] = useState<TypeGroup | null>(null);
   return (
     <Frame title="Open work by type" count={total} padded>
-      {total === 0 ? <p className="text-[12.5px] text-ink-3">No open tasks.</p> : (
+      {total === 0 ? <p className="text-small text-ink-3">No open tasks.</p> : (
         <div className="flex flex-col gap-3">
           {/* One whole, split into its parts, a 2px surface gap between them. */}
           <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full" role="img" aria-label={mix.map((m) => `${GROUP_LABEL[m.group]} ${m.open}`).join(', ')}>
@@ -369,12 +373,12 @@ export function MixWidget() {
               <li key={m.group}>
                 <button type="button" onMouseEnter={() => setHover(m.group)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(m.group)} onBlur={() => setHover(null)}
                   onClick={() => navigate(`/tasks?type=${GROUP_TYPES[m.group]}`)}
-                  className="-mx-2 flex w-[calc(100%+16px)] items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-hover">
+                  className="-mx-2 flex w-[calc(100%+16px)] items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-body hover:bg-hover">
                   <Swatch color={COLOR[m.group]} />
                   <span className="min-w-0 flex-1 truncate">{GROUP_LABEL[m.group]}</span>
-                  {m.overdue > 0 && <span className="text-[11.5px] text-danger">{m.overdue} overdue</span>}
+                  {m.overdue > 0 && <span className="text-caption text-danger">{m.overdue} overdue</span>}
                   <span className="num w-8 text-right font-medium">{m.open}</span>
-                  <span className="num w-10 text-right text-[12px] text-ink-3">{pct(m.open / total)}</span>
+                  <span className="num w-10 text-right text-small text-ink-3">{pct(m.open / total)}</span>
                 </button>
               </li>
             ))}
@@ -393,10 +397,10 @@ export function ClientLoadWidget() {
   const max = Math.max(1, ...rows.map((r) => r.open));
   return (
     <Frame title="Busiest clients" count="next 30 days" padded>
-      {rows.length === 0 ? <p className="text-[12.5px] text-ink-3">Nothing due in the next 30 days.</p> : (
+      {rows.length === 0 ? <p className="text-small text-ink-3">Nothing due in the next 30 days.</p> : (
         <div className="flex flex-col gap-2.5">
           <Legend items={[{ label: 'Due in 30 days', color: 'var(--viz-1)' }, { label: 'Overdue', color: 'var(--c-danger)' }]} />
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col">
             {rows.map((r) => {
               const c = clientById.get(r.clientId)!;
               return (
@@ -417,14 +421,14 @@ function ClientBar({ name, id, open, overdue, soon, next, max }: { name: string;
   return (
     <button type="button" onClick={() => navigate(`/clients/${id}`)} title={`${name}: ${soon} due in the next 30 days${overdue ? `, ${overdue} overdue` : ''}${next ? `. Next ${formatDate(next)}` : ''}`}
       aria-label={`${name}: ${soon} due in the next 30 days${overdue ? `, ${overdue} overdue` : ''}. Open the client`}
-      className="group -mx-2 grid w-[calc(100%+16px)] grid-cols-[minmax(0,38%)_1fr] items-center gap-3 rounded-md px-2 py-1 text-left hover:bg-hover">
-      <span className="truncate text-[12.5px]">{name}</span>
+      className="group -mx-2 grid h-8 w-[calc(100%+16px)] grid-cols-[minmax(0,44%)_1fr] items-center gap-3 rounded-md px-2 text-left transition-colors hover:bg-hover">
+      <span className="flex min-w-0 items-center gap-2 text-small"><ClientAvatar id={id} name={name} size="xs" /><span className="truncate">{name}</span></span>
       <span className="flex min-w-0 items-center gap-2">
         <span className="flex h-2.5 min-w-0 gap-[2px]" style={{ width: `${(open / max) * 100}%` }}>
           {overdue > 0 && <span className={cn('h-full bg-danger', !soon && 'rounded-r-[4px]')} style={{ flexGrow: overdue, flexBasis: 0, minWidth: 3 }} />}
           {soon > 0 && <span className="h-full rounded-r-[4px] bg-(--viz-1)" style={{ flexGrow: soon, flexBasis: 0, minWidth: 3 }} />}
         </span>
-        <span className="num shrink-0 text-[12px] font-medium">{open}</span>
+        <span className="num shrink-0 text-small font-medium">{open}</span>
       </span>
     </button>
   );

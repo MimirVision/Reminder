@@ -46,12 +46,12 @@ export const ROW_PX = 56;
 export const GAP_PX = 20;
 
 export const WIDGETS: WidgetSpec[] = [
-  { type: 'greeting', name: 'Greeting and summary', description: 'Today’s date, a one-line summary and your progress ring.', w: 12, h: 2, minW: 4, minH: 2, maxH: 4, single: true },
-  { type: 'quickAdd', name: 'Quick add', description: 'Type a task in one line: “Chase receipts @client fri !high”.', w: 12, h: 2, minW: 4, minH: 2, maxH: 2, single: true },
-  { type: 'today', name: 'Today', description: 'Everything due today, with what you have already finished.', w: 8, h: 6, minW: 4, minH: 3, maxH: 14, single: true },
+  { type: 'greeting', name: 'Greeting and summary', description: 'Today’s date, the day in one line, and how much of it is done.', w: 12, h: 2, minW: 4, minH: 2, maxH: 4, single: true },
+  { type: 'quickAdd', name: 'Quick add', description: 'Type a task in one line: “Chase receipts @client fri !high”.', w: 12, h: 1, minW: 4, minH: 1, maxH: 2, single: true },
+  { type: 'today', name: 'Today', description: 'Everything due today, what you have finished, and what comes next when the day is light.', w: 8, h: 6, minW: 4, minH: 3, maxH: 14, single: true },
   { type: 'overdue', name: 'Overdue', description: 'Open tasks past their due date, oldest first.', w: 8, h: 6, minW: 4, minH: 3, maxH: 14, single: true },
   { type: 'upcoming', name: 'Upcoming deadlines', description: 'The next 7, 14 or 30 days, grouped by day.', w: 8, h: 6, minW: 4, minH: 3, maxH: 14 },
-  { type: 'week', name: 'This week', description: 'How many tasks fall on each of the next seven days.', w: 4, h: 4, minW: 3, minH: 3, maxH: 6, single: true },
+  { type: 'week', name: 'Next seven days', description: 'How many tasks fall on each of the next seven days.', w: 4, h: 4, minW: 3, minH: 3, maxH: 6, single: true },
   { type: 'waiting', name: 'Waiting on clients', description: 'Tasks waiting for a client, most overdue first.', w: 4, h: 4, minW: 3, minH: 3, maxH: 10, single: true },
   { type: 'stats', name: 'Key numbers', description: 'Open, overdue, due this week and done this week at a glance.', w: 12, h: 2, minW: 4, minH: 2, maxH: 3, single: true },
   { type: 'progress', name: 'Completed per week', description: 'Tasks finished in each of the last eight weeks, and how many on time.', w: 4, h: 4, minW: 3, minH: 3, maxH: 6, single: true },
@@ -77,7 +77,7 @@ export const SPEC = Object.fromEntries(WIDGETS.map((w) => [w.type, w])) as Recor
 /** The start on a normal screen. Positions are worked out by `settle`. */
 const START: Omit<WidgetItem, 'x' | 'y'>[] = [
   { id: 'greeting', type: 'greeting', w: 12, h: 2 },
-  { id: 'quickAdd', type: 'quickAdd', w: 12, h: 2 },
+  { id: 'quickAdd', type: 'quickAdd', w: 12, h: 1 },
   { id: 'today', type: 'today', w: 8, h: 6 },
   { id: 'agenda', type: 'agenda', w: 4, h: 6 },
   { id: 'overdue', type: 'overdue', w: 8, h: 6 },

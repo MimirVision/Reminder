@@ -3,7 +3,7 @@
 // the deadlines in date order, a board, a plan of the weeks, the checklist across clients, the documents to collect,
 // the notes, risk and capacity, and how the season compares with last year.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, Building2, CalendarRange, ChartScatter, ClipboardList, Columns3, MonitorPlay, Download, FileText, LayoutGrid, ListChecks, ListPlus, Mail, MoreHorizontal, NotebookPen, Printer, Settings2, TrendingUp, UserPlus, Users, Wand2 } from 'lucide-react';
+import { Building2, ChevronsUpDown, Database, Download, ListPlus, Mail, MonitorPlay, MoreHorizontal, Printer, Settings2, UserPlus, Wand2 } from 'lucide-react';
 import { Page } from '../components/Shell';
 import { Board } from '../components/yearEnd/Board';
 import { BrregCheckDialog } from '../components/yearEnd/BrregCheck';
@@ -13,22 +13,25 @@ import { ClientSeasonSheet } from '../components/yearEnd/ClientSeason';
 import { AddClientsDialog, CreateTasksDialog, SeasonSettingsDialog } from '../components/yearEnd/dialogs';
 import { DeadlinesView } from '../components/yearEnd/Deadlines';
 import { DocumentsView, RequestWizard } from '../components/yearEnd/Documents';
+import { SeasonLine } from '../components/yearEnd/Hero';
 import { InsightsView } from '../components/yearEnd/Insights';
 import { Matrix } from '../components/yearEnd/Matrix';
 import { NotesView } from '../components/yearEnd/NotesView';
-import { Overview, Pulse } from '../components/yearEnd/Overview';
+import { Overview } from '../components/yearEnd/Overview';
 import { PlanView, usePlanner } from '../components/yearEnd/PlanView';
 import { StartSeason } from '../components/yearEnd/StartSeason';
 import { useSeason, useSeasonYears } from '../components/yearEnd/useSeason';
 import { IS_ARTIFACT } from '../data/config';
 import { useStore } from '../data/store';
-import { MILESTONE, seasonFor, type MilestoneKey } from '../lib/yearEnd';
+import { seasonFor, type MilestoneKey } from '../lib/yearEnd';
+import { PHONE, useMedia } from '../lib/media';
 import { downloadText } from '../lib/download';
 import { seasonCsv } from '../lib/yearEndTexts';
 import { useRoute } from '../router';
 import { Button, IconButton } from '../ui/button';
-import { cn } from '../ui/cn';
-import { Menu, MenuItem, MenuSeparator } from '../ui/overlay';
+import { Notice } from '../ui/notice';
+import { Menu, MenuItem, MenuLabel, MenuRadio, MenuSeparator } from '../ui/overlay';
+import { Tabs, type TabItem } from '../ui/tabs';
 
 type Tab = 'overview' | 'clients' | 'deadlines' | 'board' | 'plan' | 'checklist' | 'documents' | 'notes' | 'charts' | 'insights';
 const TAB_IDS: Tab[] = ['overview', 'clients', 'deadlines', 'board', 'plan', 'checklist', 'documents', 'notes', 'charts', 'insights'];
@@ -61,10 +64,11 @@ export function YearEnd() {
   // A link to a client (from Home or a client's page) opens its panel once the season has loaded.
   useEffect(() => { const c = query.get('client'); if (c) setOpenId(c); }, [query]);
 
-  // A step picked from the overview or the deadlines: the client list, sorted by who still has it left.
+  // A step picked from the overview, the deadlines or a column heading: the client list, sorted by who still has it left.
   const pick = (key: MilestoneKey) => {
     setHighlight((h) => (h === key && tab === 'clients' ? null : key));
-    if (tab !== 'clients') setTab('clients');
+    if (tab === 'clients') return;
+    setTab('clients');
     requestAnimationFrame(() => matrixRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   const open = (id: string) => setOpenId(id);
@@ -80,31 +84,39 @@ export function YearEnd() {
     notes: season.rows.filter((r) => r.data.notes.trim() || r.data.nextYear.trim() || r.prev?.data.nextYear.trim()).length,
   }), [season.rows, season.summary]);
 
-  const TABS: { id: Tab; label: string; icon: typeof LayoutGrid; badge?: number; alert?: boolean }[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutGrid },
-    { id: 'clients', label: 'Clients', icon: Users, badge: counts.late || undefined, alert: true },
-    { id: 'deadlines', label: 'Deadlines', icon: AlarmClock, badge: counts.overdue || undefined, alert: true },
-    { id: 'board', label: 'Board', icon: Columns3 },
-    { id: 'plan', label: 'Timeline', icon: CalendarRange, badge: counts.unplanned || undefined },
-    { id: 'checklist', label: 'Checklist', icon: ListChecks },
-    { id: 'documents', label: 'Documents', icon: FileText },
-    { id: 'notes', label: 'Notes', icon: NotebookPen, badge: counts.notes || undefined },
-    { id: 'charts', label: 'Risk & capacity', icon: ChartScatter },
-    { id: 'insights', label: 'Insights', icon: TrendingUp },
+  const phone = useMedia(PHONE), canPlan = counts.unplanned > 0 && tab !== 'plan';
+
+  // In groups: the season, then the clients four ways, what is collected and ticked, and how it is going.
+  const tabs: TabItem<Tab>[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'clients', label: 'Clients', count: counts.late || undefined, alert: true, divide: true },
+    { id: 'deadlines', label: 'Deadlines', count: counts.overdue || undefined, alert: true },
+    { id: 'board', label: 'Board' },
+    { id: 'plan', label: 'Timeline' },
+    { id: 'checklist', label: 'Checklist', divide: true },
+    { id: 'documents', label: 'Documents' },
+    { id: 'notes', label: 'Notes', count: counts.notes || undefined },
+    { id: 'charts', label: 'Risk & capacity', divide: true },
+    { id: 'insights', label: 'Insights' },
   ];
 
   return (
     <Page title={`Årsoppgjør ${year}`} docTitle="Årsoppgjør" wide
       titleExtra={years.length > 1 && (
-        <select value={year} aria-label="Season" onChange={(e) => go({ year: e.target.value, client: null }, false)}
-          className="h-8 rounded-md border border-line-strong bg-surface px-2 text-[13px] font-medium print:hidden">
-          {years.map((y) => <option key={y} value={y}>Regnskapsår {y}</option>)}
-        </select>
+        <span className="-ml-3 print:hidden">
+          <Menu label="Change season" trigger={<IconButton label="Change season"><ChevronsUpDown /></IconButton>}>
+            <MenuLabel>Season</MenuLabel>
+            <MenuRadio value={String(year)} onChange={(y) => go({ year: y, client: null }, false)} options={years.map((y) => ({ value: String(y), label: <span className="num">{y}</span> }))} />
+          </Menu>
+        </span>
       )}
+      subtitle={season.started ? <SeasonLine season={season} overview={tab === 'overview'} /> : undefined}
       actions={season.started && (
-        <div className="flex items-center gap-2 print:hidden">
-          {counts.unplanned > 0 && <Button variant="primary" onClick={() => void plan('rest')}><Wand2 /> Plan the season</Button>}
+        <div className="flex items-center gap-1.5 print:hidden">
+          {/* The timeline has its own, next to what it plans. On a phone it is in the menu: the title keeps its row. */}
+          {canPlan && !phone && <Button onClick={() => void plan('rest')}><Wand2 /> Plan the season</Button>}
           <Menu align="end" label="More season actions" trigger={<IconButton label="More season actions"><MoreHorizontal /></IconButton>}>
+            {canPlan && phone && <MenuItem onSelect={() => void plan('rest')}><Wand2 /> Plan the season</MenuItem>}
             <MenuItem onSelect={() => setRequest(notAsked)} disabled={!notAsked.length}><Mail /> Ask for documents…</MenuItem>
             <MenuItem onSelect={() => setDialog('tasks')}><ListPlus /> Create tasks for the steps…</MenuItem>
             <MenuItem onSelect={() => setDialog('add')}><UserPlus /> Add clients…</MenuItem>
@@ -119,32 +131,17 @@ export function YearEnd() {
         </div>
       )}>
       {!repo.yearEnd && (
-        <div className="mb-5 rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-[13px] text-ink">
-          <span className="font-semibold">Årsoppgjør needs a database update.</span> Run <span className="num">ledger.sql</span> again in Supabase (Settings explains how), then reload. Until then nothing here can be saved.
-        </div>
+        <Notice icon={Database} tone="warn" className="mb-4" title="Årsoppgjør needs a database update.">
+          Run <span className="code">ledger.sql</span> again in Supabase (Settings explains how), then reload. Until then nothing here can be saved.
+        </Notice>
       )}
       {!season.started ? <StartSeason season={season} /> : (
         <div className="flex flex-col gap-4">
-          <div role="tablist" aria-label="Season views" className="-mx-4 flex gap-0.5 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0 print:hidden">
-            {TABS.map((t) => (
-              <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                className={cn('group -mb-px flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-medium transition-colors', tab === t.id ? 'border-accent text-ink' : 'border-transparent text-ink-3 hover:text-ink')}>
-                <t.icon className={cn('size-4 transition-colors', tab === t.id ? 'text-accent' : 'text-ink-3 group-hover:text-ink-2')} /> {t.label}
-                {t.badge !== undefined && <span className={cn('num rounded-full px-1.5 text-[11px]', t.alert ? 'bg-danger-soft text-danger' : 'bg-sunken text-ink-3')}>{t.badge}</span>}
-              </button>
-            ))}
-          </div>
-          {tab !== 'overview' && <Pulse season={season} />}
-          {tab === 'overview' && <Overview season={season} clientName={clientName} onPick={pick} onOpen={open} onRequest={setRequest} onPlan={() => void plan('rest')} />}
+          <Tabs label="Season views" items={tabs} value={tab} onChange={setTab} className="-mx-4 px-4 md:-mx-8 md:px-8 print:hidden" />
+          {tab === 'overview' && <Overview season={season} clientName={clientName} onPick={pick} onOpen={open} onRequest={setRequest} onPlan={() => void plan('rest')} onRisk={() => setTab('clients')} />}
           {tab === 'clients' && (
             <div ref={matrixRef} className="min-w-0 scroll-mt-20 animate-rise-in">
-              {highlight && (
-                <div className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-2">
-                  <ClipboardList className="size-4 text-accent" /> Sorted by who still has <span className="font-medium text-ink" lang="nb">{MILESTONE[highlight].short}</span> left.
-                  <button className="font-medium text-accent hover:underline" onClick={() => setHighlight(null)}>Clear</button>
-                </div>
-              )}
-              <Matrix season={season} highlight={highlight} onOpen={(c) => setOpenId(c.id)} />
+              <Matrix season={season} highlight={highlight} onPick={pick} onClear={() => setHighlight(null)} onOpen={(c) => setOpenId(c.id)} />
             </div>
           )}
           {tab === 'deadlines' && <DeadlinesView season={season} clientName={clientName} onOpen={open} onPick={pick} />}
@@ -161,12 +158,12 @@ export function YearEnd() {
           )}
           {tab === 'insights' && <div className="animate-rise-in"><InsightsView season={season} /></div>}
           {season.excluded.length > 0 && (
-            <p className="text-[12px] text-ink-3">
+            <p className="text-small text-ink-3">
               Left out of this season: {season.excluded.map((x) => x.client.name).join(', ')}.{' '}
               <button className="font-medium text-accent hover:underline" onClick={() => setDialog('add')}>Add back</button>
             </p>
           )}
-          <p className="max-w-3xl text-[11.5px] leading-relaxed text-ink-3">
+          <p className="max-w-[92ch] text-caption leading-relaxed text-pretty text-ink-3">
             Ledger tracks your own work on the year-end. It doesn’t file anything, and a step marked done isn’t a receipt: Altinn, Skatteetaten and
             Brønnøysundregistrene show what they have received. Deadlines are the usual ones, moved past weekends and public holidays where the
             authorities move them; check theirs for changes and for clients with their own deadlines.

@@ -94,12 +94,12 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
         </Button>
       </>}>
       {!repo.registry ? (
-        <p className="text-[13px] text-ink-2">Organisasjonsnummer needs the database update: run <span className="num">ledger.sql</span> again in Supabase, then reload.</p>
+        <p className="text-body text-ink-2">Organisasjonsnummer needs the database update: run <span className="code">ledger.sql</span> again in Supabase, then reload.</p>
       ) : !results ? (
-        <div className="flex flex-col gap-3 text-[13px] text-ink-2">
+        <div className="flex flex-col gap-3 text-body text-ink-2">
           <p><span className="num font-semibold text-ink">{withOrg.length}</span> of {season.rows.length} clients in the season have an organisasjonsnummer.</p>
           {without.length > 0 && (
-            <div className="rounded-lg bg-sunken px-3 py-2.5 text-[12.5px]">
+            <div className="rounded-lg bg-sunken px-3 py-2.5 text-small">
               <p className="font-medium text-ink">Without a number ({without.length})</p>
               <p className="mt-0.5 text-ink-3">Add it under Edit details on the client’s page: {without.slice(0, 8).map((r, i) => (
                 <span key={r.client.id}>{i > 0 && ', '}<Link to={`/clients/${r.client.id}`} className="text-accent hover:underline">{r.client.name}</Link></span>
@@ -108,7 +108,7 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
           )}
         </div>
       ) : (
-        <div className="flex flex-col gap-4 text-[13px]">
+        <div className="flex flex-col gap-4 text-body">
           <Section icon={FileCheck2} tone="text-ok" title={`Accounts for ${season.year} filed: ${filed.length}`}>
             {filed.length ? <>
               <p className="text-ink-2">{filed.map((x) => x.client.name).join(', ')}. The “til Regnskapsregisteret” step is now done for them.</p>
@@ -119,7 +119,7 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
             {changed.length ? <>
               <div className="flex flex-col gap-2">
                 {changed.map((x) => (
-                  <Checkbox key={x.client.id} checked={apply.has(x.client.id)} label={x.client.name} description={differences(x).join(' · ')}
+                  <Checkbox key={x.client.id} checked={apply.has(x.client.id)} label={x.client.name} description={differences(x).join(', ')}
                     onChange={(v) => setApply((s) => { const n = new Set(s); if (v) n.add(x.client.id); else n.delete(x.client.id); return n; })} />
                 ))}
               </div>
@@ -128,9 +128,9 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
           </Section>
           <StrayList season={season} rows={checkedRows} showClient />
           {work.length > 0 && (
-            <Section icon={Repeat} tone="text-info" title={`Recurring work that doesn’t match: ${work.length}`}>
-              <p className="mb-2 text-[12.5px] text-ink-3">From VAT registration and employees in the register. Nothing changes until you press a button.</p>
-              <ul className="flex flex-col gap-2">{work.map((w) => <WorkSuggestionRow key={`${w.client.id}:${w.suggestion.kind}`} client={w.client} suggestion={w.suggestion} showClient />)}</ul>
+            <Section icon={Repeat} title={`Recurring work that doesn’t match: ${work.length}`}>
+              <p className="mb-2 text-small text-ink-3">From VAT registration and employees in the register. Nothing changes until you press a button.</p>
+              <ul className="divide-y divide-line/70">{work.map((w) => <WorkSuggestionRow key={`${w.client.id}:${w.suggestion.kind}`} client={w.client} suggestion={w.suggestion} showClient />)}</ul>
             </Section>
           )}
           {warnings.length > 0 && (
@@ -154,7 +154,7 @@ export function BrregCheckDialog({ season, open, onOpenChange }: { season: Seaso
 function Section({ icon: Icon, tone = 'text-ink-3', title, children }: { icon: typeof Building2; tone?: string; title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col">
-      <h3 className="mb-1 flex items-center gap-2 text-[13px] font-semibold"><Icon className={`size-4 ${tone}`} />{title}</h3>
+      <h3 className="mb-1 flex items-center gap-2 text-body font-semibold"><Icon className={`size-4 ${tone}`} />{title}</h3>
       {children}
     </section>
   );

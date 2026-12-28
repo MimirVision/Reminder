@@ -3,11 +3,12 @@
 // the client's profile, from last year's list, from another client's, or from a list you paste in, such as the answer
 // from Tripletex's assistant. Ledger only reads what you paste: nothing is sent anywhere.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeftRight, BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, Copy, FileUp, History, ListPlus, Mail, Pencil, Plus, Scale, Sparkles, Trash2, Users } from 'lucide-react';
+import { ArrowLeftRight, BellRing, CalendarClock, Check, ChevronRight, ClipboardCopy, ClipboardPaste, FileUp, History, ListPlus, Mail, Pencil, Plus, Scale, Sparkles, Trash2, Users } from 'lucide-react';
 import { useStore } from '../../data/store';
 import { diffDays, isISODate, type ISODate } from '../../lib/dates';
 import { formatDate } from '../../lib/format';
 import { cellText } from '../../lib/importTasks';
+import { PHONE, useMedia } from '../../lib/media';
 import { readSheet } from '../../lib/sheet';
 import { isOpen, type Client } from '../../lib/types';
 import {
@@ -16,11 +17,11 @@ import {
 } from '../../lib/yearEndDocs';
 import { Button } from '../../ui/button';
 import { cn } from '../../ui/cn';
-import { Input, Segmented, Textarea } from '../../ui/field';
-import { Dialog, Menu, MenuItem, MenuSeparator } from '../../ui/overlay';
+import { Input, Segmented, Select, Textarea } from '../../ui/field';
+import { Bar } from '../../ui/meter';
+import { Dialog, DialogFoot, Menu, MenuItem, MenuSeparator } from '../../ui/overlay';
 import { useToast } from '../../ui/toast';
 import { useUI } from '../ui-state';
-import { Bar } from './bits';
 import { TbStrip, TrialBalanceDialog } from './TrialBalance';
 import type { Season } from './useSeason';
 
@@ -107,14 +108,14 @@ export function DocStatus({ d, today, late, className }: { d: DocItem; today: IS
     title = `Asked ${formatDate(d.requestedOn)}${d.remindedOn ? `, reminded ${formatDate(d.remindedOn)}` : ''} · ${diffDays(today, d.requestedOn)} days waiting`;
     if (late ?? since >= DOCS_LATE) tone = 'text-warn';
   } else if (d.from === 'client') text = 'not asked';
-  return text ? <span className={cn('num shrink-0 text-[11.5px]', tone, className)} title={title}>{text}</span> : null;
+  return text ? <span className={cn('num shrink-0 text-caption', tone, className)} title={title}>{text}</span> : null;
 }
 
 export function TickBox({ checked, disabled, label, onClick }: { checked: boolean; disabled?: boolean; label: string; onClick: () => void }) {
   return (
     <button role="checkbox" aria-checked={checked} aria-label={label} disabled={disabled} onClick={onClick}
-      className={cn('mt-px flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors disabled:opacity-40',
-        checked ? 'border-ok bg-ok text-white' : 'border-line-strong hover:border-ok')}>
+      className={cn('relative mt-px flex size-[17px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors before:absolute before:-inset-1.5 disabled:opacity-40',
+        checked ? 'border-ok bg-ok text-surface' : 'border-control bg-surface hover:border-ok')}>
       {checked && <Check className="size-3" strokeWidth={3} />}
     </button>
   );
@@ -122,7 +123,7 @@ export function TickBox({ checked, disabled, label, onClick }: { checked: boolea
 
 export function AccountChip({ account, className }: { account: string | null; className?: string }) {
   return account
-    ? <span className={cn('num inline-flex h-[18px] shrink-0 items-center rounded-[4px] bg-sunken px-1.5 text-[10.5px] font-medium text-ink-2', className)} title={`Konto ${account}`}>{account}</span>
+    ? <span className={cn('num inline-flex h-[18px] shrink-0 items-center rounded-[5px] bg-sunken px-1.5 text-micro font-medium text-ink-2', className)} title={`Konto ${account}`}>{account}</span>
     : null;
 }
 
@@ -131,8 +132,8 @@ function WhoToggle({ from, onChange, disabled }: { from: DocFrom; onChange?: (f:
   return (
     <button disabled={disabled || !onChange} onClick={() => onChange?.(next)} title={onChange ? `Provided by ${from === 'client' ? 'the client' : 'you'}. Click for ${from === 'client' ? 'you' : 'the client'}.` : undefined}
       aria-label={`Provided by ${from === 'client' ? 'the client' : 'you'}`}
-      className={cn('inline-flex h-[18px] shrink-0 items-center rounded-full px-1.5 text-[10.5px] font-medium transition-colors',
-        from === 'client' ? 'bg-info-soft text-info' : 'bg-sunken text-ink-2', onChange && !disabled && 'hover:ring-1 hover:ring-line-strong')}>
+      className={cn('inline-flex h-5 min-w-11 shrink-0 items-center justify-center rounded-[5px] px-1.5 text-caption transition-colors',
+        from === 'client' ? 'text-ink-3' : 'bg-sunken font-medium text-ink-2', onChange && !disabled && 'hover:bg-ink/[0.08] hover:text-ink')}>
       {WHO_LABEL[from]}
     </button>
   );
@@ -170,7 +171,7 @@ function DocDeadline({ season, client, due, items }: { season: Season; client: C
     : due.overdue ? `${-due.daysLeft} day${due.daysLeft === -1 ? '' : 's'} past the deadline (${formatDate(due.date)})`
       : due.daysLeft === 0 ? `Due today (${formatDate(due.date)})` : `Due ${formatDate(due.date)} · in ${due.daysLeft} day${due.daysLeft === 1 ? '' : 's'}`;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" role="group" aria-label="Deadline for the documents">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small" role="group" aria-label="Deadline for the documents">
       <span className={cn('inline-flex items-center gap-1.5 font-medium', !due ? 'text-ink-3' : due.overdue ? 'text-danger' : due.daysLeft <= 3 ? 'text-warn' : 'text-ink-2')}>
         <CalendarClock className="size-3.5" />{text}
       </span>
@@ -184,8 +185,8 @@ function DocDeadline({ season, client, due, items }: { season: Season; client: C
         <button onClick={() => setDraft(due?.date ?? today)} className="font-medium text-accent hover:underline">{due ? 'Change' : 'Set a deadline'}</button>
       ) : (
         <span className="flex items-center gap-1.5">
-          <Input type="date" aria-label="Deadline" value={draft} min={today} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} className="num h-7 w-36" autoFocus />
-          <Button size="sm" variant="primary" onClick={save} disabled={!isISODate(draft)}>Save</Button>
+          <Input type="date" aria-label="Deadline" value={draft} min={today} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} className="num !h-7 !w-36" autoFocus />
+          <Button size="sm" onClick={save} disabled={!isISODate(draft)}>Save</Button>
           <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
         </span>
       )}
@@ -194,7 +195,9 @@ function DocDeadline({ season, client, due, items }: { season: Season; client: C
 }
 
 /** One client's list: the progress, the items by area, and ways to add to it. */
-export function DocChecklist({ season, client, items, onAsk, onImport }: {
+export function DocChecklist({ heading: Heading = 'h4', season, client, items, onAsk, onImport }: {
+  /** The level under whatever heading it sits below. */
+  heading?: 'h3' | 'h4';
   season: Season; client: Client; items: DocItem[]; onAsk?: () => void; onImport: (tab?: ImportTab) => void;
 }) {
   const { today } = useStore();
@@ -204,6 +207,7 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
   const [show, setShow] = useState<'all' | 'open'>('all');
   const [editing, setEditing] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const phone = useMedia(PHONE);
   const tbDialog = <TrialBalanceDialog season={season} client={client} items={items} open={checking} onOpenChange={setChecking} />;
   const sum = docsSummary(items, today);
   const due = docsDue(items, season.current(client).docsDueBy, today, season.year, season.settings.docsDays);
@@ -223,11 +227,11 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
 
   if (!items.length) {
     return (
-      <div className="rounded-xl border border-dashed border-line-strong px-4 py-4">
-        <p className="text-[13px] font-medium">No document list yet</p>
-        <p className="mt-0.5 text-[12.5px] text-ink-3">Ask Tripletex’s assistant what to ask {client.name} for and paste its answer, or start from a list. Tick each document off as it comes in; nothing is asked for until you send the email.</p>
+      <div>
+        <p className="text-body font-medium">No document list yet</p>
+        <p className="mt-0.5 max-w-[78ch] text-small text-pretty text-ink-3">Ask Tripletex’s assistant what to ask {client.name} for and paste its answer, or start from a list. Tick each document off as it comes in; nothing is asked for until you send the email.</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="primary" onClick={() => onImport('paste')}><Sparkles /> From Tripletex’s assistant…</Button>
+          <Button size="sm" onClick={() => onImport('paste')}><Sparkles /> From Tripletex’s assistant…</Button>
           {lastYear.length > 0 && <Button size="sm" onClick={() => addFrom(lastYear, 'last year’s list')}><History /> Last year’s list ({lastYear.length})</Button>}
           <Button size="sm" onClick={() => addFrom(standard, 'the standard list')}><ListPlus /> Standard list ({standard.length})</Button>
           <Button size="sm" variant="ghost" onClick={() => setChecking(true)}><Scale /> From the saldobalanse…</Button>
@@ -241,17 +245,18 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
   const shown = show === 'open' ? items.filter((d) => !d.done && !d.na) : items;
   const groups = groupDocs(shown);
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="min-w-[180px] flex-1">
-          <p className="text-[12.5px] text-ink-2"><span className="num font-semibold text-ink">{sum.done}</span> of <span className="num">{sum.total}</span> in place
-            {sum.client.total > 0 && <span className="text-ink-3"> · from the client <span className="num">{sum.client.done}/{sum.client.total}</span></span>}
-            {sum.mine.total > 0 && <span className="text-ink-3"> · yours <span className="num">{sum.mine.done}/{sum.mine.total}</span></span>}
-          </p>
-          <Bar done={sum.done} total={sum.total} className="mt-1.5 max-w-xs" />
+    <div className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+        <div className="min-w-[200px] flex-1">
+          <div className="num flex flex-wrap gap-x-3.5 text-small text-ink-3">
+            <p className="text-ink-2"><span className="font-semibold text-ink">{sum.done}</span> of {sum.total} in place</p>
+            {sum.client.total > 0 && <p>From the client {sum.client.done}/{sum.client.total}</p>}
+            {sum.mine.total > 0 && <p>Yours {sum.mine.done}/{sum.mine.total}</p>}
+          </div>
+          <Bar value={sum.done} total={sum.total} tone="ok" className="mt-2 max-w-xs" />
         </div>
         <Segmented label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, { value: 'open', label: `Open (${sum.open})` }]} />
-        <Menu align="end" label="Add documents" trigger={<Button size="sm"><Plus /> Add</Button>}>
+        <Menu align="end" label="Add documents" trigger={<Button><Plus /> Add</Button>}>
           <MenuItem onSelect={() => addFrom(standard, 'the standard list')} disabled={!newFrom(standard)}><ListPlus /> From the standard list{newFrom(standard) ? ` (${newFrom(standard)} new)` : ''}</MenuItem>
           {lastYear.length > 0 && <MenuItem onSelect={() => addFrom(lastYear, 'last year’s list')} disabled={!newFrom(lastYear)}><History /> From last year’s list{newFrom(lastYear) ? ` (${newFrom(lastYear)} new)` : ''}</MenuItem>}
           <MenuSeparator />
@@ -261,7 +266,7 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
           <MenuItem onSelect={() => setChecking(true)}><Scale /> Check against the saldobalanse…</MenuItem>
         </Menu>
         {onAsk && sum.client.total > sum.client.done && (
-          <Button size="sm" variant={sum.client.notAsked ? 'primary' : 'secondary'} onClick={onAsk}><Mail /> {sum.client.notAsked ? 'Ask by email' : 'Remind by email'}</Button>
+          <Button onClick={onAsk}><Mail /> {sum.client.notAsked ? 'Ask by email' : 'Remind by email'}</Button>
         )}
       </div>
 
@@ -273,27 +278,28 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
         const live = g.items.filter((d) => !d.na);
         return (
           <section key={g.group} aria-label={g.group}>
-            <div className="mb-0.5 flex items-center gap-2 border-b border-line/70 pb-1">
-              <h4 className="text-[12px] font-semibold text-ink-2">{g.group}</h4>
-              <span className="num text-[11px] text-ink-3">{live.filter((d) => d.done).length}/{live.length}</span>
-              <Bar done={live.filter((d) => d.done).length} total={live.length} className="ml-auto w-14" />
+            <div className="flex items-baseline gap-2 border-b border-line pt-1 pb-1.5">
+              <Heading className="text-small font-semibold">{g.group}</Heading>
+              <span className="num text-caption text-ink-3">{live.filter((d) => d.done).length}/{live.length}</span>
             </div>
-            <ul className="flex flex-col">
+            <ul className="divide-y divide-line/60">
               {g.items.map((d) => (
                 <li key={d.id} className="group">
-                  <div className="flex items-start gap-2.5 py-1.5">
+                  <div className="flex items-start gap-2.5 py-2">
                     <TickBox checked={d.done} disabled={d.na} label={`${d.done ? 'Mark as not in' : 'Mark as in'}: ${d.text}`} onClick={() => toggle(d)} />
-                    <AccountChip account={d.account} className="mt-px" />
+                    {!phone && <AccountChip account={d.account} className="mt-px" />}
                     <button onClick={() => setEditing(editing === d.id ? null : d.id)} aria-expanded={editing === d.id} className="min-w-0 flex-1 text-left">
-                      <span className={cn('text-[12.5px] [overflow-wrap:anywhere]', (d.done || d.na) && 'text-ink-3', d.na && 'line-through')}>{d.text}</span>
-                      {d.note && <span className="block text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{d.note}</span>}
+                      <span className={cn('text-body leading-snug [overflow-wrap:anywhere]', (d.done || d.na) && 'text-ink-3', d.na && 'line-through')}>{d.text}</span>
+                      {d.note && <span className="block text-caption text-ink-3 [overflow-wrap:anywhere]">{d.note}</span>}
                     </button>
                     <span className="flex shrink-0 items-center gap-2">
-                      <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="hidden sm:inline" />
+                      <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="max-md:hidden" />
                       <WhoToggle from={d.from} onChange={(from) => void patch(d.id, { from })} />
                     </span>
                   </div>
-                  <DocStatus d={d} today={today} late={due ? due.overdue : undefined} className="-mt-1 mb-1 block pl-7 sm:hidden" />
+                  {phone && (d.account || d.from === 'client' || d.done || d.na) && (
+                    <div className="-mt-1 flex items-center gap-2 pb-2 pl-[27px]"><AccountChip account={d.account} /><DocStatus d={d} today={today} late={due ? due.overdue : undefined} /></div>
+                  )}
                   {editing === d.id && (
                     <DocEditor d={d} groups={groupNames(items)} onCancel={() => setEditing(null)} onRemove={() => { setEditing(null); remove(d); }}
                       onSave={(p) => { setEditing(null); void patch(d.id, p); }} />
@@ -303,7 +309,7 @@ export function DocChecklist({ season, client, items, onAsk, onImport }: {
             </ul>
           </section>
         );
-      }) : <p className="py-2 text-[12.5px] text-ink-3">Everything on the list is in.</p>}
+      }) : <p className="py-2 text-small text-ink-3">Everything on the list is in.</p>}
 
       <AddLine onAdd={(d) => void write(client, (list) => addDocs(list, [d]).list)} disabled={items.length >= MAX_DOCS} />
     </div>
@@ -326,30 +332,30 @@ function DocEditor({ d, groups, onSave, onCancel, onRemove }: {
     onSave({ text: text.trim().slice(0, 300), account: account.trim().slice(0, 20) || null, group: group.trim().slice(0, 60) || OTHER_GROUP, from, note: note.trim().slice(0, 1000) });
   };
   return (
-    <div className="mb-2 ml-7 flex flex-col gap-2.5 rounded-xl border border-line bg-sunken/40 p-3" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}>
-      <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Document
+    <div className="mb-3 flex flex-col gap-3 rounded-lg border border-line bg-surface p-3.5 shadow-soft sm:ml-7" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}>
+      <label className="flex flex-col gap-1.5 text-small font-medium text-ink-2">Document
         <Input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} />
       </label>
       <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2.5 sm:grid-cols-[7rem_minmax(0,1fr)_auto]">
-        <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Account
+        <label className="flex flex-col gap-1.5 text-small font-medium text-ink-2">Account
           <Input value={account} maxLength={20} placeholder="1920" className="num" onChange={(e) => setAccount(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Area
+        <label className="flex flex-col gap-1.5 text-small font-medium text-ink-2">Area
           <Input value={group} maxLength={60} list={listId} onChange={(e) => setGroup(e.target.value)} />
           <datalist id={listId}>{groups.map((g) => <option key={g} value={g} />)}</datalist>
         </label>
-        <div className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ink-2 sm:col-span-1">Provided by
+        <div className="col-span-2 flex flex-col items-start gap-1.5 text-small font-medium text-ink-2 sm:col-span-1">Provided by
           <Segmented label="Provided by" value={from} onChange={setFrom} options={[{ value: 'client', label: 'Client' }, { value: 'me', label: 'You' }]} />
         </div>
       </div>
-      <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Note
+      <label className="flex flex-col gap-1.5 text-small font-medium text-ink-2">Note
         <Textarea rows={2} maxLength={1000} value={note} placeholder="What you agreed, where it is, what is still missing…" onChange={(e) => setNote(e.target.value)} className="min-h-14 font-normal" />
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="primary" onClick={save} disabled={!text.trim()}>Save</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
         <Button size="sm" variant="ghost" onClick={() => onSave({ na: !d.na, done: false, doneOn: null })}>{d.na ? 'Needed after all' : 'Not needed this year'}</Button>
-        <Button size="sm" variant="ghost" className="ml-auto text-danger" onClick={onRemove}><Trash2 /> Remove</Button>
+        <Button size="sm" variant="ghost" className="ml-auto !text-danger" onClick={onRemove}><Trash2 /> Remove</Button>
       </div>
     </div>
   );
@@ -368,7 +374,7 @@ function AddLine({ onAdd, disabled }: { onAdd: (d: DocItem) => void; disabled?: 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Input value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
-        placeholder="Add a document, e.g. 1920 Kontoutskrift per 31.12" aria-label="Add a document" className="min-w-[200px] flex-1" />
+        placeholder="Add a document, e.g. 1920 Kontoutskrift per 31.12" aria-label="Add a document" className="min-w-[200px] flex-1 max-sm:basis-full" />
       <Segmented label="Provided by" value={from} onChange={setFrom} options={[{ value: 'client', label: 'Client' }, { value: 'me', label: 'You' }]} />
       <Button onClick={add} disabled={!text.trim() || disabled}>Add</Button>
     </div>
@@ -409,12 +415,12 @@ const PLACEHOLDER = `- 1920 Kontoutskrift per 31.12
 function Step({ n, title, done, aside, children }: { n: number; title: string; done?: boolean; aside?: ReactNode; children?: ReactNode }) {
   return (
     <section aria-label={title} className="flex gap-3">
-      <span className={cn('num mt-px grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold transition-colors', done ? 'bg-accent text-on-accent' : 'bg-sunken text-ink-2')}>
-        {done ? <Check className="size-3" aria-label="Done" /> : n}
+      <span className={cn('num mt-px grid size-5 shrink-0 place-items-center rounded-full text-caption font-medium transition-colors', done ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-2')}>
+        {done ? <Check className="size-3" strokeWidth={3} aria-label="Done" /> : n}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1">
-          <h3 className="text-[13px] font-semibold">{title}</h3>
+          <h3 className="text-body font-semibold">{title}</h3>
           {aside}
         </div>
         {children && <div className="mt-2">{children}</div>}
@@ -439,8 +445,8 @@ function Question({ season, short, onCopied }: { season: Season; short: boolean;
   if (draft !== null) {
     return (
       <div className="flex flex-col gap-2">
-        <Textarea aria-label="Your question for Tripletex’s assistant" rows={9} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-[12.5px] leading-relaxed" />
-        <p className="text-[11.5px] text-ink-3">It is kept for every client, and {season.year} moves on with the season. Keep client details out of it: the assistant already has the company open.</p>
+        <Textarea aria-label="Your question for Tripletex’s assistant" rows={9} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-small leading-relaxed" />
+        <p className="text-caption text-ink-3">It is kept for every client, and {season.year} moves on with the season. Keep client details out of it: the assistant already has the company open.</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={() => keep(draft, 'Saved. Ledger copies your question from now on.')}>Save the question</Button>
           <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
@@ -450,16 +456,16 @@ function Question({ season, short, onCopied }: { season: Season; short: boolean;
     );
   }
   if (short) {
-    return <button onClick={() => void copy()} className="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"><ClipboardCopy className="size-3.5" /> Copy the question again</button>;
+    return <button onClick={() => void copy()} className="inline-flex items-center gap-1 text-small font-medium text-accent hover:underline"><ClipboardCopy className="size-3.5" /> Copy the question again</button>;
   }
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[12.5px] text-ink-2">Open the client in Tripletex, ask its assistant this, and copy the answer. It asks only for what the client has to send, one line each.</p>
-      <pre aria-label="The question" tabIndex={0} className="max-h-36 overflow-y-auto rounded-lg border border-line bg-sunken px-3 py-2 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-ink-2">{question}</pre>
+      <p className="text-small text-ink-2">Open the client in Tripletex, ask its assistant this, and copy the answer. It asks only for what the client has to send, one line each.</p>
+      <pre aria-label="The question" tabIndex={0} className="max-h-36 overflow-y-auto rounded-lg border border-line bg-sunken px-3 py-2 font-sans text-small leading-relaxed whitespace-pre-wrap text-ink-2">{question}</pre>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="primary" onClick={() => void copy()}><ClipboardCopy /> Copy the question</Button>
         <Button size="sm" variant="ghost" onClick={() => setDraft(question)}><Pencil /> Change it</Button>
-        {own && <span className="text-[11.5px] text-ink-3">Your own question</span>}
+        {own && <span className="text-caption text-ink-3">Your own question</span>}
       </div>
     </div>
   );
@@ -485,13 +491,13 @@ function rowHint(r: Row, replacing: boolean): string {
 function ReviewRow({ r, n, hint, onPick, onEdit }: { r: Row; n: number; hint: string; onPick: (on: boolean) => void; onEdit: (text: string) => void }) {
   return (
     <li className="flex items-start gap-2 px-2.5 py-0.5">
-      <input type="checkbox" className="mt-[7px] size-4 shrink-0 accent-[var(--c-accent)]" checked={r.on} aria-label={`Include: ${r.text}`} onChange={(e) => onPick(e.target.checked)} />
+      <input type="checkbox" className="mt-[7px]" checked={r.on} aria-label={`Include: ${r.text}`} onChange={(e) => onPick(e.target.checked)} />
       <AccountChip account={r.p.account} className="mt-[5px]" />
       <div className="min-w-0 flex-1">
         <input value={r.text} onChange={(e) => onEdit(e.target.value)} aria-label={`Document ${n}`} maxLength={300}
-          className={cn('h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-[12.5px] hover:border-line focus:border-accent focus:bg-surface focus:outline-none', !r.on && 'text-ink-3')} />
-        {r.p.note && <p className="-mt-0.5 mb-1 px-1.5 text-[11.5px] text-ink-3 [overflow-wrap:anywhere]">{r.p.note}</p>}
-        {hint && <p className="-mt-0.5 mb-1 flex items-start gap-1 px-1.5 text-[11.5px] text-ink-3 [overflow-wrap:anywhere]"><ArrowLeftRight className="mt-[2px] size-3 shrink-0" aria-hidden />{hint}</p>}
+          className={cn('h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-small hover:border-line focus:border-accent focus:bg-surface focus:outline-none', !r.on && 'text-ink-3')} />
+        {r.p.note && <p className="-mt-0.5 mb-1 px-1.5 text-caption text-ink-3 [overflow-wrap:anywhere]">{r.p.note}</p>}
+        {hint && <p className="-mt-0.5 mb-1 flex items-start gap-1 px-1.5 text-caption text-ink-3 [overflow-wrap:anywhere]"><ArrowLeftRight className="mt-[2px] size-3 shrink-0" aria-hidden />{hint}</p>}
       </div>
     </li>
   );
@@ -502,22 +508,22 @@ function Leftovers({ off, keep, today, onKeep }: { off: DocItem[]; keep: (d: Doc
   const kept = off.filter(keep).length;
   const ownLeft = off.filter((d) => d.from === 'me' && !keep(d));
   return (
-    <details className="group rounded-lg border border-dashed border-line-strong">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12.5px] text-ink-2 [&::-webkit-details-marker]:hidden">
+    <details className="group rounded-lg border border-line">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-small text-ink-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
         <span className="flex-1">Not in the new list: {off.length}, {kept ? `${kept} kept` : 'all taken off'}</span>
       </summary>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1">
-        <p className="mr-auto text-[11.5px] text-ink-3">Taken off when you replace the list. What is ticked off as in stays; tick any other to keep it.</p>
-        {ownLeft.length > 0 && <button onClick={() => onKeep(ownLeft, true)} className="text-[11.5px] font-medium text-accent hover:underline">Keep your own work ({ownLeft.length})</button>}
+        <p className="mr-auto text-caption text-ink-3">Taken off when you replace the list. What is ticked off as in stays; tick any other to keep it.</p>
+        {ownLeft.length > 0 && <button onClick={() => onKeep(ownLeft, true)} className="text-caption font-medium text-accent hover:underline">Keep your own work ({ownLeft.length})</button>}
       </div>
       <ul aria-label="Not in the new list" className="max-h-[24vh] overflow-y-auto pb-1">
         {off.map((d) => (
           <li key={d.id} className="flex items-center gap-2 px-2.5 py-1">
-            <input type="checkbox" className="size-4 shrink-0 accent-[var(--c-accent)]" checked={keep(d)} aria-label={`Keep: ${d.text}`} onChange={(e) => onKeep([d], e.target.checked)} />
+            <input type="checkbox" checked={keep(d)} aria-label={`Keep: ${d.text}`} onChange={(e) => onKeep([d], e.target.checked)} />
             <AccountChip account={d.account} />
-            <span className={cn('min-w-0 flex-1 truncate text-[12.5px]', !keep(d) && 'text-ink-3 line-through decoration-ink-3/50')} title={d.text}>{d.text}</span>
-            <span className="shrink-0 text-[11px] text-ink-3">{d.from === 'me' ? 'Yours' : 'Client'}</span>
+            <span className={cn('min-w-0 flex-1 truncate text-small', !keep(d) && 'text-ink-3 line-through decoration-ink-3/50')} title={d.text}>{d.text}</span>
+            <span className="shrink-0 text-caption text-ink-3">{d.from === 'me' ? 'Yours' : 'Client'}</span>
             <DocStatus d={d} today={today} className="hidden shrink-0 sm:inline" />
           </li>
         ))}
@@ -623,8 +629,8 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
   const review = rows.length > 0 && (
     <div className="flex flex-col gap-2">
       {items.length > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-sunken/70 px-3 py-2">
-          <p className="mr-auto min-w-0 flex-1 basis-56 text-[12.5px] text-ink-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-sunken px-3 py-2">
+          <p className="mr-auto min-w-0 flex-1 basis-56 text-small text-ink-2">
             {replacing
               ? <>This becomes {client.name}’s list, in place of the one there now. <span className="text-ink-3">What is ticked off or asked for carries over.</span></>
               : <>Added to the list there now. <span className="text-ink-3">What is on it already is left out.</span></>}
@@ -639,28 +645,28 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
         </ul>
       )}
       {mine.length > 0 && (
-        <details open={copying || !asks.length} className="group rounded-lg border border-dashed border-line-strong">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[12.5px] text-ink-2 [&::-webkit-details-marker]:hidden">
+        <details open={copying || !asks.length} className="group rounded-lg border border-line">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-small text-ink-2 [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-3.5 shrink-0 text-ink-3 transition-transform group-open:rotate-90" />
             <span className="flex-1">{copying ? `Your own work (${mine.length})` : `Left out: ${mine.length} that look${mine.length === 1 ? 's' : ''} like your own work`}</span>
-            {!copying && <span className="hidden text-[11.5px] text-ink-3 sm:inline">avstemming, kontroll, from Tripletex or Altinn</span>}
+            {!copying && <span className="hidden text-caption text-ink-3 sm:inline">avstemming, kontroll, from Tripletex or Altinn</span>}
           </summary>
-          <p className="px-3 pb-1 text-[11.5px] text-ink-3">{copying ? 'Kept on the list as yours, not asked for.' : 'Tick any you want on the list; they are kept as yours, not asked for.'}</p>
+          <p className="px-3 pb-1 text-caption text-ink-3">{copying ? 'Kept on the list as yours, not asked for.' : 'Tick any you want on the list; they are kept as yours, not asked for.'}</p>
           <ul aria-label="Your own work" className="max-h-[24vh] overflow-y-auto pb-1">
             {mine.map((r, k) => <ReviewRow key={r.i} r={r} n={asks.length + k + 1} hint={rowHint(r, replacing)} onPick={pick(r.i)} onEdit={edit(r.i)} />)}
           </ul>
         </details>
       )}
-      {dups > 0 && <p className="text-[12px] text-ink-3">{dups} already on the list, left out.</p>}
+      {dups > 0 && <p className="text-small text-ink-3">{dups} already on the list, left out.</p>}
       {off.length > 0 && <Leftovers off={off} keep={keep} today={today} onKeep={(ds, on) => setKeeps((m) => { const n = new Map(m); ds.forEach((d) => n.set(d.id, on)); return n; })} />}
-      {chosen.length > room && <p className="text-[12px] text-warn">A list holds up to {MAX_DOCS} documents: only the first {room} of these fit.</p>}
+      {chosen.length > room && <p className="text-small text-warn">A list holds up to {MAX_DOCS} documents: only the first {room} of these fit.</p>}
     </div>
   );
 
   return (
     <div className="flex flex-col gap-5">
-      <Segmented label="Source" value={tab} onChange={(t) => { setTab(t); reset(); }}
-        options={[{ value: 'paste', label: 'Tripletex or a pasted list' }, { value: 'client', label: 'Another client' }]} />
+      <div><Segmented label="Source" value={tab} onChange={(t) => { setTab(t); reset(); }}
+        options={[{ value: 'paste', label: 'Tripletex or a pasted list' }, { value: 'client', label: 'Another client' }]} /></div>
 
       {tab === 'paste' ? (
         <>
@@ -669,51 +675,52 @@ function Importer({ season, client, items, initial, onDone, onAsk }: {
           </Step>
           <Step n={2} title="Paste its answer" done={rows.length > 0}>
             <div className="flex flex-col gap-2">
-              <Textarea aria-label="The list" rows={text.trim() ? 4 : 5} value={text} placeholder={PLACEHOLDER} onChange={(e) => take(e.target.value)} className="text-[12.5px]" />
+              <Textarea aria-label="The list" rows={text.trim() ? 4 : 5} value={text} placeholder={PLACEHOLDER} onChange={(e) => take(e.target.value)} className="text-small" />
               <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
                 {canReadClipboard() && <Button size="sm" onClick={() => void pasteClip()}><ClipboardPaste /> Paste from the clipboard</Button>}
-                <Button size="sm" variant="ghost" onClick={() => file.current?.click()}><FileUp /> Choose a file…</Button>
+                <Button size="sm" onClick={() => file.current?.click()}><FileUp /> Choose a file…</Button>
                 <input ref={file} type="file" hidden accept=".txt,.md,.csv,.xlsx,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(f); }} />
-                <span className="text-[11.5px] text-ink-3">Or a list from an email or a spreadsheet (text, CSV or .xlsx).</span>
+                <span className="text-caption text-ink-3">Or a list from an email or a spreadsheet (text, CSV or .xlsx).</span>
               </div>
-              {text.trim() && !rows.length && <p className="text-[12.5px] text-ink-3">No documents found in that. One per line, a bullet list or a table works.</p>}
+              {text.trim() && !rows.length && <p className="text-small text-ink-3">No documents found in that. One per line, a bullet list or a table works.</p>}
             </div>
           </Step>
           {rows.length > 0 && (
-            <Step n={3} title="Check what to ask for" aside={<span className="text-[12px] text-ink-3">Click a line to change its wording; it goes in the email as it reads here.</span>}>
+            <Step n={3} title="Check what to ask for" aside={<span className="text-small text-ink-3">Click a line to change its wording; it goes in the email as it reads here.</span>}>
               {review}
             </Step>
           )}
         </>
       ) : (
         <>
-          <label className="flex flex-col gap-1 text-[12px] font-medium text-ink-2">Copy the list from
-            <select value={other} onChange={(e) => { setOther(e.target.value); reset(); }} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-[13px]">
+          <label className="flex flex-col gap-1.5 text-small font-medium text-ink-2">Copy the list from
+            <Select value={other} onChange={(e) => { setOther(e.target.value); reset(); }}>
               <option value="">Choose a client…</option>
               {others.map((r) => <option key={r.client.id} value={r.client.id}>{r.client.name} ({r.docItems.length})</option>)}
-            </select>
-            {!others.length && <span className="text-[11.5px] font-normal text-ink-3">No other client in the season has a list yet.</span>}
+            </Select>
+            {!others.length && <span className="text-caption font-normal text-ink-3">No other client in the season has a list yet.</span>}
           </label>
           {review}
         </>
       )}
 
-      <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-5 py-3">
-        <p className="mr-auto text-[12.5px] text-ink-2" aria-live="polite">
+      <DialogFoot aside={
+        <p aria-live="polite">
           {rows.length > 0 && <><span className="num font-semibold text-ink">{toAsk}</span> to ask for{chosen.length > toAsk && <span className="text-ink-3"> · {chosen.length - toAsk} of your own</span>}
             {kept.length > 0 && <span className="text-ink-3"> · {kept.length} kept</span>}</>}
         </p>
-        <Button variant="ghost" onClick={onDone}>Cancel</Button>
+      }>
+        <Button className="max-sm:hidden" onClick={onDone}>Cancel</Button>
         {onAsk && toAsk > 0
           ? <>
             <Button loading={busy} disabled={room <= 0} onClick={() => void add(false)}>{replacing ? 'Replace the list' : `Add ${chosen.length}`}</Button>
             <Button variant="primary" loading={busy} disabled={room <= 0} onClick={() => void add(true)}><Mail /> {verb} and ask by email</Button>
           </>
           : <Button variant="primary" loading={busy} disabled={!chosen.length || room <= 0} onClick={() => void add(false)}>
-            {replacing ? <><ArrowLeftRight /> Replace the list</> : <><Copy /> Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</>}
+            {replacing ? 'Replace the list' : <>Add {chosen.length || ''} document{chosen.length === 1 ? '' : 's'}</>}
           </Button>}
-      </div>
+      </DialogFoot>
     </div>
   );
 }
@@ -726,8 +733,8 @@ export function DocBar({ items, today, className }: { items: DocItem[]; today: I
   const seg = (n: number, cls: string) => (n > 0 ? <span className={cn('h-full', cls)} style={{ flexGrow: n }} /> : null);
   return (
     <span role="img" aria-label={`${s.done} in, ${waiting} waiting on the client, ${rest} not yet`} title={`${s.done} in · ${waiting} waiting on the client · ${rest} not yet`}
-      className={cn('flex h-1.5 gap-[2px] overflow-hidden rounded-full', !s.total && 'bg-sunken', className)}>
-      {seg(s.done, 'bg-ok')}{seg(waiting, 'bg-info')}{seg(rest, 'bg-line-strong')}
+      className={cn('flex h-1.5 gap-[2px] overflow-hidden rounded-full', !s.total && 'bg-track opacity-60', className)}>
+      {seg(s.done, 'bg-ok')}{seg(waiting, 'bg-accent/60')}{seg(rest, 'bg-track')}
     </span>
   );
 }

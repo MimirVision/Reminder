@@ -20,9 +20,9 @@ describe('home layout', () => {
     expect(normalizeLayout(undefined)).toEqual(DEFAULT_LAYOUT);
     expect(normalizeLayout('nonsense')).toEqual(DEFAULT_LAYOUT);
     sound(DEFAULT_LAYOUT);
-    expect(at(DEFAULT_LAYOUT, 'today')).toEqual([0, 4, 8, 6]);
-    expect(at(DEFAULT_LAYOUT, 'agenda')).toEqual([8, 4, 4, 6]);
-    expect(at(DEFAULT_LAYOUT, 'workload')).toEqual([8, 16, 4, 4]);
+    expect(at(DEFAULT_LAYOUT, 'today')).toEqual([0, 3, 8, 6]);
+    expect(at(DEFAULT_LAYOUT, 'agenda')).toEqual([8, 3, 4, 6]);
+    expect(at(DEFAULT_LAYOUT, 'workload')).toEqual([8, 15, 4, 4]);
   });
 
   it('keeps an empty layout empty: removing everything is a choice', () => {
@@ -59,15 +59,15 @@ describe('home layout', () => {
     sound(after);
     const noAgenda = removeWidget(DEFAULT_LAYOUT, 'agenda');
     expect(at(noAgenda, 'today')).toEqual(at(DEFAULT_LAYOUT, 'today'));
-    expect(at(noAgenda, 'waiting')[1]).toBe(4); // it rises into the space the agenda left
+    expect(at(noAgenda, 'waiting')[1]).toBe(3); // it rises into the space the agenda left
     expect(at(noAgenda, 'overdue')).toEqual(at(DEFAULT_LAYOUT, 'overdue'));
     sound(noAgenda);
   });
 
   it('moves a widget to where it is dropped, pushing what is there down', () => {
-    const next = moveTo(DEFAULT_LAYOUT, 'week', 0, 4);
-    expect(at(next, 'week')).toEqual([0, 4, 4, 4]);
-    expect(at(next, 'today')).toEqual([0, 8, 8, 6]);
+    const next = moveTo(DEFAULT_LAYOUT, 'week', 0, 3);
+    expect(at(next, 'week')).toEqual([0, 3, 4, 4]);
+    expect(at(next, 'today')).toEqual([0, 7, 8, 6]);
     expect(at(next, 'agenda')).toEqual(at(DEFAULT_LAYOUT, 'agenda'));
     sound(next);
     // Dropped below everything with nothing in between: it settles up against what is above.
@@ -78,16 +78,16 @@ describe('home layout', () => {
 
   it('resizes in place and makes room', () => {
     const next = resizeTo(DEFAULT_LAYOUT, 'today', 12, 6);
-    expect(at(next, 'today')).toEqual([0, 4, 12, 6]);
-    expect(at(next, 'agenda')[1]).toBeGreaterThanOrEqual(10);
+    expect(at(next, 'today')).toEqual([0, 3, 12, 6]);
+    expect(at(next, 'agenda')[1]).toBeGreaterThanOrEqual(9);
     sound(next);
-    expect(at(resizeTo(DEFAULT_LAYOUT, 'week', 1, 99), 'week')).toEqual([0, 16, SPEC.week.minW, SPEC.week.maxH]);
+    expect(at(resizeTo(DEFAULT_LAYOUT, 'week', 1, 99), 'week')).toEqual([0, 15, SPEC.week.minW, SPEC.week.maxH]);
   });
 
   it('steps with the keyboard: sideways by a column, up and down past the neighbour', () => {
-    expect(at(nudge(DEFAULT_LAYOUT, 'deadlines', -1, 0), 'deadlines')).toEqual([3, 16, 4, 4]);
+    expect(at(nudge(DEFAULT_LAYOUT, 'deadlines', -1, 0), 'deadlines')).toEqual([3, 15, 4, 4]);
     const up = nudge(DEFAULT_LAYOUT, 'week', 0, -1);
-    expect(at(up, 'week')[1]).toBeLessThan(16);
+    expect(at(up, 'week')[1]).toBeLessThan(15);
     sound(up);
     const down = nudge(up, 'week', 0, 1);
     expect(at(down, 'week')[1]).toBeGreaterThan(at(up, 'week')[1]);
@@ -96,8 +96,8 @@ describe('home layout', () => {
 
   it('adds a widget in the first free space big enough, else at the bottom', () => {
     const gap = removeWidget(DEFAULT_LAYOUT, 'week');
-    expect(at(addWidget(gap, 'notes'), 'notes')).toEqual([0, 16, 4, 4]);
-    expect(at(addWidget(DEFAULT_LAYOUT, 'notes'), 'notes')).toEqual([0, 20, 4, 4]);
+    expect(at(addWidget(gap, 'notes'), 'notes')).toEqual([0, 15, 4, 4]);
+    expect(at(addWidget(DEFAULT_LAYOUT, 'notes'), 'notes')).toEqual([0, 19, 4, 4]);
     expect(canAdd(DEFAULT_LAYOUT, 'today')).toBe(false);
     expect(addWidget(DEFAULT_LAYOUT, 'today')).toBe(DEFAULT_LAYOUT);
     const twice = addWidget(addWidget(DEFAULT_LAYOUT, 'upcoming'), 'upcoming');

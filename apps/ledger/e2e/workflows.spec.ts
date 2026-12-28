@@ -48,7 +48,7 @@ test('rescheduling one occurrence changes only that task, and history records it
   await panel.getByRole('button', { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/ }).first().click();
   await page.getByRole('button', { name: 'In a week' }).click();
   await expect(panel.getByText(/Moved from/)).toBeVisible();
-  await expect(panel.getByText(/The schedule is unchanged/)).toBeVisible();
+  await expect(panel.getByText(/the schedule is unchanged/)).toBeVisible();
   await expect(panel.getByText(/moved from .* to /)).toBeVisible();
   await page.keyboard.press('Escape');
   // No longer overdue.
@@ -90,7 +90,7 @@ test('the calendar and the list show the same tasks, and the keyboard reaches ev
   await page.goto('/calendar');
   await expect(page.getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByRole('radio', { name: 'Week' }).click();
-  await expect(page.getByText(/^Week \d+ ·/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Week \d+ ·/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox', { name: 'Search' }).fill('Nordvik');
   await page.keyboard.press('Enter');
@@ -378,6 +378,70 @@ test('nothing is lost or broken by Escape, odd links or a phone screen', async (
   await page.goto('/tasks');
   const firstTitle = page.locator('tbody tr[data-task]').first().locator('td').nth(2);
   expect((await firstTitle.boundingBox())!.width).toBeGreaterThan(200);
+});
+
+test('on a phone the filters and the date picker come up from the bottom edge, whole', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/tasks');
+  /** Where the panel ends up once it has slid in: from edge to edge, down to the bottom. */
+  const place = async (name: string) => {
+    const box = (await page.getByRole('dialog', { name }).boundingBox())!;
+    return [box.x, box.x + box.width, Math.round(box.y + box.height)];
+  };
+  await page.getByRole('button', { name: 'Client', exact: true }).click();
+  await expect.poll(() => place('Filter by client')).toEqual([0, 390, 844]);
+  await page.getByRole('option', { name: 'Nordvik Snekkeri AS' }).click();
+  await page.getByRole('dialog', { name: 'Filter by client' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('tbody tr[data-task]').first()).toContainText('Nordvik Snekkeri AS');
+
+  await page.getByRole('navigation', { name: 'Tab bar' }).getByRole('button', { name: 'New task' }).click();
+  const due = page.getByRole('dialog', { name: 'New task' }).getByLabel('Due date');
+  const before = await due.textContent();
+  await due.click();
+  await expect.poll(() => place('Choose a date')).toEqual([0, 390, 844]);
+  await page.getByRole('dialog', { name: 'Choose a date' }).getByRole('button', { name: 'In a week' }).click();
+  await expect(page.getByRole('dialog', { name: 'Choose a date' })).toHaveCount(0);
+  await expect(due).not.toHaveText(before!);
+
+  // Choosing a client is all there is to do in that list, so it closes by itself.
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Quick add a task' }).first().fill('Call about the lease');
+  await page.getByRole('button', { name: 'Client', exact: true }).first().click();
+  await page.getByRole('dialog', { name: 'Choose a client' }).getByRole('button', { name: /Nordvik Snekkeri AS/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Nordvik Snekkeri AS/ }).first()).toBeVisible();
+});
+
+test('a panel takes the keyboard when it opens and gives it back when it closes', async ({ page }) => {
+  await page.goto('/tasks');
+  const rows = page.locator('tbody tr[data-task]');
+  const panel = page.getByRole('dialog');
+  await rows.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(panel).toBeFocused();
+  // On to the next task, then one Escape, also while a tooltip is showing: back on the row of the task you ended up on.
+  await page.keyboard.press('j');
+  await panel.getByRole('button', { name: 'Next task' }).hover();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(rows.nth(2)).toBeFocused();
+  // The same after a dialog opened with a key.
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'New task' }).getByLabel('Title')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(rows.nth(2)).toBeFocused();
+
+  // A task opened from a day's list in the calendar: the list closes, and Escape goes back to the day.
+  await page.goto('/calendar?view=month');
+  const more = page.getByRole('button', { name: /^\+\d+ more/ }).first();
+  await more.click();
+  await page.getByRole('dialog').getByRole('button', { name: /Open task$/ }).first().click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog').getByLabel('Title')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(more).toBeFocused();
 });
 
 test('a schedule can be copied to other clients as separate schedules', async ({ page }) => {
