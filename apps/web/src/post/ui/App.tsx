@@ -83,6 +83,12 @@ type Phase = { kind: 'run' } | { kind: 'connecting' } | { kind: 'failed'; messag
 
 const useCtl = () => useContext(Ctx);
 
+/** The mark while the saved mail is read. The page itself shows it first (post/index.html), so this one goes on from there instead of fading in again. */
+function Opening() {
+  const [since] = useState(() => Math.round(performance.now()));
+  return <div className="launch" role="status" aria-label="Opening Post"><div className="mark" style={{ animationDelay: `${300 - since}ms` }}><Mark size={44} /></div></div>;
+}
+
 function Shell() {
   const s = useS();
   const route = useRoute();
@@ -114,12 +120,13 @@ function Shell() {
     const on = () => { if (document.visibilityState === 'visible') void ctl.opened(); };
     document.addEventListener('visibilitychange', on);
     window.addEventListener('online', on);
+    window.addEventListener('offline', ctl.lostConnection);
     window.addEventListener('focus', on);
     const t = setInterval(() => { if (document.visibilityState === 'visible') void (s.signingIn ? ctl.collectSignIn() : ctl.sync()); }, s.signingIn ? 3000 : 60_000);
     // A push while Post is on screen: read the new mail now, and tell the server it was seen so the number does not creep up behind you.
     const onMsg = (e: MessageEvent) => { if (e.data?.type === 'push') void (e.data.looking ? ctl.opened() : ctl.sync()); };
     navigator.serviceWorker?.addEventListener('message', onMsg);
-    return () => { document.removeEventListener('visibilitychange', on); window.removeEventListener('online', on); window.removeEventListener('focus', on); clearInterval(t); navigator.serviceWorker?.removeEventListener('message', onMsg); };
+    return () => { document.removeEventListener('visibilitychange', on); window.removeEventListener('online', on); window.removeEventListener('offline', ctl.lostConnection); window.removeEventListener('focus', on); clearInterval(t); navigator.serviceWorker?.removeEventListener('message', onMsg); };
   }, [ctl, s.signingIn]);
 
   // Leaving: whatever still waits for its undo time, or to be sent, goes now, because a phone that has put Post in the background may not run
@@ -133,7 +140,7 @@ function Shell() {
     return () => { window.removeEventListener('pagehide', leave); document.removeEventListener('visibilitychange', hidden); };
   }, [ctl]);
 
-  if (!s.ready) return <div className="welcome"><div className="mark"><Mark size={44} /></div></div>;
+  if (!s.ready) return <Opening />;
   if (phase.kind === 'connecting') return <Connecting message="Setting up your account. The first read of your inbox takes a moment." />;
   if (phase.kind === 'failed') return <SignInFailed message={phase.message} onRetry={() => { setPhase({ kind: 'run' }); setAdding({}); }} />;
   if (phase.kind === 'elsewhere') return <SignedInElsewhere email={phase.email} />;

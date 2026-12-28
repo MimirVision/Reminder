@@ -53,8 +53,54 @@ export function unsqueeze(d: Document): void {
   }
 }
 
+const BLANK = /^[\s\u200b-\u200f\u2060\ufeff]*$/; // \s has the no-break space too
+const PLAIN = /^(?:P|DIV|SPAN|FONT|B|I|U|EM|STRONG|SMALL|BIG|O:P|CENTER|SECTION|ARTICLE|MAIN|H[1-6])$/;
+const SOLID = 'img,table,hr,video,audio,svg,canvas,input,button,iframe,object,details';
+/** What a reader does not see at all: comments, spaces, styles, a hidden preview line. */
+function unseen(n: Node, view: Window): boolean {
+  if (n.nodeType === 3) return BLANK.test(n.nodeValue ?? '');
+  if (n.nodeType !== 1) return true;
+  return /^(?:STYLE|SCRIPT|TITLE|META|LINK|BASE|HEAD)$/.test((n as Element).tagName) || view.getComputedStyle(n as Element).display === 'none';
+}
+/** An empty line: a line break, or a plain block with nothing in it but spaces. A block with a colour or a line of its own is part of the design. */
+function hollow(e: HTMLElement, view: Window): boolean {
+  if (e.tagName === 'BR') return true;
+  if (!PLAIN.test(e.tagName) || !BLANK.test(e.textContent ?? '') || e.querySelector(SOLID)) return false;
+  const c = view.getComputedStyle(e);
+  return c.backgroundImage === 'none' && /^(?:transparent|rgba\(0, 0, 0, 0\))$/.test(c.backgroundColor) && !parseFloat(c.borderTopWidth) && !parseFloat(c.borderBottomWidth);
+}
+
+/**
+ * The room above the first word and under the last is the app's own, the same for every message. A mail that starts with a paragraph (which brings
+ * a margin) or ends with a row of empty lines would otherwise float in its card. Only empty lines and the outer margins at the two ends go; it
+ * stops at the first word, picture or table, so a design keeps the air it was given.
+ */
+export function trimEnds(d: Document): void {
+  const view = d.defaultView, root = d.getElementById('pwi');
+  if (!view || !root) return;
+  for (const end of ['top', 'bottom'] as const) {
+    let box: HTMLElement = root;
+    for (let i = 0; i < 400; i++) {
+      let n: Node | null = end === 'top' ? box.firstChild : box.lastChild;
+      while (n && unseen(n, view)) {
+        if (n.nodeType === 3 && n.nodeValue!.includes('\u00a0')) n.nodeValue = ''; // a line that holds only a no-break space
+        n = end === 'top' ? n.nextSibling : n.previousSibling;
+      }
+      if (!n || n.nodeType !== 1) break;
+      const e = n as HTMLElement;
+      if (hollow(e, view)) { e.style.setProperty('display', 'none', 'important'); continue; }
+      if (!PLAIN.test(e.tagName) && !/^(?:UL|OL|DL|BLOCKQUOTE|PRE|TABLE)$/.test(e.tagName)) break;
+      e.style.setProperty(`margin-${end}`, '0', 'important');
+      if (!PLAIN.test(e.tagName)) break;
+      box = e;
+    }
+  }
+}
+
 /** The frame is made as narrow as the screen, and a design that is wider is shrunk to fit it, so nothing is cut off on the right. */
 export const MIN_FIT = 0.3;
+/** One line of text and the room around it. */
+const MIN_HEIGHT = 50;
 
 /**
  * Sizes the page inside the frame. `pw` is a box as wide as the frame, `pwi` the message itself. When the message needs more room than there
@@ -65,7 +111,7 @@ export function fitPage(d: Document): number {
   const pw = d.getElementById('pw') as HTMLElement | null;
   const pwi = d.getElementById('pwi') as HTMLElement | null;
   const body = d.body;
-  if (!pw || !pwi || !body) return Math.max(80, d.documentElement.scrollHeight);
+  if (!pw || !pwi || !body) return Math.max(MIN_HEIGHT, d.documentElement.scrollHeight);
   // Start from the natural size, so a frame that gets wider (turning the phone, opening a pane) does not keep an old scale.
   pwi.style.width = ''; pwi.style.transform = ''; pw.style.height = '';
   unsqueeze(d);
@@ -79,5 +125,5 @@ export function fitPage(d: Document): number {
     unsqueeze(d);
     pw.style.height = `${Math.ceil(pwi.offsetHeight * k)}px`;
   }
-  return Math.max(80, d.documentElement.scrollHeight, body.scrollHeight);
+  return Math.max(MIN_HEIGHT, d.documentElement.scrollHeight, body.scrollHeight);
 }

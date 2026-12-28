@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject, type UIEvent } from 'react';
 import { initials, senderHue } from '../core/format.ts';
 import type { Kind, Mail } from '../core/types.ts';
 import { useWide } from './ctx.tsx';
@@ -24,7 +24,7 @@ const P: Record<string, string> = {
   forward: 'm15 7 5 5-5 5M20 12h-9a7 7 0 0 0-7 7v1',
   bellOff: 'M6.5 6.5A6 6 0 0 1 18 8c0 3 .7 5 1.6 6.5M3 17h12M10.3 21a1.9 1.9 0 0 0 3.4 0M3 3l18 18',
   bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  more: 'M4.4 12a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0M11.4 12a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0M18.4 12a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0',
   paperclip: 'M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48',
   print: 'M7 9V3h10v6M7 17H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-3M7 14h10v7H7z',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
@@ -51,6 +51,15 @@ const P: Record<string, string> = {
   folder: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
   shield: 'M12 21.5c5-2 8-5.2 8-10v-6L12 3 4 5.5v6c0 4.8 3 8 8 10zM9 11.5l2.2 2.2 4.3-4.2',
   ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.6 5.6l12.8 12.8',
+  bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
+  updown: 'm8 9.5 4-4 4 4M8 14.5l4 4 4-4', // one of a few to choose from, as opposed to `chev`: a page behind it
+  moon: 'M20.5 13.4A8.5 8.5 0 1 1 10.6 3.5a6.7 6.7 0 0 0 9.9 9.9z',
+  drop: 'M12 3.2s6.6 6.4 6.6 11.1a6.6 6.6 0 0 1-13.2 0C5.4 9.6 12 3.2 12 3.2z',
+  text: 'm2.5 18.5 5-13 5 13M4.2 14.2h6.6M21.5 11.5v7M21.5 15a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0z',
+  rows: 'M5 4.5h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM5 13.5h14a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z',
+  undo: 'M9 14.5 4 9.5l5-5M4 9.5h10.2a5.5 5.5 0 0 1 0 11H11',
+  sign: 'M3 16.5c3.2-.6 7.6-6.6 7-10.4-.3-1.9-2.7-1.7-3 .7-.4 3.6 1.2 9.2 3.5 9.2 1.7 0 1.9-3.6 3.3-3.6 1.2 0 .7 2.6 2.1 2.6 1 0 1.2-1.3 2.2-1.3.9 0 1 1.1 2.9 1.1M4 20.5h16',
+  exit: 'M10 20.5H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h4M15.5 16.5 20 12l-4.5-4.5M20 12H9.5',
   cards: 'M8 5h8M6 9h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', // a card with the next one behind it: Triage mode
 };
 
@@ -76,18 +85,14 @@ export const avatarHue = (address: string, name = ''): CSSProperties => ({ '--h'
 /** Circle = a person, rounded square = anything automatic (transaction, update, promotion). Every sender has their own tint, so people are easy to tell apart; unread and the account have their own marks (the dot and the small letter). */
 export function Avatar({ m, badge }: { m: Pick<Mail, 'fromName' | 'fromAddress' | 'kind'>; badge?: { letter: string; colour: string } | null }) {
   const person = m.kind === 'person';
+  const letters = initials(m.fromName, m.fromAddress);
   return (
     <div className="avw">
-      <div className={`av${person ? '' : ' sq'}`} style={avatarHue(m.fromAddress, m.fromName)}>{initials(m.fromName, m.fromAddress)}</div>
+      <div className={`av${person ? '' : ' sq'}`} style={avatarHue(m.fromAddress, m.fromName)}>{letters === '?' ? <Icon n="user" size={20} /> : letters}</div>
       {badge && <span className="ab" style={{ background: badge.colour }} aria-label={`Account ${badge.letter}`}>{badge.letter}</span>}
     </div>
   );
 }
-
-/**
- * A sheet over the screen. It slides away when it is closed (Escape, the dark area, or dragging its handle down on a phone) instead of vanishing.
- * Closing from inside (a choice that closes it) still just ends it: the parent decides that.
- */
 
 // ---- dialogs and the keyboard ---------------------------------------------------------------------------------------------------------
 
@@ -128,7 +133,12 @@ export function useDialog(ref: RefObject<HTMLElement | null>) {
 /** Where something that floats over a whole screen (the file viewer, a question from inside a message) is drawn: with the app, so the screen lock hides it too. */
 export const overlay = (): Element => document.querySelector('.inside') ?? document.body;
 
-export function Sheet({ title, onClose, children, action }: { title: string; onClose: () => void; children: ReactNode; action?: ReactNode }) {
+/**
+ * A sheet over the screen. It slides away when it is closed (its x, Escape, the dark area, or dragging its handle down on a phone) instead of vanishing.
+ * Closing from inside (a choice that closes it) still just ends it: the parent decides that. `sub`: a quiet line under the title.
+ * `must`: it cannot be walked away from (a question that needs its answer, or something is being saved), so nothing but a choice in it closes it.
+ */
+export function Sheet({ title, sub, onClose, children, action, must = false }: { title: string; sub?: string; onClose: () => void; children: ReactNode; action?: ReactNode; must?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const [dy, setDy] = useState(0);
@@ -140,7 +150,7 @@ export function Sheet({ title, onClose, children, action }: { title: string; onC
   const wide = () => isWide;
   const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const close = () => {
-    if (closing) return;
+    if (closing || must) return;
     if (still()) { onClose(); return; }
     setClosing(true);
     timer.current = setTimeout(onClose, 190);
@@ -153,7 +163,7 @@ export function Sheet({ title, onClose, children, action }: { title: string; onC
     ref.current?.focus();
     return () => { window.removeEventListener('keydown', onKey); if (timer.current) clearTimeout(timer.current); };
   }, []);
-  const down = (e: React.PointerEvent) => { if (wide()) return; drag.current = { y: e.clientY, t: e.timeStamp, id: e.pointerId }; setDragging(true); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
+  const down = (e: React.PointerEvent) => { if (wide() || must) return; drag.current = { y: e.clientY, t: e.timeStamp, id: e.pointerId }; setDragging(true); (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
   const move = (e: React.PointerEvent) => { const g = drag.current; if (g) setDy(Math.max(0, e.clientY - g.y)); };
   const up = (e: React.PointerEvent) => {
     const g = drag.current; drag.current = null; setDragging(false);
@@ -168,7 +178,11 @@ export function Sheet({ title, onClose, children, action }: { title: string; onC
       <div className={`scrim${closing ? ' out' : ''}`} style={dy > 0 && !closing ? { opacity: Math.max(0.2, 1 - dy / 400), animation: 'none' } : undefined} onClick={close} />
       <div className={`sheet${closing ? ' out' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} style={style}>
         <div className="grab" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-        <div className="shh"><h2 className="h3">{title}</h2>{action}</div>
+        <div className="shh">
+          <div className="sht"><h2 className="h3">{title}</h2>{sub && <p>{sub}</p>}</div>
+          {action}
+          {!must && <button type="button" className="shx" aria-label="Close" onClick={close}><Icon n="x" size={18} /></button>}
+        </div>
         {children}
       </div>
     </>
@@ -183,13 +197,52 @@ export function Banner({ tone = 'warn', icon = 'warn', children, action }: { ton
 export function Pick<T extends string>({ icon, label, value, options, onChange }: { icon?: string; label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   const shown = options.find(([v]) => v === value)?.[1] ?? '';
   return (
-    <label className="it" style={{ position: 'relative' }}>
-      {icon && <span className="ico"><Icon n={icon} /></span>}{label}
-      <span className="v">{shown}<Icon n="chev" /></span>
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)} style={{ position: 'absolute', inset: 0, opacity: 0, width: '100%', height: '100%' }}>
+    <label className="it pick">
+      {icon && <span className="ico"><Icon n={icon} /></span>}<span className="rw">{label}</span>
+      <span className="v">{shown}<Icon n="updown" /></span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>
         {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
     </label>
+  );
+}
+
+/** A row that opens something, does something, or (without `onClick`) only says something. `end`: the mark at its right; none for a row that does something at once. */
+export function Item({ icon, label, sub, value, end = 'chev', danger = false, disabled, onClick }: { icon?: string; label: ReactNode; sub?: ReactNode; value?: ReactNode; end?: string | null; danger?: boolean; disabled?: boolean; onClick?: () => void }) {
+  const mark = onClick ? end : null;
+  const inner = <>{icon && <span className="ico"><Icon n={icon} /></span>}<span className="rw">{label}{sub && <small>{sub}</small>}</span>{(value !== undefined || mark) && <span className="v">{value}{mark && <Icon n={mark} />}</span>}</>;
+  return onClick ? <button type="button" className={`it${danger ? ' danger' : ''}`} disabled={disabled} onClick={onClick}>{inner}</button> : <div className="it">{inner}</div>;
+}
+
+/** A row with something that is on or off. */
+export function Toggle({ icon, label, on, onChange }: { icon?: string; label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return <div className="it">{icon && <span className="ico"><Icon n={icon} /></span>}<span className="rw">{label}</span><Switch on={on} onChange={onChange} label={label} /></div>;
+}
+
+/**
+ * The frame of a settings page: the way back, the title, and what is on the page. The big title scrolls away with the page; then a small one stands in
+ * the bar, with a line under it, so what goes by never looks cut off. `aside` (on a computer): what stands beside the page. `keep`: where the page was
+ * scrolled to, for coming back to it. `onScrolled` gets the part that scrolls: on a phone the page under the bar, on a computer the whole pane.
+ */
+export function Page({ title, sub, back, onBack, aside, keep, onScrolled, children }: { title: string; sub?: string; back: string; onBack: () => void; aside?: ReactNode; keep?: RefObject<number>; onScrolled?: (el: HTMLElement) => void; children: ReactNode }) {
+  const pane = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null);
+  const [past, setPast] = useState(false);
+  useLayoutEffect(() => { if (keep?.current) for (const el of [pane.current, area.current]) if (el) el.scrollTop = keep.current; }, [keep]);
+  const moved = (e: UIEvent<HTMLElement>) => {
+    const el = e.currentTarget;
+    if (e.target !== el) return; // something inside the page that scrolls by itself (a text field)
+    setPast(el.scrollTop > 40);
+    if (keep) keep.current = el.scrollTop;
+    onScrolled?.(el);
+  };
+  const head = <div className="ttl"><h1 className="h1">{title}</h1>{sub && <p className="sub">{sub}</p>}</div>;
+  return (
+    <div className={`pg page${aside ? ' split' : ''}`} ref={pane} onScroll={moved}>
+      <div className={`nav${past ? ' past' : ''}`}><button type="button" className="back" onClick={onBack}><Icon n="back" />{back}</button><span className="h3 nav-title nav-t" aria-hidden="true">{title}</span></div>
+      {aside
+        ? <>{head}<div className="set-grid">{aside}<div className="scroll">{children}</div></div></>
+        : <div className="scroll" ref={area} onScroll={moved}>{head}{children}</div>}
+    </div>
   );
 }
 
@@ -206,11 +259,11 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 }
 
 /** A note under a setting: one short line, and the whole explanation a tap away. */
-export function Hint({ short, style, children }: { short: string; style?: React.CSSProperties; children: React.ReactNode }) {
+export function Hint({ short, children }: { short: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  if (useWide()) return <p className="note" style={style}>{children}</p>; // a computer has room: the whole note, no "Learn more"
+  if (useWide()) return <p className="note">{children}</p>; // a computer has room: the whole note, no "Learn more"
   return (
-    <p className="note" style={style}>
+    <p className="note">
       {open ? children : short}{' '}
       <button type="button" className="more-hint" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Learn more'}</button>
     </p>

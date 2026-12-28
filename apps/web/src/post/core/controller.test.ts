@@ -266,6 +266,24 @@ test('offline: the app opens with the stored mail and says so honestly', async (
   assert.equal(c.getState().online, false);
 });
 
+test('the saved colours are known before anything has been read from the phone', () => {
+  const start = (saved: string) => make(world(), { kv: { get: (k) => (k === 'post.settings' ? saved : null), set: () => {}, del: () => {} } }).c.getState();
+  const s = start(JSON.stringify({ theme: 'dark', look: 'calm' }));
+  assert.deepEqual([s.ready, s.settings.theme, s.settings.look], [false, 'dark', 'calm']);
+  assert.equal(start('{broken').settings.theme, 'system');
+});
+
+test('a connection that is lost is said at once, and the next read of the mail clears it', async () => {
+  const w = world(); w.add('1');
+  const { c } = make(w);
+  await c.init(); await c.sync();
+  assert.equal(c.getState().online, true);
+  c.lostConnection();
+  assert.equal(c.getState().online, false);
+  await c.sync();
+  assert.equal(c.getState().online, true);
+});
+
 test('offline archive waits, then goes through when back online', async () => {
   const w = world(); w.add('1');
   const { c, advance } = make(w);
@@ -997,7 +1015,7 @@ test('files: a file that has gone missing from the phone hands the rest back ins
   await store.setMeta(`a@outlook.com|outfile|${id}|0`, undefined);
   advance(11_000); await c.flushOutbox();
   assert.equal(w.sentMails.length, 0);
-  assert.match(c.getState().toast!.text, /a\.pdf is no longer stored on this phone/);
+  assert.match(c.getState().toast!.text, /a\.pdf is no longer stored on this device/);
   assert.deepEqual((await c.loadDraftFiles()).map((f) => f.name), ['b.pdf']);
   assert.deepEqual(await queued(store), []);
 });
@@ -1586,6 +1604,39 @@ test('sending: a message that is given up on while Outlook still holds its draft
   assert.deepEqual((await c.loadDraftFiles()).map((f) => f.name), ['a.pdf', 'b.pdf'], 'with its files, though they were not read for the last tries');
   assert.ok(w.log.includes('graph delete D1'));
   assert.equal(w.sentMails.length, 0);
+});
+
+test('sending: Outlook puts the people of an answer on it, only the ones who were typed are added, and nobody who was taken out gets it', async () => {
+  const w = world(); w.add('m1');
+  const asked: string[] = [];
+  const f = (async (url: string, init: RequestInit = {}) => {
+    const path = decodeURIComponent(String(url));
+    if (/\/me\/messages\/D\d+\?\$select=toRecipients/.test(path)) return new Response(JSON.stringify({ toRecipients: [{ emailAddress: { name: 'Anna', address: 'anna@x.no' } }], ccRecipients: [{ emailAddress: { address: 'ola@x.no' } }] }));
+    if (init.method === 'PATCH' && /\/me\/messages\/D\d+$/.test(path)) { const b = JSON.parse(String(init.body)); asked.push(Object.entries(b).map(([k, v]) => `${k}: ${(v as any[]).map((r) => r.emailAddress.address).join(' ')}`).join(' | ')); return new Response('{}'); }
+    return w.f(url, init);
+  }) as typeof fetch;
+  const { c, store, advance } = make({ ...w, f });
+  await c.init();
+  const answer = { account: ME, subject: 'Re', body: 'Ja', replyTo: 'm1', cc: [] as string[] };
+  await c.send({ ...answer, kind: 'reply', to: ['anna@x.no'], adds: ['anna@x.no'] });
+  await c.send({ ...answer, kind: 'replyAll', to: ['anna@x.no', 'ny@x.no'], cc: ['ola@x.no'], adds: ['anna@x.no', 'ola@x.no'] });
+  await c.send({ ...answer, kind: 'reply', to: ['per@x.no'], exact: true });
+  advance(11_000); await c.flushOutbox();
+  assert.equal(w.sentMails.length, 3);
+  assert.deepEqual(asked, ['toRecipients: anna@x.no ny@x.no', 'toRecipients: per@x.no | ccRecipients:  | bccRecipients: ']);
+  assert.deepEqual(await outboxOf(store), []);
+});
+
+test('sending: an answer that comes back is known to have everyone it goes to in its fields, so nobody who was taken out is put in again', async () => {
+  const w = world(); w.add('m1'); w.add('m2');
+  const { c, advance } = make(w);
+  await c.init();
+  await c.send({ account: ME, kind: 'replyAll', to: ['per@x.no'], cc: [], subject: 'Re', body: 'Ja', replyTo: 'm1', exact: true });
+  await c.send({ account: ME, kind: 'replyAll', to: ['anna@x.no'], cc: [], subject: 'Re', body: 'Ja', replyTo: 'm2' });
+  w.flags.moved.add('m1').add('m2');
+  advance(11_000); await c.flushOutbox();
+  assert.deepEqual([c.loadDraft(answerPlace('replyAll', ME, 'm1'))!.filled, c.loadDraft(answerPlace('replyAll', ME, 'm1'))!.to], [true, 'per@x.no']);
+  assert.equal(c.loadDraft(answerPlace('replyAll', ME, 'm2'))!.filled, undefined, 'nothing was known about who else got this one');
 });
 
 test('sending: a reply to a message that was archived while it waited still goes, from where the message is now', async () => {

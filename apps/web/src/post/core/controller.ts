@@ -51,10 +51,12 @@ export const folderKey = (t: FolderTarget) => `${t.kind}|${t.account ?? ''}|${t.
 export interface OutFileRef { name: string; type: string; size: number }
 export interface OutboxItem { id: string; account: string; sendAt: number; kind: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft'; to: string[]; cc: string[]; bcc?: string[]; subject: string; body: string; replyTo?: string; files?: OutFileRef[]; /** failed tries so far (only counted for messages with files) */ attempts?: number;
   /** How far the message got at Outlook (its draft, and whether "send" was asked for): kept so that a try that was cut short is carried on, never repeated. */ draft?: DraftProgress;
+  /** For an answer: `to` and `cc` are everyone it goes to, because somebody Outlook puts on it was taken out. */ exact?: boolean;
+  /** For an answer: who Outlook puts on it by itself, in small letters (only the rest of `to` and `cc` is added to it). Not said when that is not known. */ adds?: string[];
   /** For a draft that lives at Outlook: which parts of it were changed here. The rest is left as Outlook has it. Everything, when it is not said. */ edited?: DraftField[];
   /** For a draft that lives at Outlook: when Outlook last changed it as of the time its text was read here. It goes back with the text if Undo is used or Outlook refuses the send. */ modified?: string }
-/** Half-written text. `modified`: for a draft that lives at Outlook, when Outlook last changed it as of the time this text was read, so that a change made over there since is noticed. */
-export interface Draft { account: string; to: string; cc: string; bcc?: string; subject: string; body: string; replyTo?: string; mode: OutboxItem['kind']; modified?: string }
+/** Half-written text. `filled`: for an answer, everyone it goes to has been put in the fields (so whoever is not there was taken out). `modified`: for a draft that lives at Outlook, when Outlook last changed it as of the time this text was read, so that a change made over there since is noticed. */
+export interface Draft { account: string; to: string; cc: string; bcc?: string; subject: string; body: string; replyTo?: string; mode: OutboxItem['kind']; modified?: string; filled?: boolean }
 /** A draft that lives at Outlook. What was changed in it here is kept apart from the message being written (see `saveDraft`). */
 export interface DraftOf { account: string; id: string }
 /** Where a half-written answer is kept: every message, and every way of answering it, has a place of its own, so one answer never takes the place of another or of a new message. */
@@ -213,8 +215,11 @@ export function createController(deps: Deps) {
   let refusedNow: PendingOp[] = [];
   const queue = createQueue(store, { now, onMoved: noteMoved, onRefused: (op) => { refusedNow.push(op); note('action', `Outlook refused to ${op.type} a message`); } });
 
+  /** The choices saved on this phone. They are known from the start, so the first thing that is drawn already has the right colours. */
+  const savedSettings = (): Settings => { try { return loadSettings(JSON.parse(kv.get('post.settings') ?? 'null')); } catch { return DEFAULT_SETTINGS; } };
+
   let state: State = {
-    ready: false, serverReady: !!deps.serverUrl, signingIn: false, accounts: [], mail: [], settings: DEFAULT_SETTINGS, overrides: {}, view: 'person', unreadOnly: false, accountFilter: null, sorting: false,
+    ready: false, serverReady: !!deps.serverUrl, signingIn: false, accounts: [], mail: [], settings: savedSettings(), overrides: {}, view: 'person', unreadOnly: false, accountFilter: null, sorting: false,
     sync: { running: false, at: null, error: null }, online: true, waiting: 0, outbox: [], toast: null, alertsOn: false, serverSmart: null, sent: 0, storage: 'device',
     folders: [], foldersLoading: false, foldersError: null, folder: null, erasing: null, blocked: [], muted: [], left: [],
   };
@@ -820,7 +825,7 @@ export function createController(deps: Deps) {
 
   /** Where the text of a message that comes back from the outbox is kept: a draft that lives at Outlook and an answer have a place of their own, a new message is the one being written. */
   const placeOf = (it: OutboxItem): DraftOf | undefined => (!it.replyTo || it.kind === 'new' ? undefined : it.kind === 'draft' ? { account: it.account, id: it.replyTo } : answerPlace(it.kind, it.account, it.replyTo));
-  const textOf = (it: OutboxItem): Draft => ({ account: it.account, to: it.to.join(', '), cc: it.cc.join(', '), ...(it.bcc?.length ? { bcc: it.bcc.join(', ') } : {}), subject: it.subject, body: it.body, replyTo: it.replyTo, mode: it.kind, ...(it.kind === 'draft' && it.modified ? { modified: it.modified } : {}) });
+  const textOf = (it: OutboxItem): Draft => ({ account: it.account, to: it.to.join(', '), cc: it.cc.join(', '), ...(it.bcc?.length ? { bcc: it.bcc.join(', ') } : {}), subject: it.subject, body: it.body, replyTo: it.replyTo, mode: it.kind, ...(it.kind === 'draft' && it.modified ? { modified: it.modified } : {}), ...(it.exact || it.adds ? { filled: true } : {}) });
 
   /**
    * The message goes back to the editor, with its files, and the person is told why. Its half-made copy at Outlook is thrown away.
@@ -852,18 +857,20 @@ export function createController(deps: Deps) {
     return (await queue.pending()).some((o) => o.account === account && o.messageId === id && isMove(o.type));
   }
 
-  /** The people typed in the To field of an answer besides the one it is for (who wrote the message): Outlook already has that one. */
-  const moreThanSender = (it: OutboxItem, replyTo: string): string[] => {
+  /** Who an answer goes to besides the ones Outlook puts on it by itself (when that was not said: whoever wrote the message). */
+  const typedOn = (it: OutboxItem, replyTo: string): { to: string[]; cc: string[] } => {
     const key = mailKey(it.account, replyTo);
     const orig = state.mail.find((m) => m.key === key) ?? remote.get(key);
-    return it.to.filter((a) => a.toLowerCase() !== (orig?.fromAddress ?? it.to[0] ?? '').toLowerCase());
+    const has = new Set(it.adds ?? [(orig?.fromAddress ?? it.to[0] ?? '').toLowerCase()]);
+    const rest = (l: string[]) => l.filter((a) => !has.has(a.toLowerCase()));
+    return { to: rest(it.to), cc: it.adds ? rest(it.cc) : it.cc };
   };
 
   const outgoing = (it: OutboxItem, replyTo: string | undefined): Outgoing =>
     it.kind === 'draft' && replyTo ? { kind: 'draft', draftId: replyTo, subject: it.subject, body: it.body, to: it.to, cc: it.cc, ...(it.edited ? { edited: it.edited } : {}) }
     : it.kind === 'new' || it.kind === 'draft' || !replyTo ? { kind: 'new', subject: it.subject, body: it.body, to: it.to, cc: it.cc, bcc: it.bcc }
     : it.kind === 'forward' ? { kind: 'forward', replyTo, to: it.to, body: it.body, ...(it.subject ? { subject: it.subject } : {}), cc: it.cc, bcc: it.bcc }
-    : { kind: it.kind, replyTo, body: it.body, to: moreThanSender(it, replyTo), cc: it.cc, bcc: it.bcc };
+    : { kind: it.kind, replyTo, body: it.body, ...(it.exact ? { exact: true, to: it.to, cc: it.cc } : typedOn(it, replyTo)), bcc: it.bcc };
 
   async function putInOutbox(item: Omit<OutboxItem, 'id' | 'sendAt' | 'files' | 'attempts'>, files: OutFile[]): Promise<boolean> {
     const delay = state.settings.undoSend * 1000;
@@ -874,7 +881,7 @@ export function createController(deps: Deps) {
     if (files.length) {
       try { for (let i = 0; i < files.length; i++) await store.setMeta(outFileKey(it.account, it.id, i), files[i].bytes); } catch {
         await dropOutFiles(it);
-        toast('The files could not be kept on this phone (is the storage full?), so nothing was sent. Your message is still here.', undefined, 6000);
+        toast('The files could not be kept on this device (is the storage full?), so nothing was sent. Your message is still here.', undefined, 6000);
         return false;
       }
     }
@@ -925,7 +932,7 @@ export function createController(deps: Deps) {
         if (it.draft?.phase !== 'sending') {
           const loaded = await loadOutFiles(it);
           files = loaded.files;
-          if (loaded.lost.length) { await handBack(it, files, `${loaded.lost.join(', ')} ${loaded.lost.length > 1 ? 'are' : 'is'} no longer stored on this phone`, g); finished.add(it.id); continue; }
+          if (loaded.lost.length) { await handBack(it, files, `${loaded.lost.join(', ')} ${loaded.lost.length > 1 ? 'are' : 'is'} no longer stored on this device`, g); finished.add(it.id); continue; }
         }
         if (files.length) { toast(files.length === 1 ? 'Sending your file… keep Post open until it says Sent' : `Sending ${files.length} files… keep Post open until it says Sent`, undefined, SENDING_TOAST_MS); sendingToast = toastSeq; }
         answered = it.replyTo ? await currentId(it.account, it.replyTo) : undefined;
@@ -982,8 +989,7 @@ export function createController(deps: Deps) {
         const blocked = Array.isArray(savedBlocked) ? savedBlocked.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 120) : [];
         try { const x = JSON.parse(kv.get('post.sessions') ?? '[]'); sessions = Array.isArray(x) ? x.filter((y: Session) => y && typeof y.email === 'string' && typeof y.session === 'string') : []; } catch { sessions = []; }
         const cachedAccounts = ((await store.getMeta<AppAccount[]>('accounts')) ?? []).filter((a) => sessions.some((x) => x.email === a.email));
-        let settings = DEFAULT_SETTINGS;
-        try { settings = loadSettings(JSON.parse(kv.get('post.settings') ?? 'null')); } catch { /* defaults */ }
+        const settings = savedSettings();
         const savedMuted = await store.getMeta<unknown>('muted');
         const muted: Muted[] = Array.isArray(savedMuted) ? savedMuted.filter((x): x is Muted => !!x && typeof (x as Muted).key === 'string' && typeof (x as Muted).subject === 'string' && (x as Muted).key.length > 0 && (x as Muted).key.length <= 300).slice(-MUTED_MAX) : [];
         set({ settings, accounts: cachedAccounts, overrides, blocked, muted, left: loadLeft(await store.getMeta<unknown>('leftlog').catch(() => null)), signingIn: !!readPending() });
@@ -1001,7 +1007,7 @@ export function createController(deps: Deps) {
         // Still signed in: the mailboxes are listed as they were signed in until the server has been asked, so the sign-in screen does not flash up.
         set({
           accounts: sessions.map((x) => ({ id: x.id, email: x.email, label: x.label, mode: 'people', quiet: null, vips: [], subscription_expires_at: null, last_alert_at: null, needsSignIn: false })),
-          sync: { ...state.sync, error: 'Post could not read everything that is saved on this phone. It is reading your mail again.' },
+          sync: { ...state.sync, error: 'Post could not read everything that is saved on this device. It is reading your mail again.' },
         });
       }
       set({ ready: true });
@@ -1125,7 +1131,7 @@ export function createController(deps: Deps) {
             if (e instanceof ServerError && NEEDS_SIGN_IN.test(msg)) {
               set({ accounts: state.accounts.map((x) => (x.email === a.email ? { ...x, needsSignIn: true } : x)) });
             } else if (e instanceof ServerError && e.status === 0 || e instanceof GraphError && e.status === 0) {
-              set({ online: false }); error = 'No connection. Showing what is on this phone.';
+              set({ online: false }); error = 'No connection. Showing what is on this device.';
             } else { error = `${a.label}: ${msg}`; note('sync', e); }
           }
         }
@@ -1142,6 +1148,9 @@ export function createController(deps: Deps) {
       }
       void api.sortInBackground().then(() => api.autoTidy()).then(() => api.prefetchBodies()).catch((e) => note('tidy', e));
     },
+
+    /** The browser says that the connection is gone: say so at once, not first when the next read of the mail fails. Reading again clears it. */
+    lostConnection() { if (state.online) set({ online: false }); },
 
     /**
      * Reads every mailbox again from Outlook's side, as on the first day. What is waiting to be sent is kept. The cure for a phone that shows
@@ -1586,7 +1595,7 @@ export function createController(deps: Deps) {
         const addr = (r: any) => ({ name: String(r?.emailAddress?.name ?? ''), address: String(r?.emailAddress?.address ?? '') });
         body = {
           key: m.key, contentType: String(j?.body?.contentType).toLowerCase() === 'html' ? 'html' : 'text', content: String(j?.body?.content ?? ''),
-          to: (j?.toRecipients ?? []).map(addr), cc: (j?.ccRecipients ?? []).map(addr), attachments: [], ...l,
+          to: (j?.toRecipients ?? []).map(addr), cc: (j?.ccRecipients ?? []).map(addr), replyTo: (j?.replyTo ?? []).map(addr), attachments: [], ...l,
         };
       }
       // Kept on the phone for next time, unless it was archived while its text was coming. The phone refusing (storage full) must never keep the

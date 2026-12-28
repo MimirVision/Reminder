@@ -80,7 +80,7 @@ export interface AttachmentInfo { id: string; name: string; size: number; conten
 /** What goes out: a new message, an answer to one (`replyTo` is the message answered), or a forward of one. */
 export type Outgoing =
   | { kind: 'new'; subject: string; body: string; to: string[]; cc?: string[]; bcc?: string[] }
-  | { kind: 'reply' | 'replyAll'; replyTo: string; body: string; /** people added on top of the ones Outlook put on the answer */ to?: string[]; cc?: string[]; bcc?: string[] }
+  | { kind: 'reply' | 'replyAll'; replyTo: string; body: string; /** people added on top of the ones Outlook put on the answer */ to?: string[]; cc?: string[]; bcc?: string[]; /** these are all the people it goes to: whoever else Outlook put on it is taken off */ exact?: boolean }
   | { kind: 'forward'; replyTo: string; to: string[]; body: string; /** what it should be called (Outlook gives it "Fw: " and the old subject when this is not said) */ subject?: string; cc?: string[]; bcc?: string[] }
   /** A draft that is already at Outlook (made in another app, or left behind): what was changed (`edited`; everything when it is not said) is replaced by this, then it is sent. */
   | { kind: 'draft'; draftId: string; subject: string; body: string; to: string[]; cc?: string[]; edited?: DraftField[] };
@@ -325,6 +325,15 @@ export function createGraph(deps: GraphDeps) {
     if (Object.keys(patch).length) await request('PATCH', `/me/messages/${enc(id)}`, patch);
   }
 
+  /** Makes a draft Outlook made (an answer) go to these people and nobody else. The names Outlook has for them stay. Safe to repeat. */
+  async function setRecipients(id: string, f: { to?: string[]; cc?: string[]; bcc?: string[] }): Promise<void> {
+    const j = await request('GET', `/me/messages/${enc(id)}?$select=toRecipients,ccRecipients,bccRecipients`);
+    const named = new Map<string, any>();
+    for (const list of [j?.toRecipients, j?.ccRecipients, j?.bccRecipients]) for (const r of Array.isArray(list) ? list : []) named.set(String(r?.emailAddress?.address ?? '').toLowerCase(), { emailAddress: r.emailAddress });
+    const people = (l: string[] = []) => l.map((a) => named.get(a.toLowerCase()) ?? { emailAddress: { address: a } });
+    await request('PATCH', `/me/messages/${enc(id)}`, { toRecipients: people(f.to), ccRecipients: people(f.cc), bccRecipients: people(f.bcc) });
+  }
+
   /** Puts files on a draft that is already at Outlook: one that is on it already (the same name and size) is not added again, so this is safe to repeat. */
   async function addToDraft(id: string, files: OutFile[]): Promise<void> {
     const have = files.length ? await listed(id) : [];
@@ -406,7 +415,7 @@ export function createGraph(deps: GraphDeps) {
     },
 
     async getBody(id: string): Promise<any> {
-      return await request('GET', `/me/messages/${encodeURIComponent(id)}?$select=body,toRecipients,ccRecipients,hasAttachments`, undefined, { Prefer: 'outlook.body-content-type="html"' });
+      return await request('GET', `/me/messages/${encodeURIComponent(id)}?$select=body,toRecipients,ccRecipients,replyTo,hasAttachments`, undefined, { Prefer: 'outlook.body-content-type="html"' });
     },
 
     async getHeaders(id: string): Promise<{ name: string; value: string }[]> {
@@ -474,7 +483,8 @@ export function createGraph(deps: GraphDeps) {
       if (!id) { id = await makeDraft(msg); await saved?.({ id, phase: 'made' }); }
       else if (resume!.phase === 'made' && files.length) have = await listed(id);
       if (!(resume && resume.id === id && resume.phase === 'sending')) {
-        if (msg.kind !== 'new') await addRecipients(id, msg.kind === 'forward' ? { cc: msg.cc, bcc: msg.bcc } : msg); // (a forward has its To from the start)
+        if (msg.kind === 'forward') await addRecipients(id, { cc: msg.cc, bcc: msg.bcc }); // (it has its To from the start)
+        else if (msg.kind !== 'new') await (msg.exact ? setRecipients(id, msg) : addRecipients(id, msg));
         if (msg.kind === 'forward' && msg.subject) await request('PATCH', `/me/messages/${enc(id)}`, { subject: msg.subject });
         for (const f of files) if (!without(have, f)) await attachSafely(id, f);
         await saved?.({ id, phase: 'sending' });

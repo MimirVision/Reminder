@@ -1,7 +1,9 @@
+import { recipients } from './people.ts';
+
 // A last look at a message before it goes: the three slips people make most and cannot take back. Pure, so it is tested in Node.
 //   - the text talks about an attachment, and nothing is attached ("see the attached report")
 //   - there is no subject
-//   - an address in To, Cc or Bcc is cut off or misspelt, and would be left out (or sent to a stranger)
+//   - an address in To, Cc or Bcc is cut off or misspelt, or there is only a name, and it would be left out (or sent to a stranger)
 // Nothing here stops a message: the screen asks, and "Send anyway" always works.
 
 export interface SendIssue {
@@ -54,6 +56,12 @@ export function brokenAddresses(field: string): string[] {
   return out;
 }
 
+/** Names that were typed but never became an address ("Ola", with nobody picked from the list): nothing would be sent to them. */
+export function onlyNames(field: string): string[] {
+  const { list, rest } = recipients(field);
+  return [...list.filter((r) => !r.address).map((r) => r.raw), rest.trim()].filter((x) => x && !x.includes('@'));
+}
+
 // The domains people mistype most, and what they meant.
 const DOMAIN_FIXES: Record<string, string> = {
   'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gamil.com': 'gmail.com', 'gmil.com': 'gmail.com', 'gmaill.com': 'gmail.com',
@@ -82,10 +90,12 @@ export function checkBeforeSend(o: PrecheckInput): SendIssue[] {
   if (broken.length) {
     issues.push({ id: 'address', title: broken.length === 1 ? `“${broken[0]}” does not look like a whole address` : `${broken.length} addresses do not look whole: ${broken.slice(0, 3).map((b) => `“${b}”`).join(', ')}`, detail: 'It would be left out, and the message goes to the others only.' });
   }
+  const names = [o.to, o.cc ?? '', o.bcc ?? ''].flatMap(onlyNames);
+  if (names.length) issues.push({ id: 'address', title: `There is no address for ${names.length > 2 ? `${names.length} people` : names.map((n) => `“${n}”`).join(' and ')}`, detail: 'They would be left out, and the message goes to the others only.' });
   for (const [addr, fix] of likelyTypos(fields).slice(0, 2)) {
     issues.push({ id: 'address', title: `${addr}: did you mean @${fix}?`, detail: 'A message to a mistyped address goes to someone else, or nowhere.' });
   }
   if (!o.subject.trim() && o.mode !== 'reply' && o.mode !== 'replyAll') issues.push({ id: 'subject', title: 'There is no subject', detail: 'The person will see “(no subject)”.' });
-  if (o.mode !== 'forward' && o.files === 0 && (o.kept ?? 0) === 0 && mentionsAttachment(o.body)) issues.push({ id: 'attachment', title: 'The text mentions an attachment, but nothing is attached', detail: 'Tap the paperclip to add the file.' });
+  if (o.mode !== 'forward' && o.files === 0 && (o.kept ?? 0) === 0 && mentionsAttachment(o.body)) issues.push({ id: 'attachment', title: 'The text mentions an attachment, but nothing is attached', detail: 'Go back and tap Attach to add the file.' });
   return issues;
 }

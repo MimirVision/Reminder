@@ -1,19 +1,50 @@
-// Who to write to: the people suggested while an address is typed, found by any part of their name or address. Pure, so it is tested in Node.
+// Who to write to: the people in a To field, and the ones suggested while a name is typed, found by any part of their name or address. Pure, so it is tested in Node.
 
 export interface Person { address: string; name: string }
 
+// No "@" inside the parts and a length limit on each, so that a long pasted text (or "a@a@a@..." ) is read in one quick pass instead of freezing the page.
+const ADDRESS = '[^\\s,;<>()"@]{1,64}@[^\\s,;<>()"@]{1,255}\\.[^\\s,;<>()"@.]{1,63}';
+const ANY = new RegExp(ADDRESS, 'g'), ONE = new RegExp(ADDRESS);
+
+/** Every address in a field (or in any text), each once, in small letters: exactly who the message goes to. */
+export const addresses = (s: string): string[] => [...new Set((s.match(ANY) ?? []).map((x) => x.toLowerCase()))];
+
+/** Whether a text is one whole address and nothing else (with a name in front of it, `Maja <maja@x.no>`, too). */
+export const isWhole = (s: string): boolean => {
+  const t = s.trim().replace(/\.+$/, ''), open = t.indexOf('<');
+  const a = open < 0 ? t : /^<([^<>]*)>$/.exec(t.slice(open))?.[1].trim();
+  return !!a && ONE.exec(a)?.[0] === a;
+};
+
+/** One person in a field: as it was written, the address in it ('' when there is none, so it can be shown as not right) and the name that stood with it. */
+export interface Recipient { raw: string; address: string; name: string }
+
 /**
- * What is being typed at the end of a To field that may already hold people: the text after the last comma or semicolon, or after a whole address and
- * a space. `before` is everything that stays when a suggestion is picked. ("maja@x.no, ola han": before "maja@x.no, ", typed "ola han".)
+ * A To field taken apart: the people who are in it, and what is still being typed at the end. A comma, a semicolon or a new line ends a person, and so
+ * does a space after an address ("maja@x.no ola"); a comma inside quotes does not ("Berg, Maja" <maja@x.no>).
  */
-export function typing(value: string): { before: string; typed: string } {
-  let from = Math.max(value.lastIndexOf(','), value.lastIndexOf(';')) + 1;
-  // an address and a space also ends one person ("maja@x.no ola")
-  const rest = value.slice(from), at = rest.lastIndexOf('@');
-  if (at >= 0) { const gap = rest.slice(at).search(/\s/); if (gap > 0) from += at + gap + 1; }
-  const tail = value.slice(from), lead = tail.length - tail.trimStart().length;
-  return { before: value.slice(0, from + lead), typed: tail.trim() };
+export function recipients(value: string): { list: Recipient[]; rest: string } {
+  const list: Recipient[] = [];
+  const add = (part: string) => {
+    const raw = part.trim();
+    if (!raw) return;
+    const address = (ONE.exec(raw)?.[0] ?? '').toLowerCase(), open = raw.indexOf('<');
+    list.push({ raw, address, name: open > 0 ? raw.slice(0, open).replace(/"/g, '').trim() : '' });
+  };
+  const lastQuote = value.lastIndexOf('"');
+  let from = 0, at = false, quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '"' && (quoted || i < lastQuote)) quoted = !quoted;
+    else if (quoted) continue;
+    else if (ch === '@') at = true;
+    else if (ch === ',' || ch === ';' || ch === '\n' || (at && /\s/.test(ch))) { add(value.slice(from, i)); from = i + 1; at = false; }
+  }
+  return { list, rest: value.slice(from).trimStart() };
 }
+
+/** The field with these people in it and this text being typed after them: what `recipients` takes apart again. */
+export const joined = (people: readonly string[], rest = ''): string => people.map((p) => `${p}, `).join('') + rest;
 
 const fold = (s: string) => s.toLowerCase().replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/å/g, 'a').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const ROBOT = /^(?:no|not|do-?not|ikke)[-_.]?(?:reply|svar)|^(?:noreply|donotreply|mailer-daemon|bounce)/i;

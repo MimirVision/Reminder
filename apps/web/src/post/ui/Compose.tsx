@@ -1,22 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { answerGoesTo, answerPeople } from '../core/answer.ts';
 import { answerPlace, type Draft, type State } from '../core/controller.ts';
-import { MAX_OUT_TOTAL, addPicked, tileLabel, totalBytes, type Picked } from '../core/files.ts';
+import { MAX_OUT_TOTAL, addPicked, totalBytes, type Picked } from '../core/files.ts';
+import { FileTile } from './Attachments.tsx';
 import { fileSize } from '../core/format.ts';
 import { DRAFT_FIELDS, type AttachmentInfo, type DraftField, type OutFile } from '../core/graph.ts';
-import type { Person } from '../core/people.ts';
+import { addresses, type Person } from '../core/people.ts';
 import { checkBeforeSend, type SendIssue } from '../core/precheck.ts';
 import { TEXT_SCALE } from '../core/settings.ts';
-import { isMine } from '../core/threads.ts';
 import { mailKey, type MailBody } from '../core/types.ts';
 import { Icon, Sheet } from './ui.tsx';
 import { back, go, labelOf, useC } from './ctx.tsx';
 import { useKeyboardRoom } from './keyboard.ts';
 import { Original } from './Original.tsx';
 import { PeopleField } from './PeopleField.tsx';
-
-// No "@" inside the parts and a length limit on each, so that a long pasted text (or "a@a@a@..." ) is read in one quick pass instead of freezing the page.
-const EMAIL = /[^\s,;<>()"@]{1,64}@[^\s,;<>()"@]{1,255}\.[^\s,;<>()"@]{1,63}/g;
-const addresses = (s: string) => [...new Set((s.match(EMAIL) ?? []).map((x) => x.toLowerCase()))];
 
 type Parts = { to: string; cc: string; subject: string; text: string };
 /**
@@ -35,6 +32,8 @@ const differs = (now: Parts, b: Parts): DraftField[] => {
 /** Where the writing goes on: in front of the signature when the text ends with it, at the end otherwise. */
 const placeToWrite = (text: string, signature: string) => { const tail = signature ? `\n\n${signature}` : ''; return tail && text.endsWith(tail) ? text.length - tail.length : text.length; };
 const NOBODY: Person[] = [];
+/** The comma after the last person says nothing about who is in a field. */
+const tidy = (people: string) => people.replace(/[\s,;]+$/, '');
 
 /**
  * Writing. `mode: 'draft'` is a draft that is already at Outlook (made in another app, or left behind): it is opened as it is, edited, and sent
@@ -64,7 +63,11 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
   const [to, setTo] = useState('');
   const [cc, setCc] = useState('');
   const [showCc, setShowCc] = useState(false);
+  const [showBcc, setShowBcc] = useState(false);
   const [bccIn, setBccIn] = useState('');   // Bcc typed here (a draft from Outlook shows the Bcc it has, read only, in `bcc`)
+  // Who Outlook puts on an answer: they are put in the fields as soon as the message has been read (`filled`), where each of them can be taken out.
+  const goesTo = useMemo(() => (original && (mode === 'reply' || mode === 'replyAll') ? answerGoesTo(mode, original, body) : null), [original, mode, body]);
+  const [filled, setFilled] = useState(false);
   const [subject, setSubject] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -75,6 +78,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
   const [dragging, setDragging] = useState(false);
   const filesReady = useRef(false);   // the saved files have been looked at: only then may the draft's files be written
   const picker = useRef<HTMLInputElement>(null);
+  const added = useRef<HTMLDivElement>(null);     // the list of files under the text
   const writing = useRef<HTMLTextAreaElement>(null);
   const copy = useRef<HTMLDivElement>(null);       // the same words, unseen, under the text: they make the field as tall as what is in it, and tell where the cursor is
   const page = useRef<HTMLDivElement>(null);
@@ -135,7 +139,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     }
   };
   /** Whether anything differs from the draft as Outlook has it. */
-  const changed = () => { const b = base.current; return !!b && (to !== b.to || cc !== b.cc || subject !== b.subject || text !== b.text || files.length > 0); };
+  const changed = () => { const b = base.current; return !!b && (tidy(to) !== tidy(b.to) || tidy(cc) !== tidy(b.cc) || subject !== b.subject || text !== b.text || files.length > 0); };
   /** Which parts differ from the draft as Outlook has it: only those are written back. */
   const edited = (): DraftField[] => {
     const b = base.current;
@@ -171,7 +175,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     const writing = !!d && !!(d.to || d.cc || d.bcc || d.subject || d.body.trim());
     if (d && d.mode === mode && (mode === 'new' || d.replyTo === id) && (!filled || writing)) {
       if (filled) c.toast('You already have a message in progress. Finish or discard it first.');
-      setFrom(answering && account ? account : d.account); setTo(d.to); setCc(d.cc); setBccIn(d.bcc ?? ''); setShowCc(!!d.cc || !!d.bcc); setSubject(d.subject);
+      setFrom(answering && account ? account : d.account); setTo(d.to); setCc(d.cc); setBccIn(d.bcc ?? ''); setShowCc(!!d.cc || !!d.bcc); setShowBcc(!!d.bcc); setSubject(d.subject); setFilled(!!d.filled);
       startWith(d.body, placeToWrite(d.body, signature));
       void c.loadDraftFiles(slot).then((f) => { setFiles(f); filesReady.current = true; });
       return;
@@ -185,11 +189,19 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     }
     if (original) {
       setSubject(`${mode === 'forward' ? 'Fwd' : 'Re'}: ${original.subject.replace(/^(re|fw|fwd|sv|vs):\s*/i, '')}`);
-      // Answering something you wrote yourself goes to the people you wrote it to, not to you.
-      if (mode !== 'forward') { if (isMine(original)) void c.openBody(original).then((b) => setTo((cur) => cur || b.to.map((r) => r.address).join(', '))).catch(() => {}); else setTo(original.fromAddress); }
+      if (goesTo) setTo(goesTo.to.join(', ')); // whoever wrote it, until more is known (below)
       startWith(sig, 0);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The message that is being answered has been read: everyone the answer goes to is put in the fields, once. What was typed before that stays.
+  useEffect(() => {
+    if (!goesTo || !body || filled) return;
+    setFilled(true);
+    const first = original!.fromAddress.toLowerCase(), typed = addresses(to).filter((a) => a !== first);
+    if (mode === 'reply' && to.trim() && !addresses(to).includes(first)) return; // somebody else was chosen already
+    setTo([...goesTo.to, ...typed.filter((a) => !goesTo.to.includes(a))].join(', '));
+    if (goesTo.cc.length) { setCc([...goesTo.cc, ...addresses(cc).filter((a) => !goesTo.cc.includes(a))].join(', ')); setShowCc(true); }
+  }, [body, filled]); // eslint-disable-line react-hooks/exhaustive-deps
   // The cursor starts where the writing does (above the signature, not below it). Once: from then on it is where the person puts it.
   useLayoutEffect(() => {
     const at = startAt.current;
@@ -214,7 +226,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
       if (!changed()) { if (c.loadDraft(slot)) keep(null); return; }
     }
     // (Sent, saved or left in the meantime: nothing is kept then, or what was just sent would come back as a draft.)
-    const save = () => { unkept.current = null; if (!sent.current) keep({ account: from, to, cc, ...(bccIn.trim() ? { bcc: bccIn } : {}), subject, body: text, replyTo: id, mode, ...(mode === 'draft' && base.current ? { modified: base.current.modified } : {}) }); };
+    const save = () => { unkept.current = null; if (!sent.current) keep({ account: from, to, cc, ...(bccIn.trim() ? { bcc: bccIn } : {}), subject, body: text, replyTo: id, mode, ...(filled ? { filled: true } : {}), ...(mode === 'draft' && base.current ? { modified: base.current.modified } : {}) }); };
     unkept.current = save;
     const t = setTimeout(save, 800);
     return () => clearTimeout(t);
@@ -231,7 +243,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
   useEffect(() => {
     if (sent.current || !filesReady.current) return;
     if (mode !== 'new' && !slot) return;
-    void c.saveDraftFiles(files, slot).then((ok) => { if (!ok) setProblems(['These files could not be saved on this phone for later. Send the message before you close Post.']); });
+    void c.saveDraftFiles(files, slot).then((ok) => { if (!ok) setProblems(['These files could not be saved on this device for later. Send the message before you close Post.']); });
   }, [files]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Files from the picker, a drop or a paste. Whatever cannot be added is said, and the rest is added. */
@@ -250,13 +262,15 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     return [people, inbox(true), inbox(false)];
   }, [people, s.mail]);
   const taken = useMemo(() => new Set([...addresses(to), ...addresses(cc), ...addresses(bccIn)]), [to, cc, bccIn]);
-  // "Reply all" goes to everyone who got the message; Outlook adds them, so they are shown here and cannot be changed.
-  const others = useMemo(() => {
-    if (mode !== 'replyAll' || !body || !original) return [];
-    const skip = new Set([original.account.toLowerCase(), original.fromAddress.toLowerCase(), '']), names = new Map<string, string>();
-    for (const x of [...body.to, ...body.cc]) { const a = x.address.toLowerCase(); if (!skip.has(a) && !names.has(a)) names.set(a, x.name.trim() || x.address); }
-    return [...names.values()];
-  }, [mode, body, original]);
+  // The name on a tag in the To field: what the message being answered and the people above call that address. A name that is itself an address says who it goes to and could be a lie: not used.
+  const names = useMemo(() => {
+    const known = new Map<string, string>();
+    const add = (address: string, name: string) => { const a = address.trim().toLowerCase(), n = name.trim(); if (a && n && !n.includes('@') && !known.has(a)) known.set(a, n); };
+    if (original) add(original.fromAddress, original.fromName);
+    for (const x of body ? [...body.to, ...body.cc] : []) add(x.address, x.name);
+    for (const l of lists) for (const p of l) add(p.address, p.name);
+    return known;
+  }, [original, body, lists]);
 
   /** Puts a quick reply into the text where the cursor is (at the end when it has not been in the text). */
   const insert = (t: string) => {
@@ -270,11 +284,11 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     setTimeout(() => { el?.focus(); el?.setSelectionRange(pos, pos); reveal(); }, 0);
   };
 
-  const rcpt = addresses(to);
+  const rcpt = addresses(to), ccs = addresses(cc);
   const said = text.trim() === (s.settings.signature ?? '').trim() ? '' : text.trim(); // a signature alone says nothing
-  const canSend = !busy && !!from && (mode === 'reply' || mode === 'replyAll' ? !!id && (said.length > 0 || files.length > 0)
+  const canSend = !busy && !!from && (mode === 'reply' || mode === 'replyAll' ? !!id && (rcpt.length > 0 || ccs.length > 0 || !original) && (said.length > 0 || files.length > 0)
     : mode === 'forward' ? !!id && rcpt.length > 0
-      : mode === 'draft' ? loaded.state === 'ready' && !conflict && !!id && (rcpt.length > 0 || addresses(cc).length > 0 || bcc.length > 0) && (said.length > 0 || subject.trim().length > 0 || files.length > 0 || kept.length > 0)
+      : mode === 'draft' ? loaded.state === 'ready' && !conflict && !!id && (rcpt.length > 0 || ccs.length > 0 || bcc.length > 0) && (said.length > 0 || subject.trim().length > 0 || files.length > 0 || kept.length > 0)
         : rcpt.length > 0 && (said.length > 0 || subject.trim().length > 0 || files.length > 0));
   /** The Send button: a last look first (a forgotten attachment, no subject, a cut-off address), then the message goes. */
   const ask = () => {
@@ -288,7 +302,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
   const send = async () => {
     setBusy(true);
     sent.current = true;
-    const ok = await c.send({ account: from, kind: mode, to: rcpt, cc: addresses(cc), ...(mode !== 'draft' && addresses(bccIn).length ? { bcc: addresses(bccIn) } : {}), subject: subject.trim(), body: text, replyTo: id, ...(mode === 'draft' ? { edited: edited(), ...(base.current ? { modified: base.current.modified } : {}) } : {}) }, files);
+    const ok = await c.send({ account: from, kind: mode, to: rcpt, cc: ccs, ...(mode !== 'draft' && addresses(bccIn).length ? { bcc: addresses(bccIn) } : {}), subject: subject.trim(), body: text, replyTo: id, ...(original && goesTo ? answerPeople(mode as 'reply' | 'replyAll', original, goesTo, { to: rcpt, cc: ccs }, filled) : {}), ...(mode === 'draft' ? { edited: edited(), ...(base.current ? { modified: base.current.modified } : {}) } : {}) }, files);
     if (ok) {
       back();
       // Answering a conversation that is in the inbox archives it too, when that is what was asked for (it can be undone like any archive).
@@ -300,7 +314,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     if (!slot) return;
     setBusy(true); setSaveError(null);
     try {
-      await c.saveDraftEdits(slot.account, slot.id, { subject: subject.trim(), body: text, to: rcpt, cc: addresses(cc), edited: edited() }, files);
+      await c.saveDraftEdits(slot.account, slot.id, { subject: subject.trim(), body: text, to: rcpt, cc: ccs, edited: edited() }, files);
       sent.current = true; keep(null);
       back();
     } catch (e) { setBusy(false); setSaveError(e instanceof Error && e.message ? e.message : 'Outlook would not take the changes.'); }
@@ -319,17 +333,16 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
     <div ref={page} className={`pg writing${answering ? ' answering' : ''}${keyboard ? ' kb' : ''}`} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canSend) { e.preventDefault(); ask(); } }} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={dropped}>
       <div className="nav">
         <button className="cancel" onClick={cancel}>Cancel</button>
-        <span className="sp" style={{ textAlign: 'center' }}><h1 className="h3 nav-title">{heading}</h1></span>
-        <button type="button" className="btn att" aria-label={files.length ? `Attach more files (${files.length} attached)` : 'Attach files'} onClick={() => picker.current?.click()}><Icon n="paperclip" />{files.length > 0 && <span className="cnt" aria-hidden="true">{files.length}</span>}</button>
+        <h1 className="h3 nav-title">{heading}</h1>
         <button className="send" disabled={!canSend} onClick={ask}><Icon n="send" size={18} />Send</button>
       </div>
       <div className="scroll" ref={scroller}>
-        {mode === 'draft' && loaded.state === 'loading' && <div role="status" aria-label="Opening the draft" style={{ padding: '18px 20px' }}><span className="sk-l" style={{ width: '40%' }} /><span className="sk-l" style={{ width: '85%' }} /><span className="sk-l" style={{ width: '70%' }} /><span className="sk-l" style={{ width: '60%' }} /></div>}
+        {mode === 'draft' && loaded.state === 'loading' && <div className="skel" role="status" aria-label="Opening the draft"><span className="sk-l" style={{ width: '40%' }} /><span className="sk-l" style={{ width: '85%' }} /><span className="sk-l" style={{ width: '70%' }} /><span className="sk-l" style={{ width: '60%' }} /></div>}
         {mode === 'draft' && loaded.state === 'failed' && (
           <div className="empty">
             <span className="big">{loaded.error === 'This message has already been sent.' ? 'Already sent' : 'Could not open this draft'}</span>
             {loaded.error}
-            <div style={{ marginTop: 14, display: 'flex', gap: 18, justifyContent: 'center' }}>
+            <div className="ways">
               {loaded.error !== 'This message has already been sent.' && <button className="link" onClick={() => void openDraft()}>Try again</button>}
               <button className="link" onClick={() => back()}>Back</button>
             </div>
@@ -341,11 +354,11 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
             {/* An answer goes from the mailbox the message is in, and a draft from the one it is in: only a new message can choose. */}
             {s.accounts.length > 1 && (mode === 'new'
               ? <div className="f"><span className="k">From</span><select aria-label="Send from" value={from} onChange={(e) => setFrom(e.target.value)}>{s.accounts.map((a) => <option key={a.email} value={a.email}>{a.label} · {a.email}</option>)}</select><Icon n="down" /></div>
-              : <div className="f slim"><span className="k">From</span><span className="ro">{labelOf(s, from)} · {from}</span></div>)}
-            <PeopleField label="To" value={to} onChange={setTo} lists={lists} taken={taken} placeholder={mode === 'new' ? 'Name or address' : ''} autoFocus={fresh && !fill?.to}>{!showCc && <button className="link" onClick={() => setShowCc(true)} style={{ minHeight: 44 }}>{mode === 'draft' ? 'Cc' : 'Cc/Bcc'}</button>}</PeopleField>
-            {others.length > 0 && <div className="f slim"><span className="k">And to</span><span className="ro">{others.join(', ')}</span></div>}
-            {showCc && <PeopleField label="Cc" value={cc} onChange={setCc} lists={lists} taken={taken} />}
-            {showCc && mode !== 'draft' && <PeopleField label="Bcc" value={bccIn} onChange={setBccIn} lists={lists} taken={taken} />}
+              : <div className="f slim"><span className="k">From</span><span className="ro cut">{labelOf(s, from)} · {from}</span></div>)}
+            <PeopleField label="To" value={to} onChange={setTo} lists={lists} names={names} taken={taken} fixed={mode === 'replyAll' && !filled ? original?.fromAddress.toLowerCase() : undefined} placeholder={mode === 'new' ? 'Name or address' : ''} autoFocus={fresh && !fill?.to}>{!showCc && <button className="link" onClick={() => { setShowCc(true); setShowBcc(true); }}>{mode === 'draft' ? 'Cc' : 'Cc/Bcc'}</button>}</PeopleField>
+            {mode === 'replyAll' && bodyFailed && !filled && <div className="f slim"><span className="k">And to</span><span className="ro">Everyone else who got it</span></div>}
+            {showCc && <PeopleField label="Cc" value={cc} onChange={setCc} lists={lists} names={names} taken={taken}>{!showBcc && mode !== 'draft' && <button className="link" onClick={() => setShowBcc(true)}>Bcc</button>}</PeopleField>}
+            {showBcc && mode !== 'draft' && <PeopleField label="Bcc" value={bccIn} onChange={setBccIn} lists={lists} names={names} taken={taken} />}
             {bcc.length > 0 && <div className="f slim"><span className="k">Bcc</span><span className="ro" aria-label={`Bcc: ${bcc.join(', ')}`}>{bcc.join(', ')}</span></div>}
             {/* The subject of an answer cannot be changed; it is above the message that is shown under the text. */}
             {mode !== 'reply' && mode !== 'replyAll' && <div className="f"><span className="k">Subject</span><input aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} enterKeyHint="next" onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); writing.current?.focus(); } }} /></div>}
@@ -358,17 +371,17 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
             <div className="files out" role="list" aria-label="Files already on this draft">
               {kept.map((f) => (
                 <div key={f.id} role="listitem" className="file">
-                  <span className="fi">{tileLabel(f.name)}</span>
+                  <FileTile name={f.name} />
                   <span className="fn"><b>{f.name}</b><span>{fileSize(f.size)} · already on the draft</span></span>
                 </div>
               ))}
             </div>
           )}
           {files.length > 0 && (
-            <div className="files out" role="list" aria-label="Files to send">
+            <div ref={added} className="files out" role="list" aria-label="Files to send">
               {files.map((f, i) => (
                 <div key={`${f.name}-${i}`} role="listitem" className="file">
-                  <span className="fi">{tileLabel(f.name)}</span>
+                  <FileTile name={f.name} />
                   <span className="fn"><b>{f.name}</b><span>{fileSize(f.bytes.byteLength)}</span></span>
                   <button type="button" className="rm" aria-label={`Remove ${f.name}`} onClick={() => { setFiles(files.filter((_, j) => j !== i)); setProblems([]); }}><Icon n="x" size={18} /></button>
                 </div>
@@ -376,21 +389,24 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
             </div>
           )}
           {problems.map((p) => <p key={p} className="note warn" role="alert">{p}</p>)}
-          <div className="attach">
-            <input ref={picker} type="file" multiple hidden aria-label="Choose files to attach" onChange={(e) => { void attach(e.target.files ?? []); e.target.value = ''; }} />
-            <button type="button" className="attach-btn" onClick={() => picker.current?.click()}><Icon n="paperclip" size={20} />Attach files</button>
-            {s.settings.snippets.length > 0 && <button type="button" className="attach-btn" onClick={() => setSnips(true)}><Icon n="reply" size={20} />Quick reply</button>}
-            {files.length > 0 && <span className="attach-total">{files.length === 1 ? '1 file' : `${files.length} files`} · {fileSize(total)} of {fileSize(MAX_OUT_TOTAL)}</span>}
-          </div>
         </div>
         {original && answering && <Original s={s} m={original} body={body} failed={bodyFailed} forward={mode === 'forward'} />}
-        {mode === 'draft' && <p className="note">This draft is kept in Outlook. If you change its text, Post saves it as plain text, so formatting and pictures in the text are lost; files already on it stay on it. What you change is kept on this phone until you send it or save it.</p>}
-        {mode === 'new' && !s.accounts.length && <button className="cta" style={{ margin: 16, width: 'calc(100% - 32px)', flex: 'none' }} onClick={() => go({ name: 'accounts' })}>Add an account first</button>}
+        {mode === 'draft' && <p className="note">This draft is in Outlook. If you change its text it becomes plain text: formatting and pictures in it are lost, files stay on it. Your changes are kept on this device until you send or save them.</p>}
+        {mode === 'new' && !s.accounts.length && <button className="cta" onClick={() => go({ name: 'accounts' })}>Add an account first</button>}
         </>}
       </div>
+      {/* What can be added stays in view under the text (right above the keyboard), however long the text or the message under it is. */}
+      {(mode !== 'draft' || loaded.state === 'ready') && (
+        <div className="adds" role="toolbar" aria-label="Add to the message">
+          <input ref={picker} type="file" multiple hidden aria-label="Choose files to attach" onChange={(e) => { void attach(e.target.files ?? []); e.target.value = ''; }} />
+          <button type="button" onClick={() => picker.current?.click()}><Icon n="paperclip" size={20} />Attach</button>
+          {s.settings.snippets.length > 0 && <button type="button" onClick={() => setSnips(true)}><Icon n="bolt" size={20} />Quick reply</button>}
+          {files.length > 0 && <button type="button" className="total" aria-label={`${files.length === 1 ? '1 file' : `${files.length} files`}, ${fileSize(total)} of at most ${fileSize(MAX_OUT_TOTAL)}. Show`} onClick={() => added.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}>{files.length === 1 ? '1 file' : `${files.length} files`}<span> · {fileSize(total)}</span></button>}
+        </div>
+      )}
       {dragging && <div className="dropzone" aria-hidden="true"><Icon n="paperclip" size={34} />Drop files to attach them</div>}
       {leaving && (
-        <Sheet title="Keep your changes?" onClose={() => { if (!busy) setLeaving(false); }}>
+        <Sheet title="Keep your changes?" must={busy} onClose={() => setLeaving(false)}>
           <div className="card">
             <button className="it" disabled={busy} onClick={() => void saveAndLeave()}><span className="ico"><Icon n="check" /></span><span className="rw">Save to the draft<small>The draft stays in Outlook with your changes</small></span></button>
             <button className="it danger" disabled={busy} onClick={discardAndLeave}><span className="ico"><Icon n="trash" /></span><span className="rw">Throw the changes away<small>The draft stays in Outlook as it was</small></span></button>
@@ -413,7 +429,7 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
       {snips && (
         <Sheet title="Quick reply" onClose={() => setSnips(false)} action={<button className="link" onClick={() => { setSnips(false); go({ name: 'settings', page: 'snippets' }); }}>Edit</button>}>
           <div className="card">
-            {s.settings.snippets.map((x) => <button key={x.name} className="it" onClick={() => insert(x.text)}><span className="ico"><Icon n="reply" /></span><span className="rw">{x.name}<small className="snip-t">{x.text}</small></span></button>)}
+            {s.settings.snippets.map((x) => <button key={x.name} className="it" onClick={() => insert(x.text)}><span className="ico"><Icon n="bolt" /></span><span className="rw">{x.name}<small className="snip-t">{x.text}</small></span></button>)}
           </div>
         </Sheet>
       )}
@@ -422,17 +438,17 @@ export function Compose({ s, mode, account, id, fill }: { s: State; mode: 'new' 
           <div className="card">
             {slips.map((x) => <div key={x.title} className="it"><span className="ico warnico"><Icon n="warn" /></span><span className="rw">{x.title}<small>{x.detail}</small></span></div>)}
           </div>
-          <div className="btns" style={{ marginTop: 14 }}>
+          <div className="btns">
             <button className="p" onClick={() => setSlips(null)}>Go back</button>
             <button className="q" onClick={() => { setSlips(null); void send(); }}>Send anyway</button>
           </div>
         </Sheet>
       )}
       {conflict && (
-        <Sheet title="Draft changed in Outlook" onClose={() => {}}>
-          <p className="note" style={{ marginTop: 0 }}>You changed this draft on this phone and left without saving. Since then it has been changed somewhere else too. Which one do you want to go on with?</p>
+        <Sheet title="Draft changed in Outlook" must onClose={() => {}}>
+          <p className="note">You changed this draft on this device and left without saving. Since then it has been changed somewhere else too. Which one do you want to go on with?</p>
           <div className="card">
-            <button className="it" onClick={useOutlookVersion}><span className="ico"><Icon n="refresh" /></span><span className="rw">Use the one in Outlook<small>The changes you made on this phone are thrown away</small></span></button>
+            <button className="it" onClick={useOutlookVersion}><span className="ico"><Icon n="refresh" /></span><span className="rw">Use the one in Outlook<small>The changes you made on this device are thrown away</small></span></button>
             <button className="it" onClick={keepMine}><span className="ico"><Icon n="edit" /></span><span className="rw">Keep my changes<small>Everything you see here replaces the draft in Outlook when you send or save</small></span></button>
           </div>
         </Sheet>

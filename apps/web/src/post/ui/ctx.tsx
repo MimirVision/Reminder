@@ -63,6 +63,9 @@ export function useBadge(s: State) {
 
 export const labelOf = (s: State, email: string) => s.accounts.find((a) => a.email === email)?.label ?? email;
 
+/** Whose mail the lists show now: every mailbox, the one that was picked, or the only one there is. */
+export const scopeOf = (s: State): string => (s.accountFilter ? labelOf(s, s.accountFilter) : s.accounts.length > 1 ? 'All accounts' : s.accounts[0]?.label ?? 'No account');
+
 /** Whether a media query matches now, and again whenever it changes. */
 export function useMedia(query: string): boolean {
   const q = typeof matchMedia === 'function' ? matchMedia(query) : null;

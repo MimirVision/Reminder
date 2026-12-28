@@ -32,7 +32,7 @@ test('what needs a look is named plainly, the worst first', () => {
     outbox: [item(NOW - 5 * 60_000)],
   }, { storage: { kind: 'memory', reopened: 1, lastError: 'cannot open' } }));
   assert.deepEqual(f.map((x) => x.level), ['bad', 'bad', 'bad', 'bad', 'warn']);
-  assert.deepEqual(f.slice(0, 4).map((x) => x.title), ['Work needs you to sign in again', 'Post cannot save on this phone right now', 'A message has been waiting to be sent for 5 min', 'The last read of your mail failed']);
+  assert.deepEqual(f.slice(0, 4).map((x) => x.title), ['Work needs you to sign in again', 'Post cannot save on this device right now', 'A message has been waiting to be sent for 5 min', 'The last read of your mail failed']);
   assert.match(f[4].title, /Mail was last read 40 min ago/);
   // what waits is not counted twice: a message that is overdue already says it
   assert.equal(f.some((x) => /waiting to go to Outlook/.test(x.title)), false);
@@ -50,13 +50,13 @@ test('a phone that is nearly out of room, and problems written down lately, are 
 });
 
 test('the report says what is going on, and carries nothing from inside a message or any address', () => {
-  const text = healthReport(base({ waiting: 1, outbox: [item(NOW - 3 * 60_000)], sync: { running: false, at: NOW - 120_000, error: 'No connection. Showing what is on this phone.' } }, { problems: [{ at: NOW - 100_000, kind: 'send', text: 'GraphError: The recipient [address] is invalid', count: 2 }] }));
+  const text = healthReport(base({ waiting: 1, outbox: [item(NOW - 3 * 60_000)], sync: { running: false, at: NOW - 120_000, error: 'No connection. Showing what is on this device.' } }, { problems: [{ at: NOW - 100_000, kind: 'send', text: 'GraphError: The recipient [address] is invalid', count: 2 }] }));
   assert.match(text, /^Post problem report\nTime: 2026-10-06 12:00:00 UTC\nVersion: abc123\nOpened as: Home Screen app/);
   assert.match(text, /Connection: online/);
   assert.match(text, /Mailboxes: 1 \(signed in\)/);
   assert.match(text, /Last read of mail: 2 min ago; error: No connection/);
   assert.match(text, /Messages waiting to be sent: 1 \(longest overdue 3 min\)/);
-  assert.match(text, /Storage: saved on this phone/);
+  assert.match(text, /Storage: saved on this device/);
   assert.match(text, /Room: 12 MB of 900 MB; kept/);
   assert.match(text, /Needs a look: A message has been waiting to be sent for 3 min/);
   assert.match(text, / send x2: GraphError: The recipient \[address\] is invalid/);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { State } from '../core/controller.ts';
 import { neverOpened, rate, subscriptions, type Subscription } from '../core/subscriptions.ts';
 import { parseUnsubscribe, type Unsub } from '../core/unsubscribe.ts';
-import { Avatar, Icon, Seg, Sheet } from './ui.tsx';
+import { Avatar, EmptyIcon, Icon, Item, Page, Seg, Sheet } from './ui.tsx';
 import { BlockSheet, SweepSheet } from './SenderSheets.tsx';
 import { go, useC, useNow } from './ctx.tsx';
 
@@ -29,16 +29,14 @@ export function Subscriptions({ s }: { s: State }) {
   const total = all.reduce((n, x) => n + x.count, 0);
   const picked = open ? all.find((x) => x.key === open) ?? null : null;
   return (
-    <div className="pg">
-      <div className="nav"><button className="back" onClick={() => go({ name: 'settings', page: '' })}><Icon n="back" />Settings</button></div>
-      <div className="ttl"><h1 className="h1">Subscriptions</h1></div>
-      <div className="scroll">
+    <>
+      <Page title="Subscriptions" back="Settings" onBack={() => go({ name: 'settings', page: '' })}>
         {all.length ? (
           <>
-            <p className="note" style={{ marginTop: 8 }}>{all.length} sender{all.length > 1 ? 's' : ''} of newsletters and offers have {mails(total)} in your inbox on this phone. Tap one to sweep, unsubscribe or block. Mail from people is never listed.</p>
-            <div className="panel" style={{ marginTop: 12 }}><Seg label="Show" value={show} options={[['most', 'Most mail'], ['never', `Never opened${quiet.length ? ` (${quiet.length})` : ''}`]]} onChange={(v) => { setShow(v); setLimit(PAGE); }} /></div>
+            <p className="note">{all.length} sender{all.length > 1 ? 's' : ''} of newsletters and offers {all.length > 1 ? 'have' : 'has'} {mails(total)} in your inbox on this device. Tap one to sweep, unsubscribe or block. Mail from people is never listed.</p>
+            <div className="panel"><Seg label="Show" value={show} options={[['most', 'Most mail'], ['never', `Never opened${quiet.length ? ` (${quiet.length})` : ''}`]]} onChange={(v) => { setShow(v); setLimit(PAGE); }} /></div>
             {list.length ? (
-              <div className="card" style={{ marginTop: 12 }}>
+              <div className="card">
                 {list.slice(0, limit).map((x) => (
                   <button key={x.key} className="it subrow" onClick={() => setOpen(x.key)} aria-label={`${x.name}, ${mails(x.count)}`}>
                     <Avatar m={x.newest} />
@@ -46,16 +44,16 @@ export function Subscriptions({ s }: { s: State }) {
                     <span className="v"><Icon n="chev" /></span>
                   </button>
                 ))}
-                {list.length > limit && <button className="it" onClick={() => setLimit(limit + PAGE)}>Show more<span className="v">{list.length - limit} left</span></button>}
+                {list.length > limit && <Item label="Show more" value={`${list.length - limit} left`} end="down" onClick={() => setLimit(limit + PAGE)} />}
               </div>
             ) : <p className="note">{show === 'never' ? 'Every sender here has at least one mail you opened.' : 'Nobody to show.'}</p>}
             {show === 'never' && quiet.length > 0 && <p className="note">Senders with two or more mails where you have not opened a single one: the likeliest to be worth leaving.</p>}
+            <p className="note">Counts cover the inbox on this device (the last 45 days), not all of Outlook. Sweep and Block can be undone; Unsubscribe is up to the sender and cannot.</p>
           </>
-        ) : <p className="note" style={{ marginTop: 8 }}>No newsletters or offers in your inbox on this phone right now. Senders appear here once their mail piles up.</p>}
-        <p className="note">Counts cover the inbox on this phone (the last 45 days), not all of Outlook. Sweep and Block can be undone; Unsubscribe is up to the sender and cannot.</p>
-      </div>
+        ) : <div className="empty"><EmptyIcon n="mail" /><span className="big">No newsletters or offers</span>Their senders are listed here once their mail piles up in your inbox, to sweep, unsubscribe or block.</div>}
+      </Page>
       {picked && <SubscriptionSheet s={s} x={picked} onClose={() => setOpen(null)} />}
-    </div>
+    </>
   );
 }
 

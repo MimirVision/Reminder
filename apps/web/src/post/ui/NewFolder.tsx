@@ -37,26 +37,24 @@ export function NewFolderSheet({ s, account, parent, items, rows, onClose, onMad
   };
   return (
     <Sheet title={items?.length ? 'Move to a new folder' : 'New folder'} onClose={onClose}>
-      <div className="card" style={{ padding: 12 }}>
-        <label className="lbl" htmlFor="nf-name" style={{ margin: '0 0 6px' }}>Name</label>
-        <input id="nf-name" ref={field} className="field" style={{ height: 48 }} value={name} maxLength={200} placeholder="For example Customers" autoCapitalize="sentences" enterKeyHint="done" onChange={(e) => { setName(e.target.value); setError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} />
+      <div className="card form">
+        <label className="lbl" htmlFor="nf-name">Name</label>
+        <input id="nf-name" ref={field} className="field" value={name} maxLength={200} placeholder="For example Customers" autoCapitalize="sentences" enterKeyHint="done" onChange={(e) => { setName(e.target.value); setError(''); }} onKeyDown={(e) => { if (e.key === 'Enter') void go(); }} />
         {!fixed && accounts.length > 1 && (
           <>
-            <label className="lbl" htmlFor="nf-who" style={{ margin: '14px 0 6px' }}>In mailbox</label>
-            <select id="nf-who" className="field" style={{ height: 48 }} value={who} onChange={(e) => setWho(e.target.value)}>{accounts.map((a) => <option key={a.email} value={a.email}>{labelOf(s, a.email)}</option>)}</select>
+            <label className="lbl" htmlFor="nf-who">In mailbox</label>
+            <select id="nf-who" className="field" value={who} onChange={(e) => setWho(e.target.value)}>{accounts.map((a) => <option key={a.email} value={a.email}>{labelOf(s, a.email)}</option>)}</select>
           </>
         )}
-        <label className="lbl" htmlFor="nf-in" style={{ margin: '14px 0 6px' }}>Put it</label>
-        <select id="nf-in" className="field" style={{ height: 48 }} value={where} onChange={(e) => setWhere(e.target.value)}>
+        <label className="lbl" htmlFor="nf-in">Put it</label>
+        <select id="nf-in" className="field" value={where} onChange={(e) => setWhere(e.target.value)}>
           <option value="">At the top, next to Inbox</option>
           <option value="inbox">Inside Inbox</option>
           {parents.map((f) => <option key={f.id} value={f.id}>Inside {f.where ? `${f.where} / ` : ''}{f.name}</option>)}
         </select>
       </div>
-      {error && <p className="note" role="alert" style={{ color: 'var(--bad)' }}>{error}</p>}
-      <div className="card" style={{ marginTop: 12 }}>
-        <button className="it" disabled={!name.trim() || busy || !who} onClick={() => void go()}><span className="rw"><b>{busy ? 'Making…' : n > 0 ? `Make folder and move ${n === 1 ? 'the message' : `${n} messages`}` : 'Make folder'}</b></span></button>
-      </div>
+      {error && <p className="note bad" role="alert">{error}</p>}
+      <button className="cta" disabled={!name.trim() || busy || !who} onClick={() => void go()}>{busy ? 'Making…' : n > 0 ? `Make folder and move ${n === 1 ? 'the message' : `${n} messages`}` : 'Make folder'}</button>
       <p className="note">Folders are made in Outlook itself, so they show up in Outlook and on your other devices too.</p>
     </Sheet>
   );

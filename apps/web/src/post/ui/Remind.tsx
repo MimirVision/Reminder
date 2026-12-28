@@ -22,10 +22,10 @@ export function RemindSheet({ m, preview, onClose }: { m: Mail; preview: string;
   const link = `${location.origin}/?share=1&text=${encodeURIComponent(text)}`;
   return (
     <Sheet title="Remind me" onClose={onClose}>
-      {found && <div className="bn bn-ok" style={{ margin: '0 0 12px' }}><Icon n="clock" size={18} /><div><b>Date found</b>{when}</div></div>}
-      <label className="lbl" htmlFor="rm-title" style={{ marginTop: 4 }}>To-do</label>
+      {found && <div className="bn bn-ok"><Icon n="clock" size={18} /><div><b>Date found</b>{when}</div></div>}
+      <label className="lbl" htmlFor="rm-title">To-do</label>
       <input id="rm-title" className="field" value={title} onChange={(e) => setTitle(e.target.value)} />
-      <a className="cta" style={{ marginTop: 14, textDecoration: 'none' }} href={link} target="_blank" rel="noopener" onClick={onClose}>Add to Home Memory</a>
+      <a className="cta" href={link} target="_blank" rel="noopener" onClick={onClose}>Add to Home Memory</a>
       <button className="alt" onClick={() => { void navigator.clipboard?.writeText(text).then(() => c.toast('Copied. Paste it in Home Memory’s add bar.')); onClose(); }}><Icon n="copy" size={18} /> Copy the text instead</button>
       <p className="note">Home Memory opens with this filled in. If it asks you to sign in first, do that once and tap the link again.</p>
     </Sheet>

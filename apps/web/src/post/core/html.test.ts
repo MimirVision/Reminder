@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLANK_PICTURE, collapseQuoted, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
+import { BLANK_PICTURE, collapseQuoted, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, readText, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
 
 const NIGHT = { bg: '#1A1F27', ink: '#EEF0F3', mu: '#A3ABB8', line: '#2A303A', chip: '#2A303A', link: '#8AB4F8' };
 test('a message is a white page unless it is given the colours of a dark one, and a dark one prints black on white', () => {
@@ -226,10 +226,35 @@ test('a frame folds quotes only when asked, and the text of a plain reply folds 
   assert.equal(textToHtml('Takk!\n> a\n> b').includes('<details'), false);
 });
 
+const html = (content: string) => ({ contentType: 'html' as const, content }), text = (content: string) => ({ contentType: 'text' as const, content });
+
+test('the words of a message keep their lines and paragraphs', () => {
+  assert.equal(readText(html('<style>p{color:red}</style><p>Hei <b>Ola</b>!</p>\n   <p>Vi m&oslash;tes kl.&nbsp;10,\n ved <a href="https://x">inngangen</a>.</p><div>Hilsen</div><div>Maja</div>')), 'Hei Ola!\n\nVi møtes kl. 10, ved inngangen.\n\nHilsen\nMaja');
+  assert.equal(readText(html('<div>En</div><div><br></div><div><br></div><div>To<br>Tre</div>')), 'En\n\nTo\nTre');
+  assert.equal(readText(html('<p class="MsoNormal">Hei</p><p class="MsoNormal">&nbsp;</p><p class="MsoNormal">Se vedlegg.</p><p class="MsoNormal">Per</p>')), 'Hei\n\nSe vedlegg.\nPer');
+  assert.equal(readText(html('<h1>Liste</h1><ul><li>Melk</li><li>Brød</li></ul><table><tr><td>Sum</td><td>100</td></tr><tr><td>Mva</td><td>25</td></tr></table>')), 'Liste\n\n• Melk\n• Brød\n\nSum 100\nMva 25');
+  assert.equal(readText(html('<div style="display:none">Les mer her</div><p>Synlig</p><!-- ikke dette -->')), 'Synlig');
+  assert.equal(readText(text('Hei\r\n\r\n\r\n\r\nHa det  bra\r\n')), 'Hei\n\nHa det bra');
+  assert.equal(readText(html('')), '');
+});
+
+test('only what is new in a reply is read, whichever program wrote it', () => {
+  assert.equal(readText(html(OUTLOOK_WEB), true), 'Takk, det passer fint!');
+  assert.equal(readText(html(GMAIL), true), 'Ja, vi kommer.');
+  assert.equal(readText(html(APPLE), true), 'Fint!');
+  assert.match(readText(html(OUTLOOK_WEB)), /Takk, det passer fint!\s+Fra: Ola\nSendt: mandag\nPasser det på torsdag\?/);
+  assert.equal(readText(text('Takk!\n\nDen 14. des. skrev Ola:\n> Hei\n> Kommer du?\n'), true), 'Takk!');
+  assert.equal(readText(text('Fint.\r\n\r\n-----Opprinnelig melding-----\r\nFra: Ola\r\nHei\r\n'), true), 'Fint.');
+  assert.equal(readText(text('> bare sitat'), true), '> bare sitat', 'nothing but quotation is given whole');
+  assert.equal(readText(html('<blockquote>bare sitat</blockquote>'), true), 'bare sitat');
+  assert.equal(readText(html('<p>Ola wrote a long list:</p>'), true), 'Ola wrote a long list:', 'nothing was quoted, so nothing is taken away');
+});
+
 test('folding stays fast on hostile input', () => {
   const t0 = Date.now();
   collapseQuoted('<blockquote>'.repeat(50_000)); collapseQuoted('<blockquote>x</blockquote>'.repeat(30_000)); collapseQuoted('<div id="divRplyFwdMsg"'.repeat(30_000)); collapseQuoted('<hr '.repeat(40_000));
   textToHtml('> a\n'.repeat(60_000), { collapseQuotes: true });
+  for (const x of ['<', '<p', '<br', '</p>', '&', '> a\n', '<div style="', '\n \n', 'wrote ']) { readText(html(x.repeat(100_000)), true); readText(text(x.repeat(100_000)), true); }
   assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
 });
 

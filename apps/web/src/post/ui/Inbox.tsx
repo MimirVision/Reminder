@@ -1,13 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cleanUpThreads, mailCounts, triageThreads, visibleThreads, type Counts, type State } from '../core/controller.ts';
-import { dayGroup, displayName, shortTime } from '../core/format.ts';
+import { dayGroup, displayName, rowTime, shortTime } from '../core/format.ts';
 import { isHorizontal, swipeOffset, swipeResult, tabSwipe, SWIPE_COMMIT } from '../../lib/swipe.ts';
 import { digestThreads } from '../core/digest.ts';
 import { threadWho, type Thread } from '../core/threads.ts';
 import { KIND_TAB, mailKey, type Kind, type Mail } from '../core/types.ts';
 import { Avatar, Banner, EmptyIcon, Icon, Sheet } from './ui.tsx';
-import { go, labelOf, resolveAccount, useBadge, useC, useNow, useRoute } from './ctx.tsx';
-import { Tabs } from './Tabs.tsx';
+import { go, resolveAccount, scopeOf, useBadge, useC, useNow, useRoute } from './ctx.tsx';
+import { MeButton, Tabs } from './Tabs.tsx';
+import { PickBar, pickedTitle, PickTools } from './Selecting.tsx';
 import { keepSpot, spotOf } from './scrollMemory.ts';
 import { MoveSheet } from './Move.tsx';
 import { setDragging, useCarry } from './Carry.tsx';
@@ -110,8 +111,12 @@ export function SwipeRow({ children, onRight, onLeft, rightLabel, leftLabel, rig
   );
 }
 
-/** One row. With `thread` it is a conversation: it shows the newest message, who is in it, how many messages it holds, and anything unread, flagged or attached in it. */
-export function Row({ m, thread, s, selecting, selected, onOpen, onToggle, active, tag = true, place, expanded }: { m: Mail; thread?: Thread; s: State; selecting: boolean; selected: boolean; onOpen: () => void; onToggle: () => void; active?: boolean; tag?: boolean; place?: string; expanded?: boolean }) {
+/**
+ * One row. With `thread` it is a conversation: it shows the newest message, who is in it, how many messages it holds, and anything unread, flagged or
+ * attached in it. `place`: the folder it is in, said where mail from several is mixed; null in the list of one folder, where nothing needs to say so.
+ * `dated`: the list has a heading for each day, so the row says the time and not the day again.
+ */
+export function Row({ m, thread, s, selecting, selected, onOpen, onToggle, active, tag = true, place, expanded, dated = false }: { m: Mail; thread?: Thread; s: State; selecting: boolean; selected: boolean; onOpen: () => void; onToggle: () => void; active?: boolean; tag?: boolean; place?: string | null; expanded?: boolean; dated?: boolean }) {
   const badge = useBadge(s)(m.account);
   const count = thread?.items.length ?? 1;
   const unread = thread ? thread.unread > 0 : !m.isRead;
@@ -130,7 +135,7 @@ export function Row({ m, thread, s, selecting, selected, onOpen, onToggle, activ
       {/* A message to several people shows the first one's initials: "Anna, Per +1" would otherwise make "A+". */}
       <Avatar m={wrote ? { fromName: m.to && !/, |\+\d+$/.test(m.to) ? m.to : '', fromAddress: m.toAddress ?? '', kind: 'person' } : m} badge={badge} />
       <span className="rb">
-        <span className="r1"><span className={`who${unread ? ' u' : ''}${wrote && !m.to ? ' nobody' : ''}`}>{who}</span>{count > 1 && <span className={`cc${unread ? ' u' : ''}`} aria-hidden="true">{count}</span>}{m.draft && <span className="tg dr">Draft</span>}{place && <span className="tg">{place}</span>}{tag && !wrote && TAG[m.kind] && <span className="tg">{TAG[m.kind]}</span>}<span className={`tm${unread ? ' n' : ''}`}>{shortTime(m.received)}</span></span>
+        <span className="r1"><span className={`who${unread ? ' u' : ''}${wrote && !m.to ? ' nobody' : ''}`}>{who}</span>{count > 1 && <span className={`cc${unread ? ' u' : ''}`} aria-hidden="true">{count}</span>}{m.draft ? place !== null && <span className="tg dr">Draft</span> : place && <span className="tg">{place}</span>}{tag && !wrote && TAG[m.kind] && <span className="tg">{TAG[m.kind]}</span>}<span className={`tm${unread ? ' n' : ''}`}>{(dated ? rowTime : shortTime)(m.received)}</span></span>
         <span className={`sj${unread ? ' u' : ''}`}>{m.subject || '(no subject)'}</span>
         <span className="r1"><span className="pv">{members ? `Also: ${others}` : m.preview}</span>{members && !selecting && <span className={`dchev${expanded ? ' on' : ''}`} aria-hidden="true"><Icon n="chev" size={16} /></span>}{files && <span className="pa"><Icon n="paperclip" size={15} /></span>}{flagged && <span className="pa" style={{ color: 'var(--at)' }}><Icon n="flag" size={15} /></span>}</span>
       </span>
@@ -145,8 +150,8 @@ export function StatusBanners({ s }: { s: State }) {
   return (
     <>
       {bad.map((a) => <Banner key={a.email} tone="bad" icon="warn" action={<button onClick={() => go({ name: 'accounts' })}>Sign in</button>}><b>{a.label} needs you to sign in again</b>Mail keeps its place; nothing is lost.</Banner>)}
-      {s.storage === 'memory' && <Banner tone="bad" icon="warn" action={<button onClick={() => go({ name: 'settings', page: 'health' })}>Details</button>}><b>Post cannot save on this phone right now</b>What you do here is kept only until Post is closed. Your mail is safe in Outlook.</Banner>}
-      {!s.online && <Banner icon="wifi">No connection. Showing what is on this phone{s.waiting ? `; ${s.waiting} action${s.waiting > 1 ? 's' : ''} will go through when you are back online.` : '.'}</Banner>}
+      {s.storage === 'memory' && <Banner tone="bad" icon="warn" action={<button onClick={() => go({ name: 'settings', page: 'health' })}>Details</button>}><b>Post cannot save on this device right now</b>What you do here is kept only until Post is closed. Your mail is safe in Outlook.</Banner>}
+      {!s.online && <Banner icon="wifi">No connection. Showing what is on this device{s.waiting ? `; ${s.waiting} action${s.waiting > 1 ? 's' : ''} will go through when you are back online.` : '.'}</Banner>}
       {s.online && s.sync.error && !s.sync.running && <Banner tone="bad" icon="warn" action={<button onClick={() => void c.sync()}>Retry</button>}>{s.sync.error}</Banner>}
       {s.online && s.waiting > 0 && !s.sync.error && !s.sync.running && <Banner icon="refresh">{s.waiting} waiting to be sent to Outlook</Banner>}
       {s.erasing && <Banner icon="trash"><b>{s.erasing.what}… {s.erasing.total === null ? 'counting' : `${s.erasing.done} of ${s.erasing.total}`}</b>Keep Post open until it is done. This cannot be undone.</Banner>}
@@ -205,12 +210,12 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
   const promos = s.view === 'promo' ? cleanUpThreads(s, now, 0) : [];
   // The button that starts Triage mode counts what Triage would go through: the unread rows of this tab, but for the flagged ones.
   const triage = useMemo(() => (pane ? 0 : triageThreads(s, now).length), [pane, s.mail, s.view, s.accountFilter, s.settings.threads, now]); // eslint-disable-line react-hooks/exhaustive-deps
-  const scope = s.accountFilter ? labelOf(s, s.accountFilter) : s.accounts.length > 1 ? 'All accounts' : s.accounts[0]?.label ?? 'Inbox';
+  const scope = scopeOf(s);
   const mins = s.sync.at ? Math.max(0, Math.round((now - s.sync.at) / 60000)) : 0;
   const ago = mins < 1 ? 'just now' : `${mins} min ago`;
   const when = s.sync.running ? 'Updating…' : s.sync.at ? `Updated ${ago}` : '';
-  // The shorter wording for a narrow header (a phone with the Triage button): the same fact in fewer letters.
-  const whenShort = s.sync.running ? '…' : s.sync.at ? (mins < 1 ? 'now' : `${mins} min`) : '';
+  // The shorter wording for a narrow header (a phone with the Triage button): the same fact in fewer letters. While mail is read the turning mark says it.
+  const whenShort = s.sync.running ? '' : s.sync.at ? (mins < 1 ? 'now' : `${mins} min`) : '';
   const toggle = (k: string) => setPicked((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const chosen = list.filter((t) => picked.has(t.key));
   const chosenMail = chosen.flatMap((t) => t.items);
@@ -263,21 +268,28 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
   const ico: Record<string, string> = { archive: 'archive', read: 'eye', flag: 'flag', delete: 'trash' };
 
   const unreadBtn = <button className={`un${s.unreadOnly ? ' on' : ''}`} aria-pressed={s.unreadOnly} onClick={() => c.setUnreadOnly(!s.unreadOnly)}>Unread{viewUnread > 0 && <span className="n">{viewUnread > 99 ? '99+' : viewUnread}</span>}</button>;
-  const syncBtn = (short = false) => <button className="sync" onClick={() => void c.sync()} aria-label="Update now">{short ? when || 'Update now' : <><b>{scope}</b><span className="when"><span className="wl">· {when}</span><span className="ws">· {whenShort}</span></span></>}{s.sync.running && <Icon n="refresh" size={16} className="spin" />}</button>;
+  const alone = s.accounts.length < 2; // one mailbox: there is nobody to tell it apart from, so the line only says how fresh the list is
+  const syncBtn = <button className="sync" onClick={() => void c.sync()} aria-label="Update now" tabIndex={scrolled && !pane ? -1 : undefined}>{alone ? <span className="when">{when || 'Update now'}</span> : <><b>{scope}</b><span className="when"><span className="wl">· {when}</span><span className="ws">{whenShort && `· ${whenShort}`}</span></span></>}{s.sync.running && <Icon n="refresh" size={15} className="turn" />}</button>;
+  const rows = rowsOf(chosen);
   return (
     <div className="pg">
-      <header className={`hd${scrolled ? ' min' : ''}`}>
-        {pane || scrolled ? <h1 className="h1">{pane ? (s.view === 'all' ? 'All mail' : KIND_TAB[s.view]) : 'Inbox'}</h1> : <div className="hd-ttl"><h1 className="h1">Inbox</h1>{syncBtn(s.accounts.length < 2 && !s.accountFilter)}</div>}
+      <header className={`hd${scrolled ? ' min' : ''}${selecting ? ' pick' : ''}`}>
+        <div className="hd-ttl">
+          <h1 className="h1" aria-live={selecting ? 'polite' : undefined}>{selecting ? pickedTitle(rows) : pane ? (s.view === 'all' ? 'All mail' : KIND_TAB[s.view]) : 'Inbox'}</h1>
+          {!pane && (selecting ? <p className="sync">{!rows ? 'Tap the ones you want' : `in ${s.view === 'all' ? 'your inbox' : KIND_TAB[s.view]}${chosenMail.length > rows ? `, ${chosenMail.length} messages` : ''}`}</p> : syncBtn)}
+        </div>
         <div className="r">
-          {triage > 0 && !selecting && <button className="btn tri" aria-label={`Triage mode, ${triage} to go through`} onClick={() => go({ name: 'triage' })}><Icon n="cards" size={20} />Triage</button>}
-          <button className="btn" aria-label={selecting ? 'Done selecting' : 'Select messages'} onClick={() => (selecting ? exit() : setSelecting(true))}><Icon n={selecting ? 'x' : 'select'} /></button>
-          {!pane && <button className="btn me" aria-label="Accounts and settings" onClick={() => go({ name: 'accounts' })}>{(s.accounts[0]?.label ?? 'P')[0].toUpperCase()}</button>}
+          {selecting ? <PickTools all={list.length > 0 && chosen.length === list.length} onAll={() => setPicked(chosen.length === list.length ? new Set() : new Set(list.map(keyOf)))} onDone={exit} /> : (
+            <>
+              {scrolled && !pane && unreadBtn}
+              {triage > 0 && <button className="btn tri" aria-label={`Triage mode, ${triage} to go through`} onClick={() => go({ name: 'triage' })}><Icon n="cards" size={20} /><span>Triage</span></button>}
+              <button className="btn" aria-label="Select messages" onClick={() => setSelecting(true)}><Icon n="select" /></button>
+              {!pane && <MeButton s={s} />}
+            </>
+          )}
         </div>
       </header>
-      {(pane || scrolled) && <div className="sync-row">
-        {syncBtn()}
-        {scrolled && unreadBtn}
-      </div>}
+      {pane && <div className="sync-row">{syncBtn}{scrolled && unreadBtn}</div>}
       <div className={`fold${scrolled ? ' min' : ''}`}><div><button className="find" tabIndex={scrolled ? -1 : 0} onClick={() => go({ name: 'search', q: '' })}><Icon n="search" />Search mail</button>{!scrolled && unreadBtn}</div></div>
       {!pane && <div className={`fold tabsfold${tabsHidden ? ' min' : ''}`} aria-hidden={tabsHidden || undefined}><div><CategoryTabs s={s} counts={counts} /></div></div>}
       <StatusBanners s={s} />
@@ -298,7 +310,7 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
               {g.items.map((t) => (
                 <Fragment key={t.key}>
                   <SwipeRow leaving={leaving.has(t.key)} disabled={selecting || cr.active} picking={selecting && !cr.active} onDragged={() => { if (selecting) exit(); }} onTrash={t.members ? undefined : () => act(t, 'delete')} onArchive={t.members ? undefined : () => act(t, 'archive')} onRead={t.members ? undefined : { unread: t.unread > 0, fn: () => act(t, 'read') }} drag={t.members && !selecting ? () => ({ items: t.items, rows: t.members?.length ?? 1 }) : () => carry(t)} onLift={t.members && !selecting ? undefined : () => { const d = carry(t); cr.begin(d.items, d.rows); }} onLiftMove={cr.move} onLiftEnd={cr.end} rightLabel={lab[s.settings.swipeRight]} leftLabel={lab[s.settings.swipeLeft]} rightIcon={ico[s.settings.swipeRight]} leftIcon={ico[s.settings.swipeLeft]} onRight={() => act(t, s.settings.swipeRight)} onLeft={() => act(t, s.settings.swipeLeft)}>
-                    <Row m={t.latest} thread={t} s={s} tag={s.view === 'all'} active={!!activeKey && t.items.some((x) => x.key === activeKey)} selecting={selecting} selected={picked.has(t.key)} expanded={opened.has(t.key)} onToggle={() => toggle(t.key)} onOpen={() => (t.members ? fold(t.key) : go({ name: 'message', account: t.latest.account, id: t.latest.id }))} />
+                    <Row m={t.latest} thread={t} s={s} dated tag={s.view === 'all'} active={!!activeKey && t.items.some((x) => x.key === activeKey)} selecting={selecting} selected={picked.has(t.key)} expanded={opened.has(t.key)} onToggle={() => toggle(t.key)} onOpen={() => (t.members ? fold(t.key) : go({ name: 'message', account: t.latest.account, id: t.latest.id }))} />
                   </SwipeRow>
                   {t.members && opened.has(t.key) && !selecting && (
                     <div className="dkids">
@@ -319,22 +331,17 @@ export function Inbox({ s, pane = false }: { s: State; pane?: boolean }) {
         </div>
       </div>
       {selecting && !cr.active ? (
-        <div className="bar sel" role="toolbar" aria-label="Actions for the selected messages">
-          <button className="ib" aria-label="Select all" onClick={() => setPicked(new Set(list.map(keyOf)))}><Icon n="select" /></button>
-          <button className="go" disabled={!chosen.length} onClick={() => { const rows = chosen, items = chosenMail; exit(); leave(rows, () => void c.archive(items, rowsOf(rows))); }}><Icon n="archive" />Archive {chosen.length || ''}</button>
-          <button className="ib" aria-label="Mark read" disabled={!chosen.length} onClick={() => { const items = chosenMail; exit(); void c.markRead(items); }}><Icon n="eye" /></button>
-          <button className="ib" aria-label="Move to a folder" disabled={!chosen.length} onClick={() => setMoving(true)}><Icon n="folder" /></button>
-          <button className="ib" aria-label="Delete" disabled={!chosen.length} onClick={() => { const rows = chosen, items = chosenMail; exit(); leave(rows, () => void c.trash(items, rowsOf(rows))); }}><Icon n="trash" /></button>
-        </div>
-      ) : cr.active ? cr.strip : (
-        <>
-          {!pane && <Tabs at="inbox" s={s} />}
-          {!pane && <button className="fab" aria-label="New message" onClick={() => go({ name: 'compose', mode: 'new' })}><Icon n="edit" size={26} /></button>}
-        </>
-      )}
+        <PickBar n={chosen.length}
+          first={{ icon: 'eye', label: 'Mark read', short: 'Read', onClick: () => { exit(); void c.markRead(chosenMail); } }}
+          main={{ icon: 'archive', label: 'Archive', onClick: () => { exit(); leave(chosen, () => void c.archive(chosenMail, rows)); } }}
+          rest={[
+            { icon: 'folder', label: 'Move to a folder', short: 'Move', onClick: () => setMoving(true) },
+            { icon: 'trash', label: 'Delete', onClick: () => { exit(); leave(chosen, () => void c.trash(chosenMail, rows)); } },
+          ]} />
+      ) : cr.active ? cr.strip : !pane && <Tabs at="inbox" s={s} />}
       {cr.sheet}
       {cleaning && <CleanUpSheet s={s} onClose={() => setCleaning(false)} />}
-      {moving && chosen.length > 0 && <MoveSheet s={s} items={chosenMail} rows={rowsOf(chosen)} inbox onClose={() => setMoving(false)} onMoved={() => { setMoving(false); exit(); }} />}
+      {moving && chosen.length > 0 && <MoveSheet s={s} items={chosenMail} rows={rows} inbox onClose={() => setMoving(false)} onMoved={() => { setMoving(false); exit(); }} />}
     </div>
   );
 }
@@ -386,7 +393,7 @@ function CleanUpSheet({ s, onClose }: { s: State; onClose: () => void }) {
   const unread = visibleThreads({ mail: s.mail, view: 'promo', unreadOnly: true, accountFilter: s.accountFilter, settings: s.settings }, now);
   return (
     <Sheet title="Clean up Promotions" onClose={onClose}>
-      <p className="note" style={{ margin: '2px 8px 12px' }}>{mostlyFrom(all.map((t) => t.latest))} Archived mail is moved to Archive, not deleted: search still finds it, and Undo works for a few seconds.</p>
+      <p className="note">{mostlyFrom(all.map((t) => t.latest))} Archived mail is moved to Archive, not deleted: search still finds it, and Undo works for a few seconds.</p>
       <div className="card">
         <button className="it" disabled={!old.length} onClick={() => { onClose(); void c.cleanUp(7); }}><span className="ico"><Icon n="archive" /></span>Archive older than a week<span className="v">{old.length}</span></button>
         <button className="it" disabled={!all.length} onClick={() => { onClose(); void c.cleanUp(0); }}><span className="ico"><Icon n="archive" /></span>Archive all promotions<span className="v">{all.length}</span></button>
@@ -395,7 +402,7 @@ function CleanUpSheet({ s, onClose }: { s: State; onClose: () => void }) {
       <div className="card">
         <button className="it" onClick={() => { onClose(); go({ name: 'settings', page: 'sorting' }); }}><span className="ico"><Icon n="sliders" /></span>Do this by itself<span className="v">{s.settings.autoClean ? `After ${s.settings.autoClean} days` : 'Off'}<Icon n="chev" /></span></button>
       </div>
-      <p className="note">Mail you flagged stays where it is. A sender that should not be here? Open one of its messages, tap Why, and move it.</p>
+      <p className="note">Mail you flagged stays where it is. A sender that should not be here? Open one of its messages, tap More, then Sorted as, and choose another tab.</p>
     </Sheet>
   );
 }
@@ -403,7 +410,7 @@ function CleanUpSheet({ s, onClose }: { s: State; onClose: () => void }) {
 function Empty({ s, counts }: { s: State; counts: Counts }) {
   const c = useC();
   if (!s.ready || (s.sync.running && !s.mail.length)) return <Skeleton />;
-  if (!s.accounts.length) return <div className="empty"><span className="big">No account yet</span><button className="cta" style={{ marginTop: 16 }} onClick={() => go({ name: 'accounts' })}>Add an account</button></div>;
+  if (!s.accounts.length) return <div className="empty"><span className="big">No account yet</span><button className="cta" onClick={() => go({ name: 'accounts' })}>Add an account</button></div>;
   if (s.sorting && counts.unsorted > 0 && s.view !== 'all') return <div className="empty"><span className="big">Sorting…</span>Post is reading your mail to put each message in the right tab. It shows up here in a moment.</div>;
   if (s.view !== 'all' || s.unreadOnly) {
     const name = s.view === 'all' ? 'your inbox' : KIND_TAB[s.view];
@@ -414,7 +421,7 @@ function Empty({ s, counts }: { s: State; counts: Counts }) {
         <span className="big">{s.unreadOnly ? 'Nothing unread' : s.view === 'person' ? 'Primary is clear' : 'Nothing here'}</span>
         {s.unreadOnly ? `No unread mail in ${name}.` : `No mail in ${name} right now.`}
         {elsewhere > 0 && <> {elsewhere} more {s.unreadOnly ? 'unread ' : ''}in the other tabs.</>}
-        <div style={{ marginTop: 14, display: 'flex', gap: 18, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div className="ways">
           {s.unreadOnly && <button className="link" onClick={() => c.setUnreadOnly(false)}>Show read mail too</button>}
           {s.view !== 'all' && <button className="link" onClick={() => c.setView('all')}>Show all mail</button>}
         </div>

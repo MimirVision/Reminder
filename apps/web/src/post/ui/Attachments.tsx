@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Opened } from '../core/controller.ts';
-import { extOf, fileKind, kindWord, mimeOf, saveName, tileLabel, viewable } from '../core/files.ts';
+import { extOf, fileKind, kindHue, kindWord, mimeOf, saveName, tileLabel, viewable } from '../core/files.ts';
 import { fileSize } from '../core/format.ts';
 import { safeBlobType, shareType } from '../core/html.ts';
 import type { AttachmentRef, Mail } from '../core/types.ts';
@@ -19,6 +19,12 @@ const SHOW_FIRST = 4;
 const PHOTOS = 6;
 const PHOTO_MAX = 10_000_000;
 
+/** The tile in front of a file: its ending (PDF, DOCX) in the colour of its kind. */
+export function FileTile({ name, type, kind, big = false }: { name: string; type?: string; kind?: 'file' | 'item' | 'link'; big?: boolean }) {
+  const hue = kindHue(kind === 'item' ? 'mail' : kind === 'link' ? 'other' : fileKind(name, type));
+  return <span className={`fi${big ? ' big' : ''}${hue === undefined ? ' plain' : ''}`} style={hue === undefined ? undefined : { '--h': hue } as CSSProperties} aria-hidden="true">{tileLabel(name, kind)}</span>;
+}
+
 /** One row per file. Tapping a row opens the viewer (the message holds it, so a picture in the text and a file in the list open the same one). */
 export function FileList({ m, files, failed, onOpen, onRetry }: { m: Mail; files: AttachmentRef[]; failed: boolean; onOpen: (a: AttachmentRef) => void; onRetry: () => void }) {
   const [all, setAll] = useState(false);
@@ -29,8 +35,8 @@ export function FileList({ m, files, failed, onOpen, onRetry }: { m: Mail; files
     <div className="files" role="group" aria-label="Attachments">
       {shown.map((a) => (
         <button key={a.id} className="file" onClick={() => onOpen(a)} aria-label={`Open ${a.name}`}>
-          <span className="fi">{tileLabel(a.name, a.kind)}</span>
-          <span className="fn"><b>{a.name}</b><span>{kindWord(fileKind(a.name, a.contentType))}{a.size ? ` · ${fileSize(a.size)}` : ''}</span></span>
+          <FileTile name={a.name} type={a.contentType} kind={a.kind} />
+          <span className="fn"><b>{a.name}</b><span><span className="kw">{kindWord(fileKind(a.name, a.contentType))}{a.size ? ' · ' : ''}</span>{a.size ? fileSize(a.size) : ''}</span></span>
           <Icon n="chev" size={18} className="fc" />
         </button>
       ))}
@@ -315,7 +321,7 @@ function OpenedBody({ file, name, kind, keys, zoom, shareable, onShare, onBroken
   file: Opened; name: string; kind?: AttachmentRef['kind']; keys: string[]; zoom: number; shareable: boolean; onShare: () => void;
   onBroken: (b: boolean) => void; onEntry: (f: Opened) => void;
 }) {
-  if (file.link) return <div className="vmsg"><span className="fi big">{tileLabel(name, 'link')}</span><b>{name}</b><span>This is a link to a file in the cloud, not a file in the message.</span><a className="cta" href={file.link} target="_blank" rel="noopener noreferrer"><Icon n="external" size={18} />Open it</a></div>;
+  if (file.link) return <div className="vmsg"><FileTile name={name} kind="link" big /><b>{name}</b><span>This is a link to a file in the cloud, not a file in the message.</span><a className="cta" href={file.link} target="_blank" rel="noopener noreferrer"><Icon n="external" size={18} />Open it</a></div>;
   const how = viewable(name, file.type);
   if (how === 'pdf') return <PdfPages file={file} name={name} keys={keys} zoom={zoom} shareable={shareable} onShare={onShare} onBroken={onBroken} />;
   if (how === 'image') return <ImageView file={file} zoom={zoom} />;
@@ -333,7 +339,7 @@ function Unviewable({ name, kind, file, reason, onShare }: { name: string; kind?
   const ext = extOf(name);
   return (
     <div className="vmsg">
-      <span className="fi big">{tileLabel(name, kind)}</span>
+      <FileTile name={name} kind={kind} big />
       <b>{file.name}</b>
       <span>{reason ?? `${kindWord(fileKind(name, file.type))}${ext ? ` (.${ext})` : ''}, ${fileSize(file.bytes.byteLength)}. Post cannot show this kind of file itself.`}</span>
       <div className="vbtns">
@@ -489,7 +495,7 @@ function ZipView({ file, name, keys, onEntry, shareable, onShare }: { file: Open
           const n = leaf(e.name), dir = e.name.slice(0, e.name.length - n.length - (e.dir ? 1 : 0)).replace(/\/$/, '');
           return (
             <button key={e.index} className="file" disabled={busy !== null} onClick={() => void open(e)} aria-label={`Open ${n}`}>
-              <span className="fi">{tileLabel(n)}</span>
+              <FileTile name={n} />
               <span className="fn"><b>{n}</b><span>{dir ? `${dir} · ` : ''}{fileSize(e.size)}{e.modified ? ` · ${e.modified.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</span></span>
               {busy === e.index ? <span className="spin small" aria-hidden="true" /> : e.encrypted && pw === null ? <Icon n="lock" size={18} className="fc" /> : <Icon n="chev" size={18} className="fc" />}
             </button>
