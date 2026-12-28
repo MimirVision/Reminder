@@ -1,4 +1,5 @@
-@import 'tailwindcss';
+/* Class names are read from src only: what the docs and the tests say has no part in the stylesheet. */
+@import 'tailwindcss' source('.');
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 

@@ -135,11 +135,11 @@ export function WorkloadWidget() {
               </Tip>
             )}
           </>}
-          <table className="sr-only">
+          <div className="sr-only"><table>
             <caption>Open tasks per week, by type</caption>
             <thead><tr><th>Week</th>{used.map((g) => <th key={g}>{GROUP_LABEL[g]}</th>)}<th>Total</th></tr></thead>
             <tbody>{data.map((w) => <tr key={w.start}><td>Week {isoWeek(w.start).week}</td>{used.map((g) => <td key={g}>{w.counts[g]}</td>)}<td>{w.total}</td></tr>)}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </Frame>
@@ -297,11 +297,11 @@ export function PaceWidget() {
               </Tip>
             )}
           </>}
-          <table className="sr-only">
+          <div className="sr-only"><table>
             <caption>Tasks due this month by each day, and how many were done by then</caption>
             <thead><tr><th>Day</th><th>Due by then</th><th>Done by then</th></tr></thead>
             <tbody>{pace.days.filter((_, i) => i % 7 === 0 || i === ti || i === n - 1).map((d) => <tr key={d.date}><td>{formatDate(d.date)}</td><td>{d.due}</td><td>{d.done ?? '—'}</td></tr>)}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </Frame>

@@ -9,7 +9,7 @@ import { typeColor } from '../../lib/insights';
 import { PRIORITY_RANK, STATUS_LABEL } from '../../lib/labels';
 import { isOpen, type Meeting, type Occurrence, type TaskStatus } from '../../lib/types';
 import { cn } from '../../ui/cn';
-import { Popover } from '../../ui/overlay';
+import { Popover, useClosePanel } from '../../ui/overlay';
 import { useUI } from '../ui-state';
 import { compareNames } from '../../lib/names';
 
@@ -26,6 +26,7 @@ const bar = (color: string) => ({ '--bar': color }) as CSSProperties;
 
 export function TaskChip({ task, today, compact, stacked, hideClient }: { task: Occurrence; today: ISODate; compact?: boolean; stacked?: boolean; hideClient?: boolean }) {
   const ui = useUI();
+  const closePanel = useClosePanel();
   const { clientById } = useStore();
   const open = isOpen(task.status);
   const overdue = open && task.dueDate < today;
@@ -35,7 +36,7 @@ export function TaskChip({ task, today, compact, stacked, hideClient }: { task: 
     <button
       draggable={open}
       onDragStart={(e) => { e.dataTransfer.setData('text/ledger-task', task.id); e.dataTransfer.effectAllowed = 'move'; }}
-      onClick={(e) => { e.stopPropagation(); ui.openTask(task.id); }}
+      onClick={(e) => { e.stopPropagation(); closePanel(); ui.openTask(task.id); }}
       title={`${task.title} · ${client} · ${state}`}
       aria-label={`${task.title}, ${client}, ${state}. Open task`}
       style={bar(overdue ? 'var(--c-danger)' : typeColor(task.taskType))}

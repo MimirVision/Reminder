@@ -17,10 +17,16 @@ export function useScrollBody() {
     };
     check();
     el.addEventListener('scroll', check, { passive: true });
+    // Its own size, and that of what is in it: text that grows, rows added or removed (a task done, a group folded).
     const ro = new ResizeObserver(check);
-    ro.observe(el);
-    // Rows added or removed (a task done, a group folded) change the height inside.
-    const mo = new MutationObserver(check);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(el);
+      for (const child of el.children) ro.observe(child);
+      check();
+    };
+    watch();
+    const mo = new MutationObserver(watch);
     mo.observe(el, { childList: true, subtree: true });
     return () => { el.removeEventListener('scroll', check); ro.disconnect(); mo.disconnect(); };
   }, []);

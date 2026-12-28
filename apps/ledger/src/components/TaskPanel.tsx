@@ -29,9 +29,18 @@ import { Link } from '../router';
 export function TaskPanel() {
   const ui = useUI();
   const { snap } = useStore();
-  const task = snap.occurrences.find((o) => o.id === ui.taskId);
+  // While it slides away it goes on showing what it showed, instead of an empty panel leaving.
+  const last = useRef<Occurrence | undefined>(undefined);
+  const id = ui.taskId ?? last.current?.id;
+  const task = snap.occurrences.find((o) => o.id === id) ?? (ui.taskId ? undefined : last.current);
+  last.current = task;
+  // Back to the row of the task you ended up on, not the one you started from (when it is in one list only).
+  const row = () => {
+    const rows = document.querySelectorAll<HTMLElement>(`tr[data-task="${last.current?.id}"]`);
+    return rows.length === 1 ? rows[0] : null;
+  };
   return (
-    <Sheet open={!!ui.taskId} onOpenChange={(o) => !o && ui.openTask(null)} title={task?.title ?? 'Task'}>
+    <Sheet open={!!ui.taskId} onOpenChange={(o) => !o && ui.openTask(null)} title={task?.title ?? 'Task'} back={row}>
       {task ? <TaskDetail key={task.id} task={task} /> : ui.taskId ? <Gone /> : null}
     </Sheet>
   );

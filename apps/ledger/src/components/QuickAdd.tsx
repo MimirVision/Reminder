@@ -14,7 +14,7 @@ import { PriorityIcon, PriorityLabel } from '../ui/badges';
 import { PHONE, useMedia } from '../lib/media';
 import { cn } from '../ui/cn';
 import { DatePicker } from '../ui/datepicker';
-import { Menu, MenuItem, Popover } from '../ui/overlay';
+import { Menu, MenuItem, Popover, useClosePanel } from '../ui/overlay';
 import { useToast } from '../ui/toast';
 import { fromLines } from './Checklist';
 import { fromMinutes, toMinutes } from '../lib/meetings';
@@ -43,6 +43,9 @@ export function QuickAdd({ clientId: fixedClient, dueDate: defaultDue, status = 
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  // After choosing a part you go on typing; on a phone that would only bring the keyboard up over what was chosen.
+  const phone = useMedia(PHONE);
+  const goOn = () => { if (!phone) input.current?.focus(); };
 
   const active = useMemo(() => snap.clients.filter((c) => c.status === 'active').sort(byName), [snap.clients]);
   const parsed = useMemo(() => parseQuickAdd(text, snap.clients, today), [text, snap.clients, today]);
@@ -189,16 +192,16 @@ export function QuickAdd({ clientId: fixedClient, dueDate: defaultDue, status = 
                 {manualClient && <X className="opacity-60" onClick={(e) => { e.stopPropagation(); setManualClient(null); }} />}
               </button>
             }>
-              <ClientPicker clients={active} onPick={(id) => { setManualClient(id); input.current?.focus(); }} />
+              <ClientPicker clients={active} onPick={(id) => { setManualClient(id); goOn(); }} />
             </Popover>
           )}
-          <DatePicker value={due} today={today} onChange={(d) => { setManualDue(d); input.current?.focus(); }} trigger={
+          <DatePicker value={due} today={today} onChange={(d) => { setManualDue(d); goOn(); }} trigger={
             <button type="button" className={cn(chip, hasText || manualDue ? set : unset, due < today && 'text-danger')}><CalendarDays />{formatDue(due, today)}</button>
           } />
           <Menu label="Priority" trigger={
             <button type="button" className={cn(chip, priority === 'normal' ? unset : set)}><PriorityIcon priority={priority} />{priority === 'normal' ? 'Priority' : PRIORITY_LABEL[priority]}</button>
           }>
-            {PRIORITIES.map((p) => <MenuItem key={p} checked={p === priority} onSelect={() => { setManualPriority(p); input.current?.focus(); }}><PriorityLabel priority={p} /></MenuItem>)}
+            {PRIORITIES.map((p) => <MenuItem key={p} checked={p === priority} onSelect={() => { setManualPriority(p); goOn(); }}><PriorityLabel priority={p} /></MenuItem>)}
           </Menu>
           {parsed.tags.map((t) => <span key={t} className={cn(chip, set)}><Hash />{t}</span>)}
           {!parsed.tags.length && <button type="button" onClick={() => sign('#')} className={cn(chip, unset, 'max-sm:hidden')}><Hash />Tag</button>}
@@ -215,17 +218,19 @@ export function QuickAdd({ clientId: fixedClient, dueDate: defaultDue, status = 
 
 function ClientPicker({ clients, onPick }: { clients: { id: string; name: string; reference: string | null }[]; onPick: (id: string) => void }) {
   const [q, setQ] = useState('');
+  const closePanel = useClosePanel();
+  const pick = (id: string) => { onPick(id); closePanel(); };
   // Not on a phone: the keyboard would cover the list before it is seen.
   const phone = useMedia(PHONE);
   const shown = clients.filter((c) => `${c.name} ${c.reference ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <div className="w-72 p-1 max-md:px-3">
       <input autoFocus={!phone} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a client…" aria-label="Find a client"
-        onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) onPick(shown[0].id); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) pick(shown[0].id); }}
         className="mb-1 h-8 w-full rounded-md bg-sunken px-2.5 text-body placeholder:text-ink-3 focus:outline-none max-md:h-11" />
       <div className="max-h-64 overflow-y-auto max-md:h-[58dvh] max-md:max-h-none">
         {shown.map((c) => (
-          <button key={c.id} onClick={() => onPick(c.id)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-body hover:bg-hover max-md:h-11">
+          <button key={c.id} onClick={() => pick(c.id)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-body hover:bg-hover max-md:h-11">
             <ClientAvatar id={c.id} name={c.name} size="xs" /><span className="truncate">{c.name}</span>{c.reference && <span className="ml-auto text-caption text-ink-3">{c.reference}</span>}
           </button>
         ))}

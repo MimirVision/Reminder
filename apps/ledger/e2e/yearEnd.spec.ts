@@ -28,6 +28,12 @@ test('the year-end season: set up, planned, a step set by hand, kept after a rel
   const panel = page.getByRole('dialog', { name: /Årsoppgjør \d{4}: Nordvik Snekkeri AS/ });
   await expect(panel.getByText('Husk fra i fjor')).toBeVisible();
   await expect(panel.getByText(/Ny CNC-maskin kjøpt i november/)).toBeVisible();
+  // A note is kept however the panel is closed, also with the cursor still in it.
+  await panel.getByLabel('This season').fill('Spør om leasing av varebil');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await matrix.getByRole('button', { name: /Nordvik Snekkeri AS AS \d+ of \d+/ }).click();
+  await expect(panel.getByLabel('This season')).toHaveValue('Spør om leasing av varebil');
   await page.keyboard.press('Escape');
 
   await page.reload();

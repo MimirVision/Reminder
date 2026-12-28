@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { Dialog as D, DropdownMenu as M, Popover as P } from 'radix-ui';
 import { Check, X } from 'lucide-react';
 import { Button, IconButton, Kbd } from './button';
 import { cn } from './cn';
 import { PHONE, useMedia } from '../lib/media';
+import { openedFrom, useEscapeWithTip, useReturnFocus } from './focus';
 import { useScrollBody } from './scroll';
 
 /**
@@ -28,13 +29,16 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
   /** A quiet line at the left of the footer (a hint about keys), dropped when there is no room for it. */
   aside?: ReactNode; width?: string;
 }) {
+  const giveBack = useReturnFocus(open);
+  const box = useRef<HTMLDivElement>(null);
+  useEscapeWithTip(open, box, () => onOpenChange(false));
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-scrim data-[state=closed]:animate-fade-out" />
-        <D.Content
+        <D.Content ref={box}
           className={cn('fixed top-3 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] -translate-x-1/2 animate-pop-in flex-col rounded-2xl bg-surface shadow-dialog focus:outline-none data-[state=closed]:animate-pop-out sm:top-[10vh] sm:max-h-[80vh]', width)}
-          onEscapeKeyDown={keepEscapeLocal} onInteractOutside={keepOpenForToasts}
+          onEscapeKeyDown={keepEscapeLocal} onInteractOutside={keepOpenForToasts} onCloseAutoFocus={giveBack}
           onOpenAutoFocus={(e) => {
             // Focus the first field; with nothing to fill in, the dialog itself, never the close button.
             const box = e.currentTarget as HTMLElement;
@@ -83,17 +87,29 @@ export function DialogFoot({ aside, children }: { aside?: ReactNode; children: R
 }
 
 /** A side panel that slides in from the right, leaving the list underneath (and its scroll position) intact. */
-export function Sheet({ open, onOpenChange, title, children, width = 'w-[min(560px,100vw)]' }: {
+export function Sheet({ open, onOpenChange, title, children, width = 'w-[min(560px,100vw)]', back }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; children: ReactNode; width?: string;
+  /** Where the keyboard goes when it closes, if there is a better place than what opened it. */
+  back?: () => HTMLElement | null | undefined;
 }) {
+  const giveBack = useReturnFocus(open, back);
+  const change = (o: boolean) => {
+    // Its fields are saved when they are left, so closing it leaves the one being typed in first.
+    const field = document.activeElement as HTMLElement | null;
+    if (!o && field?.matches('input,textarea,select')) field.blur();
+    onOpenChange(o);
+  };
+  const box = useRef<HTMLDivElement>(null);
+  useEscapeWithTip(open, box, () => change(false));
   return (
-    <D.Root open={open} onOpenChange={onOpenChange}>
+    <D.Root open={open} onOpenChange={change}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-40 animate-fade-in bg-scrim/45 data-[state=closed]:animate-fade-out" />
-        <D.Content
+        <D.Content ref={box}
           className={cn('fixed inset-y-0 right-0 z-40 flex animate-slide-in flex-col overflow-hidden bg-surface shadow-panel focus:outline-none data-[state=closed]:animate-slide-out sm:inset-y-2 sm:right-2 sm:rounded-2xl', width)}
-          onEscapeKeyDown={keepEscapeLocal} onInteractOutside={keepOpenForToasts}
-          onOpenAutoFocus={(e) => e.preventDefault()}
+          onEscapeKeyDown={keepEscapeLocal} onInteractOutside={keepOpenForToasts} onCloseAutoFocus={giveBack}
+          // The panel itself, not its first field: Tab goes on into it, and a phone's keyboard stays down.
+          onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
         >
           <D.Title className="sr-only">{title}</D.Title>
           <D.Description className="sr-only">{title}</D.Description>
@@ -129,11 +145,12 @@ export function Confirm({ open, onOpenChange, title, body, confirmLabel, tone = 
 // Menus ---------------------------------------------------------------------------------------------------------
 
 export function Menu({ trigger, children, align = 'start', label }: { trigger: ReactNode; children: ReactNode; align?: 'start' | 'end'; label?: string }) {
+  const button = useRef<HTMLButtonElement>(null);
   return (
-    <M.Root modal={false}>
-      <M.Trigger asChild aria-label={label}>{trigger}</M.Trigger>
+    <M.Root modal={false} onOpenChange={(o) => { if (o) openedFrom(button.current); }}>
+      <M.Trigger asChild aria-label={label} ref={button}>{trigger}</M.Trigger>
       <M.Portal>
-        <M.Content align={align} sideOffset={4} collisionPadding={8} className="z-50 min-w-44 origin-(--radix-dropdown-menu-content-transform-origin) animate-pop-in rounded-lg bg-surface p-1 shadow-pop outline-none data-[state=closed]:animate-pop-out" onCloseAutoFocus={(e) => {
+        <M.Content align={align} sideOffset={4} collisionPadding={8} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-44 origin-(--radix-dropdown-menu-content-transform-origin) animate-pop-in overflow-y-auto rounded-lg bg-surface p-1 shadow-pop outline-none data-[state=closed]:animate-pop-out" onCloseAutoFocus={(e) => {
           // Back to the trigger (keyboard users keep their place), unless the chosen item moved focus somewhere on purpose.
           const a = document.activeElement as HTMLElement | null;
           if (a && a !== document.body && !a.closest('[role=menu]')) e.preventDefault();
@@ -179,6 +196,13 @@ export const MenuLabel = ({ children }: { children: ReactNode }) => <M.Label cla
 
 // Popover -------------------------------------------------------------------------------------------------------
 
+const ClosePanel = createContext<() => void>(() => {});
+/**
+ * Closes the small panel this is in: for a choice that is all there was to do there, or one that opens something else.
+ * Outside a small panel it does nothing.
+ */
+export const useClosePanel = () => useContext(ClosePanel);
+
 /**
  * A small panel that hangs off its button. A phone has no room to hang one, so there it slides up from the bottom edge
  * with its label as the title: nothing runs off the side, and everything is in reach of the thumb.
@@ -188,9 +212,21 @@ export function Popover({ label, trigger, children, open, onOpenChange, align = 
   label: string; trigger: ReactNode; children: ReactNode; open?: boolean; onOpenChange?: (o: boolean) => void; align?: 'start' | 'center' | 'end';
 }) {
   const phone = useMedia(PHONE);
+  const [own, setOwn] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const change = (o: boolean) => {
+    if (o) openedFrom(button.current);
+    setOwn(o);
+    onOpenChange?.(o);
+  };
+  const latest = useRef(change);
+  latest.current = change;
+  const [close] = useState(() => () => latest.current(false));
+  const shown = open ?? own;
+  const inside = <ClosePanel.Provider value={close}>{children}</ClosePanel.Provider>;
   if (phone) return (
-    <D.Root open={open} onOpenChange={onOpenChange}>
-      <D.Trigger asChild>{trigger}</D.Trigger>
+    <D.Root open={shown} onOpenChange={change}>
+      <D.Trigger asChild ref={button}>{trigger}</D.Trigger>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-scrim data-[state=closed]:animate-fade-out" />
         <D.Content
@@ -203,17 +239,17 @@ export function Popover({ label, trigger, children, open, onOpenChange, align = 
             <D.Close asChild><IconButton label="Close"><X /></IconButton></D.Close>
           </div>
           <D.Description className="sr-only">{label}</D.Description>
-          <div className="min-h-0 overflow-y-auto *:!w-full">{children}</div>
+          <div className="min-h-0 overflow-y-auto *:!w-full">{inside}</div>
         </D.Content>
       </D.Portal>
     </D.Root>
   );
   return (
-    <P.Root open={open} onOpenChange={onOpenChange}>
-      <P.Trigger asChild>{trigger}</P.Trigger>
+    <P.Root open={shown} onOpenChange={change}>
+      <P.Trigger asChild ref={button}>{trigger}</P.Trigger>
       <P.Portal>
         <P.Content aria-label={label} align={align} sideOffset={4} collisionPadding={12} className="z-50 max-h-(--radix-popover-content-available-height) origin-(--radix-popover-content-transform-origin) animate-pop-in overflow-y-auto rounded-lg bg-surface shadow-pop focus:outline-none data-[state=closed]:animate-pop-out">
-          {children}
+          {inside}
         </P.Content>
       </P.Portal>
     </P.Root>

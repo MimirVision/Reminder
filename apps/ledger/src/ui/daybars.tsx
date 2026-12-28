@@ -33,11 +33,11 @@ export function DayBars({ days, caption, unit, height = 60, quiet }: {
           </div>
         ))}
       </div>
-      <table className="sr-only">
+      <div className="sr-only"><table>
         <caption>{caption}</caption>
         <thead><tr><th>Day</th><th>{unit}</th></tr></thead>
         <tbody>{days.map((d) => <tr key={d.date}><td>{formatDayShort(d.date)}</td><td>{d.value}{d.note && <> ({d.note})</>}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </>
   );
 }

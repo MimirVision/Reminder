@@ -11,12 +11,12 @@ demo data; only add real client information where your employer allows it, and k
 
 | Screen | What it does |
 |---|---|
-| Home | A dashboard you arrange. **Customize** adds widgets from a gallery of 16 (today, overdue, upcoming, this week, waiting on clients, missing tasks, key numbers, completed per week, clients needing attention, pinned clients, recent activity, notepad, deadline radar, month at a glance…), drags them into place and resizes them from the corner. The layout is saved to the workspace, so it follows you between devices. |
-| My Tasks | List with search, filters (client, status, priority, type, due date), sorting and saved views. Status and due date change inline; a side panel edits the rest without losing your place. |
-| Calendar | Month and week views of the same tasks. Drag an open task to another day, or use the date picker in its panel. Moving one task never changes its schedule. |
-| Clients | Searchable, sortable list with open/overdue counts and next deadline; a workspace per client (open tasks, schedules, completed work, notes, activity). Archive and reactivate without losing history. |
+| Home | A dashboard you arrange. **Customize** adds widgets from a gallery of 24 (today, overdue, upcoming, agenda, waiting on clients, documents to collect, key numbers, workload ahead, this month’s pace, on time, clients needing attention, notepad, deadline radar, årsoppgjør…), drags them into place and resizes them from the corner. The layout is saved to the workspace, so it follows you between devices. |
+| My Tasks | A list grouped by when things are due (or by client or status), or a board by status, with search, filters (client, status, priority, type, due date), sorting and saved views. Status and due date change inline; a side panel edits the rest without losing your place. |
+| Calendar | The same tasks by year, month, week or day, as an agenda, or with a row per client. Drag an open task to another day, or use the date picker in its panel. Moving one task never changes its schedule. |
+| Clients | Searchable, sortable list with open/overdue counts and next deadline; a page per client: its tasks, schedules, meetings, documents, årsoppgjør and history, with contact details, what Enhetsregisteret says and your notes beside them. Archive and reactivate without losing history. |
 | Recurring Work | Schedules (rules) that create tasks (occurrences), with a live preview of the next periods. Pause, resume, end, and edit with an explicit choice of which open tasks change. |
-| Settings | Name, time zone, date format, defaults; appearance (theme, accent colour, density, start page, reset Home); JSON backup, CSV export, restore, data status, erase. |
+| Settings | Name, time zone, date format, defaults; appearance (theme, accent colour, density, start page, reset Home); notifications; checklists per type of task; Excel import, JSON backup, CSV export, restore, data status, erase. |
 
 **Meetings.** Book a meeting (New meeting in the calendar, `M`, or Ctrl/⌘ K) with a day, start and end time, an
 optional client, a place and notes. The calendar's Week and Day views show the hours of the day: meetings sit at their
@@ -42,7 +42,7 @@ shows **what changed** for tasks already in Ledger: new due dates (old → new),
 tasks it no longer lists (same client, a task name the file uses, due before its last date). Those you can mark done in
 the same step; Undo takes everything back. The dialog remembers what the last import did.
 
-**Steps that follow each other.** A task can come after another one (Task panel → Steps → *Comes after*). Until that
+**Steps that follow each other.** A task can come after another one (Task panel → *Comes after*). Until that
 step is done the task shows "after …" in lists and the panel says what it waits for; finishing a step says which ones are
 ready next. Importing a deadline list links them for you: tasks for the same client, period and assignment (Oppdrag)
 become a chain in deadline order, e.g. lønnsgrunnlag → lønnskjøring → A-melding.
@@ -246,6 +246,20 @@ Nothing is created or dismissed automatically. Cancelled tasks count as accounte
 notes, type, due-date rule) and open tasks exist from today, you choose: update those open tasks (keeping dates you
 moved by hand and titles/notes you edited on a task), or only affect tasks created from now on.
 
+## How the interface is built
+
+- Colours (light and dark), type sizes, radii, shadows and motion are tokens in `src/index.css`. Components use only
+  those, so a change there reaches every screen.
+- `src/ui/` holds the shared parts: card, tabs, meter, notice, fields, badges, avatars, tooltips, empty states, dialogs,
+  panels and menus. A new screen is put together from them instead of getting its own versions.
+- A layout follows the width of the card it is in (container queries), not the window, so the same list works in a
+  narrow widget, on a tablet and on a wide screen. On a phone there is a tab bar at the bottom, and small panels (a
+  filter, a date) come up as a sheet from the bottom edge.
+- *New task* is the one filled button on a screen; what a page offers itself is quieter.
+- A dialog or panel takes the keyboard when it opens and gives it back to what opened it (`src/ui/focus.ts`). A field that
+  is saved when you leave it is also saved when its panel closes (`src/ui/draft.ts`).
+- A hidden table for screen readers goes with every chart, inside a hidden `div`: a hidden `table` still takes up width.
+
 ## Tests
 
 ```bash
@@ -284,10 +298,10 @@ Like Post at `/post/`, Ledger is served from the same Cloudflare Worker as Home 
 
 ## Backup and restore
 
-- **Settings → Download backup (JSON)** exports clients, schedules, pauses, tasks, reviews and recent history.
-  Do this regularly; it's also how you move between demo mode and Supabase.
-- **Settings → Export tasks (CSV)** for a spreadsheet.
-- **Restore**: on an empty workspace (Settings → Erase all data first if needed), **Restore from backup…** recreates
+- **Settings → Import and backup → Download backup** saves one file (JSON) with clients, schedules, pauses, tasks,
+  reviews and recent history. Do this regularly; it's also how you move between demo mode and Supabase.
+- **Export tasks**, right below it, is for a spreadsheet (CSV).
+- **Restore**: on an empty workspace (**Erase all data**, at the bottom of Settings, first if needed), **Restore…** recreates
   clients, schedules, pauses, tasks and reviews with their original ids; generation then fills in anything that came
   due since. The history in a backup is for reference; a restored database starts a new history.
 - Supabase also keeps its own daily backups of the whole project (depending on your plan); a point-in-time restore

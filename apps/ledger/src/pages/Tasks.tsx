@@ -185,10 +185,10 @@ export function Tasks() {
         </form>
       </Dialog>
 
-      {/* The filters are one row that scrolls sideways where they don't fit, on a phone under the search; the sort stays in sight. */}
+      {/* The filters are one row: the search gives way to them, and where they still don't fit it scrolls sideways (on a phone under the search). The sort stays in sight. */}
       <div className="mb-3 flex items-center gap-2 max-sm:flex-wrap">
-        <SearchInput ref={searchRef} value={f.search} onChange={(search) => patch({ search })} label="Search tasks" placeholder="Search tasks, clients, tags…" shortcut="/" className="max-sm:min-w-0 max-sm:flex-1 sm:w-52 sm:shrink-0 lg:w-60 xl:w-72" />
-        <div className="relative -m-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-1 [scrollbar-width:none] max-sm:order-last max-sm:-mx-4 max-sm:basis-[calc(100%+2rem)] max-sm:px-4">
+        <SearchInput ref={searchRef} value={f.search} onChange={(search) => patch({ search })} label="Search tasks" placeholder="Search tasks, clients, tags…" shortcut="/" className="max-sm:min-w-0 max-sm:flex-1 sm:w-52 sm:min-w-36 sm:shrink-[1000] lg:w-60 xl:w-72" />
+        <div className="relative -m-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-1 [scrollbar-width:none] sm:basis-auto max-sm:order-last max-sm:-mx-4 max-sm:basis-[calc(100%+2rem)] max-sm:px-4">
           <FilterMenu label="Client" searchable options={clientOptions} selected={f.clients} onChange={(clients) => patch({ clients })} quiet={ofView} />
           <FilterMenu label="Status" options={TASK_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], icon: <StatusIcon status={s} /> }))} selected={f.statuses} onChange={(statuses) => patch({ statuses })} quiet={ofView}
             summary={f.statuses.length === 3 && ['todo', 'in_progress', 'waiting'].every((s) => f.statuses.includes(s as never)) ? 'Open' : undefined} />

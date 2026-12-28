@@ -11,6 +11,7 @@ import { ClientAvatar } from '../ui/avatar';
 import { StatusIcon } from '../ui/badges';
 import { Kbd } from '../ui/button';
 import { cn } from '../ui/cn';
+import { useReturnFocus } from '../ui/focus';
 import { EmptyState } from '../ui/states';
 import { fromLines } from './Checklist';
 import { useUI } from './ui-state';
@@ -127,6 +128,7 @@ export function CommandPalette() {
     return [...out.slice(0, 59), ...create];
   }, [q, words, snap, clientById, scheduleById, today, navigate, path, ui, run, repo]);
 
+  const giveBack = useReturnFocus(ui.palette);
   const pick = (i: Item | undefined) => { if (!i) return; ui.setPalette(false); i.run(); };
   const groups = [...new Set(items.map((i) => i.group))].map((name) => ({ name, items: items.flatMap((i, n) => (i.group === name ? [{ i, n }] : [])) }));
 
@@ -134,7 +136,7 @@ export function CommandPalette() {
     <D.Root open={ui.palette} onOpenChange={ui.setPalette}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 animate-fade-in bg-scrim data-[state=closed]:animate-fade-out" />
-        <D.Content className="fixed top-3 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[620px] -translate-x-1/2 animate-pop-in flex-col overflow-hidden rounded-2xl bg-surface shadow-dialog focus:outline-none data-[state=closed]:animate-pop-out sm:top-[12vh] sm:max-h-[min(70vh,560px)]">
+        <D.Content onCloseAutoFocus={giveBack} className="fixed top-3 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[620px] -translate-x-1/2 animate-pop-in flex-col overflow-hidden rounded-2xl bg-surface shadow-dialog focus:outline-none data-[state=closed]:animate-pop-out sm:top-[12vh] sm:max-h-[min(70vh,560px)]">
           <D.Title className="sr-only">Search or jump to</D.Title>
           <D.Description className="sr-only">Type to search clients, schedules and tasks. Use the arrow keys and Enter.</D.Description>
           <div className="flex shrink-0 items-center gap-3 border-b border-line px-[18px]">

@@ -15,7 +15,7 @@ import { Card } from '../../ui/card';
 import { cn } from '../../ui/cn';
 import { Chips, Input, SearchInput, Segmented } from '../../ui/field';
 import { Bar, Ring } from '../../ui/meter';
-import { Menu, MenuLabel, MenuRadio, Popover } from '../../ui/overlay';
+import { Menu, MenuLabel, MenuRadio, Popover, useClosePanel } from '../../ui/overlay';
 import { EmptyState, QuietLine } from '../../ui/states';
 import { ANY_PROFILE, dayMonth, daysText, DueLine, FormPill, MoreRow, Panel, pct, RISK_LABEL, STATE_LABEL, StateMark, StepDot, urgency } from './bits';
 import type { Season, SeasonRow } from './useSeason';
@@ -226,6 +226,7 @@ const STATES: MilestoneState[] = ['todo', 'doing', 'done', 'na'];
 /** A step: its date and rule, what its state follows, and setting it by hand. */
 export function StepEditor({ season, client, view, prevOn, compact }: { season: Season; client: Client; view: MilestoneView; prevOn: ISODate | null; compact?: boolean }) {
   const ui = useUI();
+  const closePanel = useClosePanel();
   const { today } = season;
   const startedOn = season.rows.find((r) => r.client.id === client.id)?.data.startedOn ?? null;
   const set = (patch: { state?: MilestoneState | null; on?: ISODate | null; due?: ISODate | null; note?: string }) => season.update(client, (d) => {
@@ -276,7 +277,7 @@ export function StepEditor({ season, client, view, prevOn, compact }: { season: 
         <ul className="flex flex-col gap-1">
           {view.tasks.map((t) => (
             <li key={t.id}>
-              <button onClick={() => ui.openTask(t.id)} className="flex w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-small transition-colors hover:border-line-strong hover:bg-hover">
+              <button onClick={() => { closePanel(); ui.openTask(t.id); }} className="flex w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-small transition-colors hover:border-line-strong hover:bg-hover">
                 <ListTodo className="size-3.5 shrink-0 text-ink-3" />
                 <span className="min-w-0 flex-1 truncate">{t.title}</span>
                 <span className={cn('shrink-0 text-caption', t.status === 'done' ? 'text-ok' : 'text-ink-3')}>{STATUS_LABEL[t.status]}</span>

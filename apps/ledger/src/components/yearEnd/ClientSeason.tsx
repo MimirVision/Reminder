@@ -1,6 +1,6 @@
 // One client's year-end: the steps with their dates (and last year's), its profile and planned week, the checklist,
 // the season's documents, a draft protocol for the general meeting, and notes, including one for next year.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Building2, CalendarCheck, Check, ChevronDown, ClipboardCopy, Download, ExternalLink, Lightbulb, MinusCircle, Trash2, X } from 'lucide-react';
 import { IS_ARTIFACT } from '../../data/config';
 import { useStore } from '../../data/store';
@@ -18,6 +18,7 @@ import { ClientAvatar } from '../../ui/avatar';
 import { Button, buttonCls, IconButton } from '../../ui/button';
 import { Card } from '../../ui/card';
 import { cn } from '../../ui/cn';
+import { useDraft } from '../../ui/draft';
 import { Field, Input, Select, Textarea } from '../../ui/field';
 import { Bar, Ring } from '../../ui/meter';
 import { Sheet, SheetClose } from '../../ui/overlay';
@@ -32,9 +33,13 @@ import { StrayList } from './Stray';
 import { useSeason, type Season, type SeasonRow } from './useSeason';
 import { ReadyBanner } from './Queue';
 
-export function ClientSeasonSheet({ season, row, onOpenChange }: { season: Season; row: SeasonRow | null; onOpenChange: (o: boolean) => void }) {
+export function ClientSeasonSheet({ season, row: chosen, onOpenChange }: { season: Season; row: SeasonRow | null; onOpenChange: (o: boolean) => void }) {
+  // While it slides away it goes on showing the client, instead of an empty panel leaving.
+  const last = useRef<string | undefined>(undefined);
+  if (chosen) last.current = chosen.client.id;
+  const row = chosen ?? season.rows.find((r) => r.client.id === last.current) ?? null;
   return (
-    <Sheet open={!!row} onOpenChange={onOpenChange} title={row ? `Årsoppgjør ${season.year}: ${row.client.name}` : 'Årsoppgjør'} width="w-[min(640px,100vw)]">
+    <Sheet open={!!chosen} onOpenChange={onOpenChange} title={row ? `Årsoppgjør ${season.year}: ${row.client.name}` : 'Årsoppgjør'} width="w-[min(640px,100vw)]">
       {row && <>
         <div className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line pr-3 pl-5">
           <ClientAvatar id={row.client.id} name={row.client.name} size="md" />
@@ -47,7 +52,7 @@ export function ClientSeasonSheet({ season, row, onOpenChange }: { season: Seaso
             <SheetClose asChild><IconButton label="Close"><X /></IconButton></SheetClose>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6"><ClientSeasonBody season={season} row={row} /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6"><ClientSeasonBody key={row.client.id} season={season} row={row} /></div>
       </>}
     </Sheet>
   );
@@ -220,13 +225,13 @@ const sentence = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 const viewShort = (views: SeasonRow['views'], key: string) => views.find((v) => v.key === key)?.def.short ?? '';
 
 function NoteField({ label, hint, value, placeholder, onSave }: { label: string; hint?: string; value: string; placeholder: string; onSave: (v: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return (
-    <Field label={label} hint={hint}>{(p) => (
-      <Textarea {...p} rows={3} maxLength={5000} value={draft ?? value} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => { if (draft !== null && draft !== value) void onSave(draft).then(() => setDraft(null)); else setDraft(null); }} />
-    )}</Field>
-  );
+  const draft = useDraft(value, onSave);
+  return <Field label={label} hint={hint}>{(p) => <Textarea {...p} {...draft} rows={3} maxLength={5000} placeholder={placeholder} />}</Field>;
+}
+
+function DraftInput({ label, value, placeholder, onSave }: { label: string; value: string; placeholder: string; onSave: (v: string) => Promise<boolean> }) {
+  const draft = useDraft(value, onSave);
+  return <Field label={label}>{(p) => <Input {...p} {...draft} placeholder={placeholder} />}</Field>;
 }
 
 function ChecklistEditor({ season, client, data, rows, today }: { season: Season; client: Client; data: YearEndData; rows: ReturnType<typeof checklistFor>; today: ISODate }) {
@@ -290,12 +295,8 @@ function Protocol({ season, row, onCopy }: { season: Season; row: SeasonRow; onC
   const set = (patch: Partial<YearEndData['gf']>) => season.update(client, (d) => ({ ...d, gf: { ...d.gf, ...patch } }));
   const text = gfProtocol({ name: client.name, form: data.profile.form === 'SA' ? 'SA' : 'AS', year: season.year, date: data.gfDate, place: data.gf.place, chair: data.gf.chair,
     dividend: data.gf.dividend, withoutMeeting: data.gf.withoutMeeting, audited: data.profile.audited });
-  const [draft, setDraft] = useState<Partial<YearEndData['gf']>>({});
   const field = (k: 'chair' | 'place' | 'dividend', label: string, placeholder: string) => (
-    <Field label={label}>{(p) => (
-      <Input {...p} value={draft[k] ?? data.gf[k]} placeholder={placeholder} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
-        onBlur={() => { if (draft[k] !== undefined && draft[k] !== data.gf[k]) void set({ [k]: draft[k] }); setDraft({}); }} />
-    )}</Field>
+    <DraftInput label={label} value={data.gf[k]} placeholder={placeholder} onSave={(v) => set({ [k]: v })} />
   );
   const download = () => downloadText(`Protokoll ${client.name} ${season.year}.txt`, text);
   return (

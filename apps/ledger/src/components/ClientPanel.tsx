@@ -1,6 +1,6 @@
 // What is known about a client, kept beside its work: who to call, what Enhetsregisteret says, and your notes. A column
 // of its own where there is room; on a phone or a narrow window it folds up above the work.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronDown, ExternalLink, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { useStore } from '../data/store';
 import { carryDismissed, formatOrgNumber, prettyCompanyName, readRegistry, registryPage, type RegistryInfo } from '../lib/brreg';
@@ -9,6 +9,7 @@ import type { Client } from '../lib/types';
 import { IconButton } from '../ui/button';
 import { Card } from '../ui/card';
 import { cn } from '../ui/cn';
+import { useDraft } from '../ui/draft';
 import { Pill } from '../ui/badges';
 import { Tip } from '../ui/tooltip';
 import { useRegistryLookup } from './Registry';
@@ -80,16 +81,11 @@ function Register({ client }: { client: Client }) {
 /** Notes are written where they are read: click, type, and they are saved when you leave the field. */
 function Notes({ client }: { client: Client }) {
   const { run } = useStore();
-  const [draft, setDraft] = useState<string | null>(null);
-  useEffect(() => setDraft(null), [client.id]);
-  const save = () => {
-    if (draft !== null && draft !== client.notes) void run((r) => r.updateClient(client.id, { notes: draft }), { success: 'Notes saved' });
-    setDraft(null);
-  };
+  const draft = useDraft(client.notes, (notes) => run(async (r) => { await r.updateClient(client.id, { notes }); return true; }, { success: 'Notes saved' }));
   return (
     <section className="border-t border-line px-[18px] py-3.5">
       <Heading>Notes</Heading>
-      <textarea aria-label="Client notes" rows={3} maxLength={10000} value={draft ?? client.notes} onChange={(e) => setDraft(e.target.value)} onBlur={save}
+      <textarea aria-label="Client notes" rows={3} maxLength={10000} {...draft}
         placeholder="How they send documents, deadlines to watch, who does what. Avoid sensitive personal or financial details."
         className="-mx-2 max-h-80 w-[calc(100%+16px)] resize-none rounded-md border border-transparent bg-transparent px-[7px] py-1.5 text-small leading-relaxed text-ink-2 [field-sizing:content] placeholder:text-ink-3 hover:border-line-strong focus:border-accent focus:bg-surface focus:text-ink focus:ring-3 focus:ring-accent/15 focus:outline-none" />
     </section>
