@@ -45,7 +45,7 @@ function printOpenMessage(m: Mail | undefined) {
   // What is folded away is part of the message: it is printed too.
   const folded = [...d.querySelectorAll<HTMLDetailsElement>('details.pq:not([open])')];
   folded.forEach((x) => { x.open = true; });
-  head.setAttribute('style', 'padding:14px 16px 10px;border-bottom:1px solid #ccc;margin-bottom:6px');
+  head.setAttribute('style', 'padding:14px 0 10px;border-bottom:1px solid #ccc;margin-bottom:16px');
   d.body.insertBefore(head, d.body.firstChild);
   win.addEventListener('afterprint', () => { head.remove(); folded.forEach((x) => { x.open = false; }); }, { once: true });
   win.focus();
@@ -178,7 +178,7 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
         <div className="nav"><button className="back" onClick={() => back()} aria-label="Back"><Icon n="back" />Inbox</button></div>
         <div className="empty">
           {gone ? <><span className="big">Not in Outlook any more</span>It was deleted for good, or another app moved it. Search can find it if it was moved.</>
-            : failed ? <><span className="big">Could not open it</span>{asked.error}<div style={{ marginTop: 14 }}><button className="link" onClick={() => setAgain((n) => n + 1)}>Try again</button></div></>
+            : failed ? <><span className="big">Could not open it</span>{asked.error}<div className="ways"><button className="link" onClick={() => setAgain((n) => n + 1)}>Try again</button></div></>
               : <span className="big">Opening…</span>}
         </div>
       </div>
@@ -234,8 +234,8 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
         )}
         <span className="sp" />
         {idx >= 0 && <span className="pos">{idx + 1} of {total}</span>}
-        <button className="btn" aria-label="Previous message" disabled={!prev} onClick={() => open(prev)} style={{ opacity: prev ? 1 : .4 }}><Icon n="up" /></button>
-        <button className="btn" aria-label="Next message" disabled={!next} onClick={() => open(next)} style={{ opacity: next ? 1 : .4 }}><Icon n="down" /></button>
+        <button className="btn" aria-label="Previous message" disabled={!prev} onClick={() => open(prev)}><Icon n="up" /></button>
+        <button className="btn" aria-label="Next message" disabled={!next} onClick={() => open(next)}><Icon n="down" /></button>
       </div>
       <div className="scroll">
         <div className="ttl">
@@ -268,7 +268,7 @@ export function Reader({ s, account, id, pane = false }: { s: State; account: st
       {sheet === 'block' && here && <BlockSheet s={s} m={here} onClose={() => setSheet(null)} onBlocked={() => open(next, true)} />}
       {sheet === 'sweep' && here && <SweepSheet s={s} m={here} onClose={() => setSheet(null)} onSwept={(gone) => { if (gone) open(next, true); }} />}
       {sheet === 'more' && (
-        <Sheet title={labelOf(s, email)} onClose={() => setSheet(null)}>
+        <Sheet title={m.subject || '(no subject)'} sub={[isMine(m) ? 'From you' : displayName(m.fromName, m.fromAddress), many ? `${all.length} messages` : '', s.accounts.length > 1 ? labelOf(s, email) : ''].filter(Boolean).join(' · ')} onClose={() => setSheet(null)}>
           {/* What is used most is on top, as buttons side by side; Reply, Archive and Delete are in the bar already. */}
           <div className="tiles">
             <button type="button" className="tile" onClick={() => reply('replyAll')}><Icon n="replyAll" /><span>Reply all</span></button>
@@ -436,7 +436,12 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
         <div className="w">
           {mine ? <div className="n">You</div> : <>{named && <div className="n">{m.fromName.trim()}</div>}{m.fromAddress ? <CopyAddress address={m.fromAddress} bold={!named} /> : <div className="n">{displayName(m.fromName, m.fromAddress)}</div>}</>}
           {/* Who it went to is behind a tap: "to me" on every message is noise, and the full list is one tap away when it matters. */}
-          <div className="s">{shortTime(m.received)}{many && m.flagged && <span className="fl"><Icon n="flag" size={13} /></span>}{body && <> · <button type="button" className="det-btn" aria-expanded={det} onClick={() => setDet(!det)}>{det ? 'Hide details' : to ? `to ${to}` : 'Details'}<Icon n={det ? 'up' : 'down'} size={13} /></button></>}{isNew && <> · <button type="button" className="det-btn newbie" onClick={() => setAbout(true)}>New sender</button></>}{anchor && onPhone && m.kind !== 'person' && unsub && <> · <button type="button" className="det-btn unsub" onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button></>}</div>
+          <div className="s"><div className="sl">
+            <span>{shortTime(m.received)}{many && m.flagged && <span className="fl"><Icon n="flag" size={13} /></span>}</span>
+            {body && <button type="button" className="det-btn" aria-expanded={det} onClick={() => setDet(!det)}><span>{det ? 'Hide details' : to ? `to ${to}` : 'Details'}</span><Icon n={det ? 'up' : 'down'} size={13} /></button>}
+            {isNew && <button type="button" className="det-btn newbie" onClick={() => setAbout(true)}>New sender</button>}
+            {anchor && onPhone && m.kind !== 'person' && unsub && <button type="button" className="det-btn unsub" onClick={() => { if (unsub.https) { window.open(unsub.https, '_blank', 'noopener'); void c.noteUnsubscribed(m.fromAddress); } else if (unsub.mailto) void c.unsubscribe(m, unsub.mailto); }}>Unsubscribe</button>}
+          </div></div>
           {det && body && (
             <dl className="det">
               <dt>To</dt><dd>{body.to.map((r) => r.name && r.name.toLowerCase() !== r.address.toLowerCase() ? `${r.name} <${r.address}>` : r.address).join(', ') || 'nobody'}</dd>
@@ -453,7 +458,7 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
         </div>
         {many ? (
           <button className="btn plain" aria-label="Fold this message up" aria-expanded={true} onClick={onToggle}><Icon n="up" /></button>
-        ) : editable && <button className="btn plain" aria-label={m.flagged ? 'Remove flag' : 'Flag'} onClick={() => void c.setFlag(m, !m.flagged)} style={{ color: m.flagged ? 'var(--at)' : undefined }}><Icon n="flag" /></button>}
+        ) : editable && <button className={`btn plain${m.flagged ? ' on' : ''}`} aria-label={m.flagged ? 'Remove flag' : 'Flag'} onClick={() => void c.setFlag(m, !m.flagged)}><Icon n="flag" /></button>}
       </div>
       {warnings.length > 0 && (
         <div className="safety" role="note" aria-label="Warning about the sender">
@@ -469,7 +474,7 @@ function MessageBlock({ s, m, open, many, anchor, onPhone, editable, onToggle, o
         </div>
       )}
       {pics.failed > 0 && <div className="pline" role="status"><span className="pl-t"><Icon n="warn" size={16} /><span>{pics.failed === 1 ? 'A picture' : `${pics.failed} pictures`} could not be loaded</span></span><button type="button" className="pl-b" onClick={() => { picturesSeen.delete(m.key); setPics({ cids: {}, from: {}, failed: 0 }); setEmbedded(null); setAgain((n) => n + 1); }}>Try again</button></div>}
-      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} ground={isNight ? ground : undefined} scale={TEXT_SCALE[s.settings.textSize]} quotes={foldQuotes} warn={s.settings.warnLinks} from={m.fromAddress} onPicture={openPicture} onMailto={openMailto} onLink={(href, w) => setLinkAsk({ href, w })} />) : <p className="note" style={{ margin: '18px 16px' }}>Opening…</p>}
+      {err ? <div className="note msgerr"><span>{err}</span><button onClick={() => setAgain((n) => n + 1)}>Try again</button></div> : body ? (waiting ? null : <Frame html={html} remote={showImages} ground={isNight ? ground : undefined} scale={TEXT_SCALE[s.settings.textSize]} quotes={foldQuotes} warn={s.settings.warnLinks} from={m.fromAddress} onPicture={openPicture} onMailto={openMailto} onLink={(href, w) => setLinkAsk({ href, w })} />) : <p className="opening" role="status"><i className="spin" />Opening…</p>}
       {mail?.short && <PhotoStrip m={m} files={files} onOpen={(a) => setLook({ att: a, list: files })} />}
       {about && createPortal(
         <AboutMail address={sender} notes={notes} pictures={!remote ? 'none' : showImages ? 'shown' : 'held'} always={canTrust ? trusted : null} trackers={trackers} links={mail?.links ?? 0}
@@ -521,5 +526,7 @@ function CopyAddress({ address, bold = false }: { address: string; bold?: boolea
     if (await copyText(address)) { setDone(true); setTimeout(() => setDone(false), 1600); c.toast(`Copied ${address}`); }
     else c.toast('Could not copy. Press and hold the address to copy it.');
   };
-  return <button type="button" className={`addr${bold ? ' bold' : ''}`} onClick={() => void copy()} aria-label={`Copy ${address}`}><span>{address}</span><Icon n={done ? 'check' : 'copy'} size={15} /></button>;
+  // It breaks before the @ when it does not fit on one line, and the icon stays with the last letter (a word joiner between them).
+  const at = address.lastIndexOf('@');
+  return <button type="button" className={`addr${bold ? ' bold' : ''}`} onClick={() => void copy()} aria-label={`Copy ${address}`}><span>{at > 0 ? <>{address.slice(0, at)}<wbr />{address.slice(at)}</> : address}{'\u2060'}</span><Icon n={done ? 'check' : 'copy'} size={15} /></button>;
 }

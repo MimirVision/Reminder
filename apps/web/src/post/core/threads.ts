@@ -72,6 +72,8 @@ export function replyTarget<T extends Pick<Mail, 'fromAddress' | 'account'>>(ite
 
 /** True when the subject starts like an answer or a forward ("Re:", "Sv:", "VS:", "AW:", "Fwd:"). */
 export const looksLikeReply = (subject: string) => /^\s*(re|sv|vs|aw|fw|fwd|vb)\s*:/i.test(subject);
+/** Whether a message is an answer, and not one that was passed on (there the earlier message is the point of it). */
+export const isAnswer = (subject: string) => /^\s*(?:re|sv|aw)\s*:/i.test(subject);
 
 const firstWord = (name: string) => (name.includes('@') ? name : name.split(/\s+/)[0] || name);
 

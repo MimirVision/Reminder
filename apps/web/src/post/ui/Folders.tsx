@@ -7,11 +7,12 @@ import type { Route } from '../core/route.ts';
 import { mailKey, type FolderKind, type Mail } from '../core/types.ts';
 import { Banner, EmptyIcon, Hint, Icon, Sheet } from './ui.tsx';
 import { folderTitle, go, labelOf, openMail, resolveAccount, routeOfFolder, useC, useNow, useRoute } from './ctx.tsx';
+import { PickBar, pickedTitle, PickTools } from './Selecting.tsx';
 import { Row, Skeleton, StatusBanners, SwipeRow } from './Inbox.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { NewFolderSheet } from './NewFolder.tsx';
 import { DropButton, useCarry } from './Carry.tsx';
-import { Tabs } from './Tabs.tsx';
+import { TabHead, Tabs } from './Tabs.tsx';
 
 // The Folders tab (what Outlook has besides the inbox), the list of one folder, and the folders in the sidebar of the computer layout.
 
@@ -64,15 +65,12 @@ export function FoldersScreen({ s }: { s: State }) {
   const head = (title: string, email: string) => <div className="lbl lblrow"><span>{title}</span><button className="link" aria-label={`New folder in ${title}`} onClick={() => setMaking({ account: email })}><Icon n="plus" size={14} />New folder</button></div>;
   return (
     <div className="pg">
-      <header className="hd">
-        <div><h1 className="h1">Folders</h1>{many && <p className="sub" style={{ marginTop: 4 }}>{scope ? labelOf(s, scope) : 'All accounts'}</p>}</div>
-        <div className="r"><button className="btn me" aria-label="Accounts and settings" onClick={() => go({ name: 'accounts' })}>{(s.accounts[0]?.label ?? 'P')[0].toUpperCase()}</button></div>
-      </header>
+      <TabHead title="Folders" s={s} />
       <StatusBanners s={s} />
       {s.foldersError && !s.foldersLoading && <Banner tone="bad" icon="warn" action={<button onClick={() => void c.loadFolders({ force: true })}>Try again</button>}>{s.foldersError}</Banner>}
       <Pull pull={pull} />
       <div className="scroll" {...bind}>
-        <div className="card" style={{ marginTop: 10 }}>
+        <div className="card first">
           {STANDARD_KINDS.map((kind) => (
             <FolderRow key={kind} icon={FOLDER_ICON[kind]} name={FOLDER_NAME[kind]} n={countOf(s, kind, scope, now)} drafts={kind === 'drafts'}
               onClick={() => go(routeOfFolder({ kind, ...(scope ? { account: scope } : {}) }))} />
@@ -98,7 +96,6 @@ export function FoldersScreen({ s }: { s: State }) {
         <Hint short="Outlook keeps these folders; Post needs a connection to open one.">Outlook keeps these folders, so Post reads them when you open one and needs a connection to do it. Moving, archiving and deleting here work the same as in the inbox, with the same Undo.</Hint>
       </div>
       <Tabs at="folders" s={s} />
-      <button className="fab" aria-label="New message" onClick={() => go({ name: 'compose', mode: 'new' })}><Icon n="edit" size={26} /></button>
       {making && <NewFolderSheet s={s} account={making.account} onClose={() => setMaking(null)} />}
     </div>
   );
@@ -179,7 +176,6 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
   const scope = target.kind === 'other' ? [many && target.account ? labelOf(s, target.account) : '', info?.where ?? ''].filter(Boolean).join(' · ') : target.account ? labelOf(s, target.account) : many ? 'All accounts' : '';
   const ago = v?.at ? Math.max(0, Math.round((now - v.at) / 60000)) : 0;
   const when = v?.state === 'loading' ? 'Updating…' : v?.at ? `Updated ${ago < 1 ? 'just now' : `${ago} min ago`}` : '';
-  const sub = [scope, when].filter(Boolean).join(' · ');
 
   // A row shrinks away first, then the action runs, so the list closes up smoothly instead of jumping (as in the inbox).
   const act = (m: Mail, way: Way) => {
@@ -234,13 +230,20 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
   return (
     <div className="pg">
       {!pane && <div className="nav"><button className="back" onClick={() => go({ name: 'folders' })} aria-label="Back to folders"><Icon n="back" />Folders</button></div>}
-      <header className={`hd${pane ? '' : ' under'}`}>
-        <div style={{ minWidth: 0 }}><h1 className="h1" style={{ overflowWrap: 'anywhere' }}>{title}</h1>{sub && <p className="sub" style={{ marginTop: 4 }}>{sub}</p>}</div>
+      <header className={`hd${pane ? '' : ' under'}${selecting ? ' pick' : ''}`}>
+        <div className="hd-ttl">
+          <h1 className="h1" aria-live={selecting ? 'polite' : undefined}>{selecting ? pickedTitle(chosen.length) : title}</h1>
+          {selecting ? <p className="sync">{chosen.length ? `in ${title}` : 'Tap the ones you want'}</p>
+            : <button className="sync" aria-label="Update now" onClick={() => void c.refreshFolder()}>{scope && <b>{scope}</b>}<span className="when">{scope && when ? '· ' : ''}{when || (scope ? '' : 'Update now')}</span></button>}
+        </div>
         <div className="r">
-          {items.length > 0 && <button className="btn" aria-label={selecting ? 'Done selecting' : 'Select messages'} onClick={() => (selecting ? exit() : setSelecting(true))}><Icon n={selecting ? 'x' : 'select'} /></button>}
-          {target.kind === 'other' && info && <button className="btn" aria-label="New subfolder here" title="New subfolder here" onClick={() => setSubmaking(true)}><Icon n="plus" /></button>}
-          {target.kind === 'other' && info && <button className="btn" aria-label="Delete this folder" title="Delete this folder" onClick={() => setDeleting(true)}><Icon n="trash" /></button>}
-          <button className="btn" aria-label="Update now" onClick={() => void c.refreshFolder()}><Icon n="refresh" /></button>
+          {selecting ? <PickTools all={chosen.length === items.length} onAll={() => setPicked(chosen.length === items.length ? new Set() : new Set(items.map((m) => m.key)))} onDone={exit} /> : (
+            <>
+              {items.length > 0 && <button className="btn" aria-label="Select messages" onClick={() => setSelecting(true)}><Icon n="select" /></button>}
+              {target.kind === 'other' && info && <button className="btn" aria-label="New subfolder here" title="New subfolder here" onClick={() => setSubmaking(true)}><Icon n="plus" /></button>}
+              {target.kind === 'other' && info && <button className="btn" aria-label="Delete this folder" title="Delete this folder" onClick={() => setDeleting(true)}><Icon n="trash" /></button>}
+            </>
+          )}
         </div>
       </header>
       <StatusBanners s={s} />
@@ -257,7 +260,7 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
         )}
         {unsent.length > 0 && (
           <section>
-            <div className="sec">On this phone</div>
+            <div className="sec">On this device</div>
             <div className="card">
               {unsent.map((d) => (
                 <button key={`${d.mode}|${d.account}|${d.replyTo ?? ''}`} type="button" className="row" onClick={() => go(unsentRoute(d))} aria-label={`Unsent message: ${d.subject.trim() || 'no subject'}`}>
@@ -281,41 +284,34 @@ export function FolderList({ s, target, pane = false }: { s: State; target: Fold
                 const w = placeActions(m.fk ?? target.kind).swipe;
                 return (
                   <SwipeRow key={m.key} leaving={leaving.has(m.key)} disabled={selecting || cr.active} picking={selecting && !cr.active} onDragged={() => { if (selecting) exit(); }} onTrash={placeActions(m.fk ?? target.kind).canDelete ? () => act(m, DELETE_WAY) : undefined} drag={target.kind === 'drafts' ? undefined : () => carry(m)} onLift={target.kind === 'drafts' ? undefined : () => { const d = carry(m); cr.begin(d.items, d.rows); }} onLiftMove={cr.move} onLiftEnd={cr.end} rightLabel={w.right.label} leftLabel={w.left.label} rightIcon={w.right.icon} leftIcon={w.left.icon} onRight={() => act(m, w.right)} onLeft={() => act(m, w.left)}>
-                    <Row m={m} s={s} tag={false} selecting={selecting} selected={picked.has(m.key)} active={m.key === open} onToggle={() => toggle(m.key)} onOpen={() => openMail(m)} />
+                    <Row m={m} s={s} dated tag={false} place={null} selecting={selecting} selected={picked.has(m.key)} active={m.key === open} onToggle={() => toggle(m.key)} onOpen={() => openMail(m)} />
                   </SwipeRow>
                 );
               })}
             </div>
           </section>
         ))}
-        {v?.more && <div ref={sentinel}>{v.paging ? <p className="note" role="status" style={{ textAlign: 'center', margin: '16px 0' }}>Reading more…</p> : <button className="more" onClick={() => void c.moreInFolder()}>Show more</button>}</div>}
+        {v?.more && <div ref={sentinel}>{v.paging ? <p className="finding" role="status"><i className="spin" />Reading more…</p> : <button className="more" onClick={() => void c.moreInFolder()}>Show more</button>}</div>}
         {v && v.state === 'ready' && !items.length && !unsent.length && <div className="empty"><EmptyIcon n={FOLDER_ICON[target.kind] ?? 'folder'} /><span className="big">{EMPTY[target.kind][0]}</span>{EMPTY[target.kind][1]}</div>}
         {v && failedNow && (
           <div className="empty">
             <span className="big">{noNet ? 'No connection' : `Could not open ${title}`}</span>
             {noNet ? 'Folders are read from Outlook, so they need a connection.' : v.error}
-            <div style={{ marginTop: 14 }}><button className="link" onClick={() => void c.refreshFolder()}>Try again</button></div>
+            <div className="ways"><button className="link" onClick={() => void c.refreshFolder()}>Try again</button></div>
           </div>
         )}
       </div>
       {selecting && !cr.active ? (
-        <div className="bar sel" role="toolbar" aria-label="Actions for the selected messages">
-          <button className="ib" aria-label="Select all" onClick={() => setPicked(new Set(items.map((m) => m.key)))}><Icon n="select" /></button>
-          {place.primary
-            ? <button className="go" disabled={!chosen.length || busy} onClick={() => { const rows = chosen; exit(); leave(rows, () => void moveWay(c, rows, place.primary!, rows.length)); }}><Icon n={place.primary.icon} />{place.primary.label} {chosen.length || ''}</button>
-            : <span className="go-gap" />}
-          {target.kind !== 'drafts' && <button className="ib" aria-label="Mark read" disabled={!chosen.length || busy} onClick={() => { const rows = chosen; exit(); void c.markRead(rows); }}><Icon n="eye" /></button>}
-          {target.kind !== 'drafts' && <button className="ib" aria-label="Move to a folder" disabled={!chosen.length || busy} onClick={() => setMoving(true)}><Icon n="folder" /></button>}
-          {place.canDelete
-            ? <button className="ib" aria-label="Delete" disabled={!chosen.length || busy} onClick={() => { const rows = chosen; exit(); leave(rows, () => void c.trash(rows, rows.length)); }}><Icon n="trash" /></button>
-            : <button className="ib bad" aria-label="Delete for good" disabled={!chosen.length || busy} onClick={() => setErase('picked')}><Icon n="trash" /></button>}
-        </div>
-      ) : cr.active ? cr.strip : (
-        <>
-          {!pane && <Tabs at="folders" s={s} />}
-          {!pane && <button className="fab" aria-label="New message" onClick={() => go({ name: 'compose', mode: 'new' })}><Icon n="edit" size={26} /></button>}
-        </>
-      )}
+        <PickBar n={chosen.length}
+          first={target.kind === 'drafts' ? undefined : { icon: 'eye', label: 'Mark read', short: 'Read', off: busy, onClick: () => { exit(); void c.markRead(chosen); } }}
+          main={place.primary && { icon: place.primary.icon, label: place.primary.label, off: busy, onClick: () => { exit(); leave(chosen, () => void moveWay(c, chosen, place.primary!, chosen.length)); } }}
+          rest={[
+            ...(target.kind === 'drafts' ? [] : [{ icon: 'folder', label: 'Move to a folder', short: 'Move', off: busy, onClick: () => setMoving(true) }]),
+            place.canDelete
+              ? { icon: 'trash', label: 'Delete', off: busy, onClick: () => { exit(); leave(chosen, () => void c.trash(chosen, chosen.length)); } }
+              : { icon: 'trash', label: 'Delete for good', short: 'Delete', bad: true, off: busy, onClick: () => setErase('picked') },
+          ]} />
+      ) : cr.active ? cr.strip : !pane && <Tabs at="folders" s={s} />}
       {cr.sheet}
       {submaking && info && <NewFolderSheet s={s} account={info.account} parent={info.depth <= 1 ? info.id : undefined} onClose={() => setSubmaking(false)} />}
       {deleting && info && (
@@ -345,11 +341,11 @@ function DeleteFolderSheet({ name, total, inside, onClose, onGo }: { name: strin
   const mail = `${total} message${total === 1 ? '' : 's'}`;
   return (
     <Sheet title={`Delete the folder “${name}”?`} onClose={onClose}>
-      <p className="note" style={{ margin: '2px 8px 12px' }}>
+      <p className="note">
         The folder is deleted in Outlook itself, so it goes from your other devices too. {total > 0 ? `The ${mail} in it go${total === 1 ? 'es' : ''} with it` : 'It is empty'}{inside > 0 ? `, and so do the ${inside} folder${inside === 1 ? '' : 's'} inside it` : ''}.
         {' '}Outlook puts it in Deleted Items first, where you can still find it there.
       </p>
-      {error && <p className="note" role="alert" style={{ color: 'var(--bad)' }}>{error}</p>}
+      {error && <p className="note bad" role="alert">{error}</p>}
       <div className="card">
         <button className="it danger" disabled={busy} onClick={async () => { setBusy(true); setError(''); const e = await onGo(); setBusy(false); if (e) setError(e); }}><span className="ico"><Icon n="trash" /></span>{busy ? 'Deleting…' : 'Delete folder'}</button>
         <button className="it" disabled={busy} onClick={onClose}><span className="ico"><Icon n="x" /></span>Keep it</button>
@@ -367,7 +363,7 @@ function EraseSheet({ what, onClose, onGo }: { what: { title: string; count: num
   const words = `${n} message${n === 1 ? '' : 's'}`;
   return (
     <Sheet title={what.picked ? 'Delete for good?' : `Empty ${what.title}?`} onClose={onClose}>
-      <p className="note" style={{ margin: '2px 8px 12px' }}>
+      <p className="note">
         {what.picked
           ? `${n === 1 ? 'This message is' : `These ${n} messages are`} deleted from Outlook itself, not moved anywhere.`
           : `Everything in ${what.title}${what.scope ? ` of ${what.scope}` : ''} is deleted from Outlook itself, not moved anywhere${what.exact ? `: ${words} in all, also the ones you have not scrolled to` : ''}.`}

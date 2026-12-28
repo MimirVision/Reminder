@@ -44,7 +44,7 @@ export function showFatal(what: unknown, root: HTMLElement | null = document.get
     h('div', { class: 'post', style: 'overflow-y:auto' },
       h('div', { class: 'crash' },
         h('h1', { class: 'h2' }, 'Post could not start'),
-        h('p', { class: 'crash-tag' }, 'Your mail is safe in Outlook, and anything that was waiting to be sent is still saved on this phone. Trying again usually fixes this.'),
+        h('p', { class: 'crash-tag' }, 'Your mail is safe in Outlook, and anything that was waiting to be sent is still saved on this device. Trying again usually fixes this.'),
         h('div', { class: 'code' }, details),
         again, copy, said,
       ),

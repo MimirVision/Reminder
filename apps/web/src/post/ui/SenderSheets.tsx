@@ -25,7 +25,6 @@ export function BlockSheet({ s, m, onClose, onBlocked }: { s: State; m: Mail; on
       <div className="card">
         <button className="it" disabled={already(addr)} onClick={() => doBlock('sender')}><span className="ico"><Icon n="ban" /></span><span className="rw">Block {addr}<small>{already(addr) ? 'Already blocked' : 'Only this address'}</small></span></button>
         {canCompany && <button className="it" disabled={already(`@${domain}`)} onClick={() => doBlock('company')}><span className="ico"><Icon n="ban" /></span><span className="rw">Block everything from {domain}<small>{already(`@${domain}`) ? 'Already blocked' : 'Every address and sub-domain of the company'}</small></span></button>}
-        <button className="it" onClick={onClose}>Cancel</button>
       </div>
     </Sheet>
   );
@@ -61,7 +60,6 @@ export function SweepSheet({ s, m, onClose, onSwept }: { s: State; m: Mail; onCl
         {WAYS.map(([way, icon, title, sub]) => { const n = plan(way); return (
           <button key={way} className={`it${way === 'delete' ? ' danger' : ''}`} disabled={!n.items.length} onClick={() => run(way)}><span className="ico"><Icon n={icon} /></span><span className="rw">{title}<small>{n.items.length ? sub : 'Nothing to sweep'}</small></span><span className="v">{n.rows || ''}</span></button>
         ); })}
-        <button className="it" onClick={onClose}>Cancel</button>
       </div>
     </Sheet>
   );

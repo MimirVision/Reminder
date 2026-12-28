@@ -7,7 +7,6 @@ import { watchInstall } from './install.ts';
 import { App } from './ui/App.tsx';
 import { showFatal } from './ui/recover.ts';
 import { hasLockKey, setShut, whenOpen } from './ui/lock.ts';
-import { loadSettings } from './core/settings.ts';
 import './post.css';
 
 watchInstall(); // the browser offers installing early, before the app has finished starting
@@ -45,7 +44,7 @@ async function boot() {
   for (const fn of waiting.splice(0)) fn(c);
   void registerWorker();
   // With the screen lock on, Post starts locked: nothing has been looked at yet, and the number on the icon stays until it has been unlocked.
-  try { setShut(hasLockKey() && loadSettings(JSON.parse(kv.get('post.settings') ?? 'null')).lockAfter !== null); } catch { /* unreadable settings: no lock */ }
+  setShut(hasLockKey() && c.getState().settings.lockAfter !== null);
   whenOpen(() => void clearBadge());
   // Both crash screens are in the app (see ui/Crash.tsx); this is the last resort, for when even those could not be drawn.
   createRoot(document.getElementById('root')!, { onUncaughtError: (e) => { c.note('screen', e); showFatal(e); } }).render(<StrictMode><App controller={c} /></StrictMode>);

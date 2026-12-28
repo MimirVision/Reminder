@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Controller, State } from '../core/controller.ts';
+import { fileSize } from '../core/format.ts';
 import { ago, findings, healthReport, type Finding, type HealthInput } from '../core/health.ts';
 import { isStandalone } from '../push.ts';
 import { copyText, reloadPost } from './recover.ts';
-import { Icon } from './ui.tsx';
+import { Item, Page } from './ui.tsx';
 import { go, useC, useNow } from './ctx.tsx';
 
 declare const __BUILD__: string;
@@ -63,53 +64,48 @@ export function Health({ s }: { s: State }) {
     setReport(text);
     setSaid((await copyText(text)) ? 'Copied. Paste it where you report problems.' : 'Press and hold the text below to copy it.');
   };
-  const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n >= 10 * 1024 * 1024 ? 0 : 1)} MB`;
   return (
-    <div className="pg">
-      <div className="nav"><button className="back" onClick={() => go({ name: 'settings', page: '' })}><Icon n="back" />Settings</button></div>
-      <div className="ttl"><h1 className="h1">Health</h1></div>
-      <div className="scroll">
-        <div className="lbl">Right now</div>
-        <div className="card">
-          {list.map((f, i) => <div key={i} className="it"><i className={dotOf(f.level)} /><span className="rw">{f.title}{f.detail && <small>{f.detail}</small>}</span></div>)}
-        </div>
-
-        <div className="lbl">What Post knows</div>
-        <div className="card">
-          <div className="it">Last read of your mail<span className="v">{s.sync.running ? 'Reading now' : ago(s.sync.at, now)}</span></div>
-          <div className="it">Waiting to go to Outlook<span className="v">{s.waiting}</span></div>
-          <div className="it">Messages waiting to be sent<span className="v">{s.outbox.length}</span></div>
-          <div className="it">Saved on this phone<span className="v">{input.storage.kind === 'device' ? 'Yes' : 'No, memory only'}</span></div>
-          {room && <div className="it">Room used<span className="v">{mb(room.usage)} of {mb(room.quota)}</span></div>}
-          <div className="it">Version<span className="v">{input.build}</span></div>
-        </div>
-
-        <div className="lbl">Fix it</div>
-        <div className="card">
-          <button className="it" disabled={s.sync.running} onClick={() => void c.sync()}><span className="ico"><Icon n="refresh" /></span>{s.sync.running ? 'Reading your mail…' : 'Read my mail now'}</button>
-          {sure
-            ? <div className="it" style={{ flexWrap: 'wrap' }}>Read everything again from Outlook? What waits to be sent is kept.<span className="v"><button className="link" onClick={() => setSure(false)}>Cancel</button><button className="link" onClick={() => { setSure(false); void c.readAgain(); }}>Read again</button></span></div>
-            : <button className="it" onClick={() => setSure(true)}><span className="ico"><Icon n="inbox" /></span>Read all mail again from Outlook</button>}
-          <button className="it" onClick={() => void reloadPost()}><span className="ico"><Icon n="download" /></span>Start Post over</button>
-        </div>
-        <p className="note">Reading again is the cure when this phone shows something different from Outlook. Starting over loads Post's own files again; mail, settings and waiting messages are not touched.</p>
-
-        <div className="lbl">Report a problem</div>
-        <div className="card"><button className="it" onClick={() => void copy()}><span className="ico"><Icon n="copy" /></span>Copy problem report</button></div>
-        <p className="note">What Post can tell about itself: versions, times and counts. Never subjects, names, addresses or message text.</p>
-        {said && <p className="note" role="status" style={{ color: 'var(--ink)' }}>{said}</p>}
-        {report && <textarea className="field code-box" readOnly aria-label="Problem report" rows={12} value={report} onFocus={(e) => e.currentTarget.select()} />}
-
-        <div className="lbl">Written down</div>
-        {problems.length ? (
-          <>
-            <div className="card">
-              {problems.map((p, i) => <div key={i} className="it"><span className="rw">{p.text}<small>{clock(p.at)} · {p.kind}{p.count > 1 ? ` · ${p.count} times` : ''}</small></span></div>)}
-            </div>
-            <p className="note"><button className="link" onClick={() => { c.clearProblems(); cleared((n) => n + 1); setReport(null); setSaid('Cleared.'); }}>Clear this list</button></p>
-          </>
-        ) : <p className="note" style={{ marginTop: 0 }}>Nothing has gone wrong since Post was opened.</p>}
+    <Page title="Health" back="Settings" onBack={() => go({ name: 'settings', page: '' })}>
+      <div className="lbl">Right now</div>
+      <div className="card">
+        {list.map((f, i) => <div key={i} className="it"><i className={dotOf(f.level)} /><span className="rw">{f.title}{f.detail && <small>{f.detail}</small>}</span></div>)}
       </div>
-    </div>
+
+      <div className="lbl">What Post knows</div>
+      <div className="card">
+        <Item label="Last read of your mail" value={s.sync.running ? 'Reading now' : ago(s.sync.at, now)} />
+        <Item label="Waiting to go to Outlook" value={s.waiting || 'Nothing'} />
+        <Item label="Messages waiting to be sent" value={s.outbox.length || 'None'} />
+        <Item label="Saved on this device" value={input.storage.kind === 'device' ? 'Yes' : 'No, memory only'} />
+        {room && <Item label="Room used" value={`${fileSize(room.usage)} of ${fileSize(room.quota)}`} />}
+        <Item label="Version" value={input.build} />
+      </div>
+
+      <div className="lbl">Fix it</div>
+      <div className="card">
+        <Item icon="refresh" label={s.sync.running ? 'Reading your mail…' : 'Read my mail now'} end={null} disabled={s.sync.running} onClick={() => void c.sync()} />
+        {sure
+          ? <div className="it ask"><p>Read everything again from Outlook? What waits to be sent is kept.</p><button className="link" onClick={() => setSure(false)}>Cancel</button><button className="link" onClick={() => { setSure(false); void c.readAgain(); }}>Read again</button></div>
+          : <Item icon="inbox" label="Read all mail again from Outlook" end={null} onClick={() => setSure(true)} />}
+        <Item icon="download" label="Start Post over" end={null} onClick={() => void reloadPost()} />
+      </div>
+      <p className="note">Reading again is the cure when this device shows something different from Outlook. Starting over loads Post's own files again; mail, settings and waiting messages are not touched.</p>
+
+      <div className="lbl">Report a problem</div>
+      <div className="card"><Item icon="copy" label="Copy problem report" end={null} onClick={() => void copy()} /></div>
+      <p className="note">What Post can tell about itself: versions, times and counts. Never subjects, names, addresses or message text.</p>
+      {said && <p className="note said" role="status">{said}</p>}
+      {report && <textarea className="field code-box" readOnly aria-label="Problem report" rows={12} value={report} onFocus={(e) => e.currentTarget.select()} />}
+
+      <div className="lbl">Written down</div>
+      {problems.length ? (
+        <>
+          <div className="card">
+            {problems.map((p, i) => <div key={i} className="it"><span className="rw">{p.text}<small>{clock(p.at)} · {p.kind}{p.count > 1 ? ` · ${p.count} times` : ''}</small></span></div>)}
+          </div>
+          <p className="note"><button className="link" onClick={() => { c.clearProblems(); cleared((n) => n + 1); setReport(null); setSaid('Cleared.'); }}>Clear this list</button></p>
+        </>
+      ) : <p className="note">Nothing has gone wrong since Post was opened.</p>}
+    </Page>
   );
 }

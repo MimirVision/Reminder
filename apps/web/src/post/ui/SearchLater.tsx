@@ -1,20 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { keepSpot, spotOf } from './scrollMemory.ts';
 import type { Found, State } from '../core/controller.ts';
 import { replyLaterThreads, SEARCH_TOP_MAX } from '../core/controller.ts';
 import { ARCHIVE_WAY, DELETE_WAY, FOLDER_NAME, placeActions } from '../core/folders.ts';
-import { outlookQuery } from '../core/search.ts';
+import { displayName, initials } from '../core/format.ts';
+import type { Person } from '../core/people.ts';
+import { fold, outlookQuery } from '../core/search.ts';
 import type { FolderKind, Mail } from '../core/types.ts';
-import { EmptyIcon, Icon } from './ui.tsx';
+import { avatarHue, EmptyIcon, Icon } from './ui.tsx';
 import { Row, SwipeRow } from './Inbox.tsx';
 import { MoveSheet, moveWay } from './Move.tsx';
 import { useCarry } from './Carry.tsx';
-import { Tabs } from './Tabs.tsx';
+import { TabHead, Tabs } from './Tabs.tsx';
+import { PickBar, pickedTitle, PickTools } from './Selecting.tsx';
 import { keepSearch, openedFromSearch, searchKept, touchSearch, type Answer } from './searchKeep.ts';
 import { forgetSearch, forgetSearches, loadRecent, rememberSearch } from './recent.ts';
 import { go, openMail, useC, useNow } from './ctx.tsx';
 
-const TIPS = ['from:anna', 'is:unread', 'has:attachment', 'in:promotions', 'subject:faktura', 'after:2026-10', 'before:30d', 'account:work'];
+/** What is looked for most, one tap away: how it is said, and what it is in the words the search field understands. */
+const QUICK = [['mail', 'Unread', 'is:unread'], ['flag', 'Flagged', 'is:flagged'], ['paperclip', 'With files', 'has:attachment'], ['clock', 'Last 7 days', 'after:7d']] as const;
 
 /** How long after the last letter Outlook is asked (Enter asks at once). */
 const ASK_AFTER_MS = 450;
@@ -34,6 +38,19 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
   const due = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); // Outlook is about to be asked
   const ref = useRef<HTMLInputElement>(null);
   const [recent, setRecent] = useState<string[]>(loadRecent);
+  // The people to look for: the ones you write to, the latest first, then the ones who write to you.
+  const [people, setPeople] = useState<Person[]>([]);
+  useEffect(() => { void c.people().then(setPeople, () => {}); }, [c]);
+  const faces = useMemo(() => {
+    const seen = new Set(s.accounts.map((a) => a.email.toLowerCase())), out: Person[] = [];
+    for (const p of [...people, ...s.mail.filter((m) => m.kind === 'person').map((m) => ({ address: m.fromAddress, name: m.fromName }))]) {
+      const name = fold(p.name.trim());
+      if (out.length >= 10 || !name || name.includes('@') || seen.has(name) || seen.has(p.address.toLowerCase())) continue;
+      seen.add(name); seen.add(p.address.toLowerCase()); out.push(p);
+    }
+    return out;
+  }, [people, s.mail, s.accounts]);
+  const put = (words: string) => { setQ(`${words} `); ref.current?.focus(); };
   // Back from a result, the results are where they were left.
   const scroller = useRef<HTMLDivElement>(null);
   const spotKey = `search|${q.trim().toLowerCase()}`;
@@ -119,17 +136,35 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
 
   return (
     <div className="pg">
-      <div className="nav" style={{ paddingBottom: 4 }}>
-        <div className="find" style={{ margin: 0, flex: 1, minWidth: 0, width: 'auto', color: 'var(--ink)' }}>
-          <Icon n="search" />
-          <input ref={ref} aria-label="Search mail" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && term) { setRecent(rememberSearch(q)); ref.current?.blur(); if (due.current !== undefined) void ask(); } }} placeholder="Search mail" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', height: 44 }} />
-          {q && <button className="btn plain" style={{ width: 32, height: 32 }} aria-label="Clear" onClick={() => { setQ(''); ref.current?.focus(); }}><Icon n="x" size={18} /></button>}
-        </div>
-        {everything.length > 0 && <button className="btn" aria-label={selecting ? 'Done selecting' : 'Select messages'} onClick={() => { if (selecting) exit(); else { ref.current?.blur(); setSelecting(true); } }}><Icon n={selecting ? 'x' : 'select'} /></button>}
+      <div className="nav seek">
+        {selecting ? (
+          <>
+            <h1 className="h1" aria-live="polite">{pickedTitle(chosen.length)}</h1><span className="sp" />
+            <PickTools all={chosen.length === everything.length} onAll={() => setPicked(chosen.length === everything.length ? new Set() : new Set(everything.map((m) => m.key)))} onDone={exit} />
+          </>
+        ) : (
+          <>
+            <div className="find">
+              <Icon n="search" />
+              <input ref={ref} aria-label="Search mail" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && term) { setRecent(rememberSearch(q)); ref.current?.blur(); if (due.current !== undefined) void ask(); } }} placeholder="Search mail" enterKeyHint="search" autoCapitalize="none" autoCorrect="off" />
+              {q && <button className="btn plain" aria-label="Clear" onClick={() => { setQ(''); ref.current?.focus(); }}><Icon n="x" size={18} /></button>}
+            </div>
+            {everything.length > 0 && <button className="btn" aria-label="Select messages" onClick={() => { ref.current?.blur(); setSelecting(true); }}><Icon n="select" /></button>}
+          </>
+        )}
       </div>
       <div className="scroll" ref={scroller} onScroll={(e) => { if (q.trim()) keepSpot(spotKey, e.currentTarget.scrollTop); }}>
         {!q.trim() && (
           <>
+            <div className="quick">{QUICK.map(([icon, label, words]) => <button key={words} onClick={() => put(words)}><Icon n={icon} size={20} />{label}</button>)}</div>
+            {faces.length > 0 && (
+              <>
+                <div className="lbl">Mail from</div>
+                <div className="faces" role="group" aria-label="Mail from somebody">
+                  {faces.map((p) => { const name = displayName(p.name, p.address); return <button key={p.address} className="face" onClick={() => put(`from:"${name.replace(/"/g, '')}"`)}><span className="av" style={avatarHue(p.address, p.name)} aria-hidden="true">{initials(p.name, p.address)}</span><span className="face-n">{name}</span></button>; })}
+                </div>
+              </>
+            )}
             {recent.length > 0 && (
               <>
                 <div className="lbl lblrow">Recent<button className="link" onClick={() => setRecent(forgetSearches())}>Clear</button></div>
@@ -143,9 +178,7 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
                 </div>
               </>
             )}
-            <div className="lbl">Try</div>
-            <div className="pills" style={{ flexWrap: 'wrap', overflow: 'visible' }}>{TIPS.map((t) => <button key={t} className="pill" onClick={() => { setQ((x) => `${x}${x && !x.endsWith(' ') ? ' ' : ''}${t}${t.endsWith(':') ? '' : ' '}`); ref.current?.focus(); }}>{t}</button>)}</div>
-            <p className="note">Everything is searched: your inbox at once, then every folder and the text inside the messages. Without a connection only the inbox on this {pane ? 'computer' : 'phone'} is searched.</p>
+            <p className="note">Every folder is searched, and the text inside the messages. To narrow it down, type for example <b>from:anna</b>, <b>subject:invoice</b> or <b>after:2026-10</b>.</p>
           </>
         )}
         {q.trim() && (
@@ -163,15 +196,13 @@ export function Search({ s, q: initial, pane = false }: { s: State; q: string; p
         )}
       </div>
       {selecting && !cr.active ? (
-        <div className="bar sel" role="toolbar" aria-label="Actions for the selected messages">
-          <button className="ib" aria-label="Select all" onClick={() => setPicked(new Set(everything.map((m) => m.key)))}><Icon n="select" /></button>
-          {primary
-            ? <button className="go" disabled={!chosen.length} onClick={() => { const rows = onlyKind ? chosen : chosen.filter((m) => kindOf(m) !== 'archive'); exit(); leave(rows, () => void moveWay(c, rows, primary, rows.length)); }}><Icon n={primary.icon} />{primary.label} {chosen.length || ''}</button>
-            : <span className="go-gap" />}
-          <button className="ib" aria-label="Mark read" disabled={!chosen.length || kinds.has('drafts')} onClick={() => { const rows = chosen; exit(); void c.markRead(rows); }}><Icon n="eye" /></button>
-          <button className="ib" aria-label="Move to a folder" disabled={!chosen.length || kinds.has('drafts')} onClick={() => setMoving(true)}><Icon n="folder" /></button>
-          <button className="ib" aria-label="Delete" disabled={!chosen.length || kinds.has('deleted')} onClick={() => { const rows = chosen; exit(); leave(rows, () => void c.trash(rows, rows.length)); }}><Icon n="trash" /></button>
-        </div>
+        <PickBar n={chosen.length}
+          first={{ icon: 'eye', label: 'Mark read', short: 'Read', off: kinds.has('drafts'), onClick: () => { exit(); void c.markRead(chosen); } }}
+          main={primary && { icon: primary.icon, label: primary.label, onClick: () => { const rows = onlyKind ? chosen : chosen.filter((m) => kindOf(m) !== 'archive'); exit(); leave(rows, () => void moveWay(c, rows, primary, rows.length)); } }}
+          rest={[
+            { icon: 'folder', label: 'Move to a folder', short: 'Move', off: kinds.has('drafts'), onClick: () => setMoving(true) },
+            { icon: 'trash', label: 'Delete', off: kinds.has('deleted'), onClick: () => { exit(); leave(chosen, () => void c.trash(chosen, chosen.length)); } },
+          ]} />
       ) : cr.active ? cr.strip : !pane && <Tabs at="search" s={s} />}
       {cr.sheet}
       {moving && chosen.length > 0 && <MoveSheet s={s} items={chosen} rows={chosen.length} onClose={() => setMoving(false)} onMoved={() => { setMoving(false); hide(chosen); exit(); }} />}
@@ -185,7 +216,7 @@ export function Later({ s, pane = false }: { s: State; pane?: boolean }) {
   const open = (m: Mail) => go({ name: 'message', account: m.account, id: m.id });
   return (
     <div className="pg">
-      <header className="hd"><h1 className="h1">Later</h1></header>
+      <TabHead title="Later" s={s} pane={pane} every />
       <div className="scroll">
         <div className="sec">Reply later</div>
         {later.length ? <div className="card">{later.map((t) => <div key={t.key} className="sw-row"><Row m={t.latest} thread={t} s={s} selecting={false} selected={false} onOpen={() => open(t.latest)} onToggle={() => {}} /></div>)}</div> : <div className="empty"><EmptyIcon n="clock" /><span className="big">Nothing waiting for a reply</span>Flag a message (the flag in the reader, or Reply later in Triage) and it waits here until you have answered it.</div>}

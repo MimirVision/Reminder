@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addPicked, createByteCache, emlName, extOf, fileKind, kindWord, mimeOf, saveName, tileLabel, totalBytes, uniqueName, viewable, MAX_OUT_TOTAL, type Picked } from './files.ts';
+import { addPicked, createByteCache, emlName, extOf, fileKind, kindHue, kindWord, mimeOf, saveName, tileLabel, totalBytes, uniqueName, viewable, MAX_OUT_TOTAL, type FileKind, type Picked } from './files.ts';
+import { AVATAR_HUES } from './format.ts';
 
 const pick = (name: string, size: number, type = ''): Picked => ({ name, type, size, arrayBuffer: async () => new Uint8Array(size).fill(7).buffer });
 
@@ -19,6 +20,13 @@ test('a file is known by its name first, because Outlook often says only "octet-
   assert.equal(fileKind('noext', 'text/html'), 'other');
   assert.equal(fileKind('noext', 'text/x-log'), 'text');
   assert.equal(fileKind('weird.xyz', 'application/octet-stream'), 'other');
+});
+
+test('every kind of file has a colour that is checked for contrast, and the usual ones are the usual colours', () => {
+  const kinds: FileKind[] = ['pdf', 'image', 'text', 'word', 'sheet', 'slides', 'zip', 'audio', 'video', 'mail', 'calendar', 'contact', 'other'];
+  for (const k of kinds) { const h = kindHue(k); assert.ok(h === undefined || (AVATAR_HUES as readonly number[]).includes(h), k); }
+  assert.equal(new Set(['pdf', 'word', 'sheet', 'slides', 'image', 'zip'].map((k) => kindHue(k as FileKind))).size, 6, 'the common ones are told apart');
+  assert.equal(kindHue('other'), undefined);
 });
 
 test('the type is Outlook\'s own unless it says nothing', () => {

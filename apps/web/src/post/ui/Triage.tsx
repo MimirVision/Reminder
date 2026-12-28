@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { replyLaterThreads, triageThreads, visibleThreads, type State } from '../core/controller.ts';
-import { displayName, initials, shortTime } from '../core/format.ts';
-import { replyTarget, threadWho, type Thread } from '../core/threads.ts';
+import { displayName, shortTime } from '../core/format.ts';
+import { readText } from '../core/html.ts';
+import { TEXT_SCALE } from '../core/settings.ts';
+import { isAnswer, replyTarget, threadWho, type Thread } from '../core/threads.ts';
 import { KIND_TAB } from '../core/types.ts';
 import { isHorizontal, swipeResult } from '../../lib/swipe.ts';
-import { Icon, avatarHue } from './ui.tsx';
+import { Avatar, EmptyIcon, Icon } from './ui.tsx';
 import { Skeleton } from './Inbox.tsx';
-import { back, go, labelOf, useBadge, useC } from './ctx.tsx';
+import { back, go, useBadge, useC } from './ctx.tsx';
 
-const plain = (b: { contentType: 'html' | 'text'; content: string }) => {
-  if (b.contentType === 'text') return b.content;
-  try { const d = new DOMParser().parseFromString(b.content.replace(/<\/(p|div|li|tr|h\d)>|<br\s*\/?>/gi, '$& '), 'text/html'); d.querySelectorAll('style,script,head').forEach((n) => n.remove()); return (d.body.textContent ?? '').replace(/\s+/g, ' ').trim(); } catch { return ''; }
-};
+/** How long the card takes to leave the screen before what was chosen is done and the next one is there. */
+const LEAVES_MS = 180;
 
 /** Triage mode: one conversation at a time (one message, when that is all there is), four honest choices, no list to scroll. The queue is fixed when you start so nothing reorders under your thumb. */
 export function Triage({ s }: { s: State }) {
@@ -26,7 +26,8 @@ export function Triage({ s }: { s: State }) {
   const [dx, setDx] = useState(0);
   const [drag, setDrag] = useState(false);
   const st = useRef<{ x: number; y: number; t: number; id: number; live: boolean } | null>(null);
-  const [text, setText] = useState('');
+  const leaving = useRef(false);
+  const [texts, setTexts] = useState<Record<string, string>>({});
   const total = keys.length;
   // The conversations as they are now: one that has been read, flagged or has a new answer is still the same row.
   const byKey = new Map(visibleThreads({ mail: s.mail, view: 'all', unreadOnly: false, accountFilter: null, settings: s.settings }, Date.now()).map((t) => [t.key, t]));
@@ -38,32 +39,36 @@ export function Triage({ s }: { s: State }) {
   const mark = (t: Thread) => setHandled((h) => [...h, t.key]);
   const laterCount = replyLaterThreads(s, Date.now()).length;
 
+  // The words of this message, and of the next one so that they are there when its card is.
   useEffect(() => {
-    setText(cur?.preview ?? '');
-    if (!cur) return;
-    let live = true;
-    c.openBody(cur).then((b) => { if (live) setText(plain(b).slice(0, 900) || cur.preview); }).catch(() => {});
-    return () => { live = false; };
-  }, [cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const m of [cur, next]) {
+      if (m && texts[m.key] === undefined) void c.openBody(m).then((b) => { const t = readText(b, isAnswer(m.subject)).slice(0, 12_000); setTexts((x) => ({ ...x, [m.key]: t })); }).catch(() => {});
+    }
+  }, [cur?.key, next?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!queue.current) {
-    return (
-      <div className="pg">
-        <div className="nav"><button className="back" onClick={() => go({ name: 'inbox' })}><Icon n="back" />Inbox</button></div>
-        <div className="scroll"><Skeleton /></div>
-      </div>
-    );
-  }
+  const bar = (middle?: React.ReactNode, right?: React.ReactNode) => (
+    <div className="nav"><button className="back" onClick={() => (thread ? back() : go({ name: 'inbox' }))}><Icon n="back" />Inbox</button>{middle}{right}</div>
+  );
+  if (!queue.current) return <div className="pg triage">{bar()}<div className="scroll"><Skeleton /></div></div>;
   if (!thread || !cur) {
     return (
-      <div className="pg">
-        <div className="nav"><button className="back" onClick={() => go({ name: 'inbox' })}><Icon n="back" />Inbox</button></div>
-        <div className="empty"><span className="big">All caught up</span>{total ? `You went through ${total} ${s.settings.threads ? 'conversation' : 'message'}${total > 1 ? 's' : ''}.` : s.view === 'all' ? 'Nothing unread to go through.' : `Nothing unread in ${KIND_TAB[s.view]}.`}<button className="cta" style={{ marginTop: 20 }} onClick={() => go({ name: 'inbox' })}>Back to inbox</button></div>
+      <div className="pg triage">
+        {bar()}
+        <div className="empty"><EmptyIcon n="check" /><span className="big">All caught up</span>{total ? `You went through ${total} ${s.settings.threads ? 'conversation' : 'message'}${total > 1 ? 's' : ''}.` : s.view === 'all' ? 'Nothing unread to go through.' : `Nothing unread in ${KIND_TAB[s.view]}.`}<button className="cta" onClick={() => go({ name: 'inbox' })}>Back to inbox</button></div>
       </div>
     );
   }
+  /** The card goes off to one side, then what was chosen is done and the next card is there. */
+  const off = (side: 1 | -1, act: () => void) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    setDx(side * 640);
+    setTimeout(() => { act(); mark(thread); setDx(0); leaving.current = false; }, LEAVES_MS);
+  };
+  const archive = () => off(1, () => void c.archive(thread.items, 1));
+  const read = () => off(-1, () => void c.markRead(thread.items, { quiet: true }));
   // Drag the card: right to archive, left to mark it read and move on. The buttons below do the same, for one thumb or for VoiceOver.
-  const down = (e: React.PointerEvent) => { if (e.pointerType === 'mouse') return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, live: false }; };
+  const down = (e: React.PointerEvent) => { if (e.pointerType === 'mouse' || leaving.current) return; st.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, live: false }; };
   const move = (e: React.PointerEvent) => {
     const g = st.current; if (!g) return;
     const mx = e.clientX - g.x, my = e.clientY - g.y;
@@ -75,38 +80,33 @@ export function Triage({ s }: { s: State }) {
     if (!g?.live) return;
     setDrag(false);
     const r = swipeResult(e.clientX - g.x, e.clientY - g.y, e.timeStamp - g.t, 110);
-    if (r === 'done') { setDx(600); setTimeout(() => { void c.archive(thread.items, 1); mark(thread); setDx(0); }, 200); }
-    else if (r === 'delete') { setDx(-600); setTimeout(() => { void c.markRead(thread.items, { quiet: true }); mark(thread); setDx(0); }, 200); }
-    else setDx(0);
+    if (r === 'done') archive(); else if (r === 'delete') read(); else setDx(0);
   };
   const stamp = Math.min(1, Math.abs(dx) / 90);
   return (
-    <div className="pg">
-      <div className="nav">
-        <button className="back" onClick={() => back()}><Icon n="back" />Inbox</button>
-        <span className="sp" style={{ textAlign: 'center', fontFamily: 'Bricolage Grotesque', fontWeight: 700, fontSize: 20 }}>{index} <span style={{ color: 'var(--mu)', fontSize: 14 }}>of {total}</span></span>
-        <button className="back" onClick={() => mark(thread)} disabled={!next} style={{ opacity: next ? 1 : .4 }}>Skip<Icon n="skip" /></button>
-      </div>
+    <div className="pg triage">
+      {bar(<span className="tcount">{index} <small>of {total}</small></span>, <button className="back" onClick={() => mark(thread)} disabled={!next}>Skip<Icon n="skip" /></button>)}
       <div className="prog" role="progressbar" aria-label="Progress through your inbox" aria-valuetext={`${index - 1} of ${total} done`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={index - 1}><i style={{ width: `${((index - 1) / Math.max(1, total)) * 100}%` }} /></div>
-      {/* A short mail gets a short card (the buttons stay put at the bottom); a long one gets the full height and a fade. */}
-      <div className="stack" style={{ flex: 'none', height: text.length < 220 ? 330 : text.length < 520 ? 410 : 470 }}>
+      <div className="stack">
         {next && <div className="tcard b1" aria-hidden="true" />}
-        <article key={thread.key} className="tcard top" aria-label={`Message ${index} of ${total}`} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
-          style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 22}deg)` : undefined, transition: drag ? 'none' : 'transform .2s ease' }}>
+        <article key={thread.key} className={`tcard top${drag ? ' held' : ''}`} aria-label={`Message ${index} of ${total}`} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} style={dx ? { transform: `translateX(${dx}px) rotate(${dx / 22}deg)` } : undefined}>
           <span className="tstamp r" style={{ opacity: dx > 0 ? stamp : 0 }}>Archive</span><span className="tstamp l" style={{ opacity: dx < 0 ? stamp : 0 }}>Read</span>
-          <div className="r1">{s.accounts.length > 1 && <span className="chip"><i style={{ background: badgeOf(cur.account)?.colour ?? 'var(--at)' }} />{labelOf(s, cur.account)}</span>}{thread.items.length > 1 && <span className="chip">{thread.items.length} messages</span>}<span className="tm">{shortTime(cur.received)}</span></div>
-          <div className="r1" style={{ marginTop: 14, gap: 12 }}><div className={`av${cur.kind === 'person' ? '' : ' sq'}`} style={avatarHue(cur.fromAddress, cur.fromName)}>{initials(cur.fromName, cur.fromAddress)}</div><div><b style={{ display: 'block', fontSize: 16 }}>{thread.items.length > 1 ? threadWho(thread) : displayName(cur.fromName, cur.fromAddress)}</b><span style={{ fontSize: 12.5, color: 'var(--mu)' }}>{cur.fromAddress}</span></div></div>
-          <h1 className="sjb">{cur.subject || '(no subject)'}</h1>
-          <div className="tb">{text}{text.length >= 520 && <div className="fade" />}</div>
-          <button className="open" onClick={() => go({ name: 'message', account: cur.account, id: cur.id })}>Open the whole message<Icon n="chev" size={16} /></button>
+          <div className="tc-h">
+            <Avatar m={cur} badge={badgeOf(cur.account)} />
+            <div className="tc-w"><b>{thread.items.length > 1 ? threadWho(thread) : displayName(cur.fromName, cur.fromAddress)}</b><span>{cur.fromAddress}{thread.items.length > 1 && ` · ${thread.items.length} messages`}</span></div>
+            <span className="tc-t">{cur.hasAttachments && <Icon n="paperclip" size={16} />}{shortTime(cur.received)}</span>
+          </div>
+          <h1 className="h2">{cur.subject || '(no subject)'}</h1>
+          <div className="tc-b" tabIndex={0} role="group" aria-label="What it says" style={{ fontSize: Math.round(16 * TEXT_SCALE[s.settings.textSize]) }}>{texts[cur.key] || cur.preview}</div>
+          <button className="link" onClick={() => go({ name: 'message', account: cur.account, id: cur.id })}>Open the whole message<Icon n="chev" size={16} /></button>
         </article>
       </div>
       <div className="nx">{next ? <>Next: <b>{displayName(next.fromName, next.fromAddress)}</b> · {next.subject}</> : 'This is the last one'}</div>
       <div className="grid">
-        <button className="g pri" onClick={() => { void c.archive(thread.items, 1); mark(thread); }}><Icon n="archive" /><span>Archive<small>then next</small></span></button>
-        <button className="g" onClick={() => { void c.markRead(thread.items, { quiet: true }); mark(thread); }}><Icon n="eye" /><span>Mark read<small>then next</small></span></button>
-        <button className="g" onClick={() => { void c.replyLater(thread.items); mark(thread); }}><Icon n="reply" /><span>Reply later<small>keeps it for you</small></span>{laterCount > 0 && <span className="b">{laterCount}</span>}</button>
-        <button className="g" onClick={() => go({ name: 'compose', mode: 'reply', account: cur.account, id: (replyTarget(thread.items) ?? cur).id })}><Icon n="edit" /><span>Reply now<small>quick answer</small></span></button>
+        <button className="g pri" onClick={archive}><Icon n="archive" />Archive</button>
+        <button className="g" onClick={read}><Icon n="eye" />Mark read</button>
+        <button className="g" onClick={() => off(-1, () => void c.replyLater(thread.items))}><Icon n="clock" />Reply later{laterCount > 0 && <span className="b" aria-label={`${laterCount} waiting`}>{laterCount}</span>}</button>
+        <button className="g" onClick={() => go({ name: 'compose', mode: 'reply', account: cur.account, id: (replyTarget(thread.items) ?? cur).id })}><Icon n="reply" />Reply now</button>
       </div>
     </div>
   );

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { TEXT_SCALE, TEXT_SIZES, STARTER_SNIPPETS, readSnippets, ACCENTS, ACCOUNT_COLOURS, DEFAULT_SETTINGS, LOOKS, LOOK_ACCENT, accountColour, avatarTone, lookChange, loadSettings, themeVars } from './settings.ts';
 import { AVATAR_HUES } from './format.ts';
 
@@ -160,4 +162,24 @@ test('text size, dark mail and the senders you said are fine are read back safel
   assert.deepEqual(loadSettings({ fineSenders: ['Ola@Firma.no', 'ola@firma.no', 7, 'nobody'] }).fineSenders, ['ola@firma.no']);
   assert.deepEqual(loadSettings({ fineSenders: 'x@y.no' }).fineSenders, []);
   for (const [size] of TEXT_SIZES) assert.ok(TEXT_SCALE[size] >= 0.9 && TEXT_SCALE[size] <= 1.5, size);
+});
+
+test('the page is painted in the app\'s own ground colour before the app has started', () => {
+  const page = readFileSync(new URL('../../../post/index.html', import.meta.url), 'utf8');
+  const script = /<script>([\s\S]*?)<\/script>/.exec(page)![1];
+  const paint = (saved: string | null, phoneIsDark: boolean): string[] => {
+    const set: Record<string, string> = {}, meta: Record<string, string> = {};
+    const style = { setProperty: (k: string, v: string) => { set[k] = v; }, set background(v: string) { set.background = v; } };
+    runInNewContext(script, {
+      localStorage: { getItem: () => saved }, window: { matchMedia: () => ({ matches: phoneIsDark }) },
+      document: { documentElement: { style }, querySelector: () => ({ setAttribute: (k: string, v: string) => { meta[k] = v; } }) },
+    });
+    return [set['--bg'], set.background, meta.content];
+  };
+  for (const theme of ['system', 'light', 'dark'] as const) for (const [look] of LOOKS) for (const pureBlack of [false, true]) for (const phoneIsDark of [false, true]) {
+    const s = { ...DEFAULT_SETTINGS, theme, look, pureBlack };
+    const want = themeVars(s, theme === 'dark' || (theme === 'system' && phoneIsDark))['--bg'];
+    assert.deepEqual(paint(JSON.stringify(s), phoneIsDark), [want, want, want], `${theme} ${look} ${pureBlack} ${phoneIsDark}`);
+  }
+  assert.equal(paint(null, true)[0], themeVars(DEFAULT_SETTINGS, true)['--bg'], 'opened for the first time');
 });

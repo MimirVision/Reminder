@@ -42,7 +42,7 @@ function Crashed({ reset }: { reset: () => void }) {
     <div className="crash" role="alert">
       <div className="mark"><Mark size={40} /></div>
       <h1 className="h2">Something went wrong on this screen</h1>
-      <p className="crash-tag">Your mail is safe in Outlook, and anything that was waiting to be sent is still saved on this phone.</p>
+      <p className="crash-tag">Your mail is safe in Outlook, and anything that was waiting to be sent is still saved on this device.</p>
       <button className="cta" onClick={again}>Back to the inbox</button>
       <button className="alt" disabled={busy} onClick={() => void reread()}>{busy ? 'Reading your mail…' : 'Read my mail again'}</button>
       <button className="alt" onClick={() => void reloadPost()}>Start Post over</button>

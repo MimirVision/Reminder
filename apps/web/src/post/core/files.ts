@@ -54,6 +54,13 @@ const WORDS: Record<FileKind, string> = {
 /** "PDF document", "Picture": what a file is, in words. */
 export const kindWord = (kind: FileKind) => WORDS[kind];
 
+/** The hue of a file's tile, the ones people know: red for a PDF, blue for a document, green for a spreadsheet, orange for slides. From the hues that are checked for contrast (AVATAR_HUES). */
+const HUES: Partial<Record<FileKind, number>> = {
+  pdf: 4, word: 226, sheet: 150, slides: 30, image: 266, audio: 318, video: 318, zip: 46, mail: 204, calendar: 4, contact: 176,
+};
+/** The hue for what a file is, or undefined for one that has none (a text file, an unknown one): its tile is plain grey. */
+export const kindHue = (kind: FileKind): number | undefined => HUES[kind];
+
 /** The few letters on a file's tile: its ending (PDF, DOCX), or MAIL / LINK for the two attachments that are not files. */
 export function tileLabel(name: string, kind?: 'file' | 'item' | 'link'): string {
   if (kind === 'item') return 'MAIL';

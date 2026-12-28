@@ -13,6 +13,12 @@ export function shortTime(iso: string, now: Date = new Date(), locale = 'en-GB')
   return d.toLocaleDateString(locale, d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** The time on a row that sits under its own day (Today, Yesterday, Monday): the clock, because the day is already written above it. Older rows sit under a month, and say the date. */
+export function rowTime(iso: string, now: Date = new Date(), locale = 'en-GB'): string {
+  const days = Math.round((dayStart(now) - dayStart(new Date(iso))) / DAY);
+  return days >= 1 && days < 7 ? shortTime(iso, new Date(iso), locale) : shortTime(iso, now, locale);
+}
+
 /** The section a message sits under in the list: Today, Yesterday, This week, or the month. */
 export function dayGroup(iso: string, now: Date = new Date(), locale = 'en-GB'): string {
   const d = new Date(iso);
@@ -53,5 +59,7 @@ export function displayName(name: string, address: string): string {
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  const mb = bytes / 1024 / 1024;
+  if (mb < 1000) return `${mb.toFixed(1)} MB`;
+  return `${(mb / 1024).toFixed(mb < 10_000 ? 1 : 0)} GB`;
 }

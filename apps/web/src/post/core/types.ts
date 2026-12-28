@@ -96,6 +96,8 @@ export interface MailBody {
   content: string;
   to: { name: string; address: string }[];
   cc: { name: string; address: string }[];
+  /** Where the sender wants answers, when that is said (not there on a message kept from before this was asked for). */
+  replyTo?: { name: string; address: string }[];
   attachments: AttachmentRef[];
   /** True once the list of attachments has been read from Outlook (an empty list is then a real answer). */
   listed?: boolean;

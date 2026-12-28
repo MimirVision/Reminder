@@ -278,6 +278,15 @@ test('people typed on a reply (Cc, Bcc, more To) come on top of the ones Outlook
   assert.equal(plain.calls.length, 2, 'nothing typed, nothing extra asked of Outlook');
 });
 
+test('an answer that somebody was taken out of goes to exactly the people in its fields, and the names Outlook has for them stay', async () => {
+  const who = (address: string, name?: string) => ({ emailAddress: { ...(name ? { name } : {}), address } });
+  const have = { toRecipients: [who('orig@x.no', 'Orig'), who('per@x.no', 'Per Olsen')], ccRecipients: [who('Ola@x.no', 'Ola')], bccRecipients: [] };
+  const { g, calls } = setup([res(201, { id: 'R1' }), res(200, have), res(200, {}), res(202)]);
+  await g.deliver({ kind: 'replyAll', replyTo: 'o', body: 'x', exact: true, to: ['per@x.no', 'ny@x.no'], cc: ['ola@x.no'], bcc: [] });
+  assert.deepEqual(steps(calls).map((x) => x.replace(/\?.*/, '')), ['POST /me/messages/o/createReplyAll', 'GET /me/messages/R1', 'PATCH /me/messages/R1', 'POST /me/messages/R1/send']);
+  assert.deepEqual(JSON.parse(String(calls[2].init.body)), { toRecipients: [who('per@x.no', 'Per Olsen'), who('ny@x.no')], ccRecipients: [who('Ola@x.no', 'Ola')], bccRecipients: [] });
+});
+
 test('files go onto the draft one by one, whatever their size, before it is sent', async () => {
   const { g, calls } = setup([res(201, { id: 'D/1' }), res(201, {}), res(201, {}), res(202)]);
   await g.deliver(note({ cc: ['c@d.no'] }), [file('a.pdf', 1_500_000), { name: 'b.bin', type: '', bytes: new Uint8Array([1, 2, 3]) }]);

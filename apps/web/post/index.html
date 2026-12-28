@@ -18,13 +18,16 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=DM+Sans:wght@400;500;600;700&display=swap" />
     <title>Post</title>
     <script>
-      // Dark or light before first paint, so there is no flash: the saved choice, else the phone's.
-      (function () { try { var s = JSON.parse(localStorage.getItem('post.settings') || 'null') || {}; var m = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var d = s.theme === 'dark' || (s.theme !== 'light' && m), calm = s.look === 'calm'; document.documentElement.style.background = d ? (s.pureBlack ? '#000' : calm ? '#0C0C0E' : '#0F1217') : (calm ? '#F2F2F7' : '#F2F3F5'); } catch (e) {} })();
+      // The colour of the page before the first paint, so that nothing flashes: the saved choice, else the phone's (the same colours as in core/settings.ts).
+      (function () { try { var s = JSON.parse(localStorage.getItem('post.settings') || 'null') || {}, r = document.documentElement, calm = s.look === 'calm';
+        var dark = s.theme === 'dark' || (s.theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var bg = dark ? (s.pureBlack ? '#000000' : calm ? '#0C0C0E' : '#0F1217') : (calm ? '#F2F2F7' : '#F2F3F5');
+        r.style.setProperty('--bg', bg); r.style.background = bg; document.querySelector('meta[name="theme-color"]').setAttribute('content', bg); } catch (e) {} })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The mark while Post loads. The app shows the same picture in the same place until your mail is read (Opening in ui/App.tsx). -->
+    <div id="root"><div class="launch"><div class="mark"><svg width="44" height="44" viewBox="0 0 40 40" aria-hidden="true"><rect x="5" y="9" width="30" height="22" rx="3" fill="#fff" /><path d="M6 11l14 11L34 11" fill="none" stroke="#C8431F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg></div></div></div>
     <script type="module" src="/src/post/main.tsx"></script>
   </body>
 </html>

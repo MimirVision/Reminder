@@ -208,28 +208,73 @@ export function frameDocument(bodyHtml: string, o: FrameOptions): string {
   const print = o.ground ? '@media print{html{color-scheme:light}body,body *{color:#000!important;background:transparent!important}}' : '';
   // A picture never grows past the page. Its height is left to the sender here, because a spacer picture stretched to a size must stay that
   // size; the page corrects pictures that were squeezed (see `unsqueeze` in Reader).
-  const css = `html{color-scheme:${o.ground ? 'dark' : 'light'}}body{margin:0;padding:14px 16px;font:${grown(15, k)}px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:${g.ink};background:${g.bg};word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:${g.link}}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid ${g.line};color:${g.mu}}pre{white-space:pre-wrap}details.pq>summary{list-style:none;display:inline-block;cursor:pointer;margin:6px 0;padding:1px 12px;border-radius:12px;background:${g.chip};color:${g.mu};font:600 12.5px/1.6 -apple-system,system-ui,sans-serif}details.pq>summary::-webkit-details-marker{display:none}details.pq>summary::before{content:'Show quoted text'}details.pq[open]>summary::before{content:'Hide quoted text'}details.pq[open]>summary{margin-bottom:8px}${fontTagRules(k)}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden;max-height:48px!important}'}${print}`;
+  const css = `html{color-scheme:${o.ground ? 'dark' : 'light'}}body{margin:0;padding:14px 16px;font:${grown(15, k)}px/1.5 -apple-system,system-ui,'DM Sans',sans-serif;color:${g.ink};background:${g.bg};word-wrap:break-word;overflow-wrap:anywhere}html{overflow:hidden}#pw{overflow:hidden}#pwi{transform-origin:0 0}img{max-width:100%}table{max-width:100%}td img,a img{vertical-align:top}a{color:${g.link}}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid ${g.line};color:${g.mu}}pre{white-space:pre-wrap}details.pq>summary{list-style:none;display:inline-block;cursor:pointer;margin:6px 0;padding:1px 12px;border-radius:12px;background:${g.chip};color:${g.mu};font:600 13px/1.6 -apple-system,system-ui,sans-serif}details.pq>summary::-webkit-details-marker{display:none}details.pq>summary::before{content:'Show quoted text'}details.pq[open]>summary::before{content:'Hide quoted text'}details.pq[open]>summary{margin-bottom:8px}${fontTagRules(k)}${o.remoteImages ? '' : 'img:not([src^="data:"]){visibility:hidden;max-height:48px!important}'}${print}`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><style>${css}</style></head><body><div id="pw"><div id="pwi">${stripDangerous(fixPictureUrls(scaleText(o.collapseQuotes ? collapseQuoted(bodyHtml) : bodyHtml, k)))}</div></div></body></html>`;
 }
 
 // ---- messages that are only pictures --------------------------------------------------------------------------------------------------
 
-const ENTITIES: Record<string, string> = Object.assign(Object.create(null), { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '' });
+const ENTITIES: Record<string, string> = Object.assign(Object.create(null), {
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '',
+  aelig: 'æ', oslash: 'ø', aring: 'å', AElig: 'Æ', Oslash: 'Ø', Aring: 'Å', eacute: 'é', egrave: 'è', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß',
+  ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', euro: '€', copy: '©', reg: '®', trade: '™', deg: '°', times: '×', rarr: '→',
+});
+
+/** Without what nobody sees: comments, styles, scripts, and the grey preview line many newsletters start with (text that is hidden on purpose). */
+const seen = (html: string) => html
+  .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+  .replace(/<(style|script|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+  .replace(/<([a-z][a-z0-9]*)\b[^>]{0,600}?(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px)?\s*[;"'])[^>]{0,600}>[\s\S]{0,2000}?<\/\1\s*>/gi, ' ');
+
+const decode = (s: string) => s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (_a, e: string) => {
+  if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n === 160 || n === 8203 || n === 847 ? ' ' : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' '; }
+  return ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? ' ';
+});
+
+/**
+ * A text without its tags: exactly what `s.replace(/<[^>]{0,2000}>/g, by)` gives, but the end of a tag is looked for once. The pattern looks 2000 characters
+ * ahead from every "<", which is a second of work on a message made of thousands of tags that never end.
+ */
+export function withoutTags(s: string, by: string): string {
+  let out = '', from = 0, end = -1;
+  for (let at = s.indexOf('<'); at >= 0; at = s.indexOf('<', at + 1)) {
+    if (end < at) end = s.indexOf('>', at);
+    if (end < 0) break;
+    if (end - at > 2001) continue; // too long for a tag
+    out += s.slice(from, at) + by;
+    from = end + 1; at = end;
+  }
+  return out + s.slice(from);
+}
 
 /** The words a person would read in a message: tags, styles, scripts and the hidden "preview" text gone, spaces squeezed. Bounded work for any input. */
 export function visibleText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
-    .replace(/<(style|script|head|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
-    // text that is hidden on purpose (the grey preview line many newsletters start with) is not something anyone reads
-    .replace(/<([a-z][a-z0-9]*)\b[^>]{0,600}?(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:px)?\s*[;"'])[^>]{0,600}>[\s\S]{0,2000}?<\/\1\s*>/gi, ' ')
-    .replace(/<[^>]{0,2000}>/g, ' ')
-    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (_a, e: string) => {
-      if (e[0] === '#') { const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return n === 160 || n === 8203 || n === 847 ? ' ' : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' '; }
-      return ENTITIES[e.toLowerCase()] ?? ' ';
-    })
-    .replace(/[\s\u00a0\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ')
-    .trim();
+  return decode(withoutTags(seen(html), ' ')).replace(/[\s\u00a0\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ').trim();
+}
+
+/**
+ * The words of a message with their lines and paragraphs, for a place where the message itself is not drawn (a card in Triage). `fresh`: only what is
+ * new in a reply, without the earlier messages it quotes; a message that is nothing but quotation is given whole. Only the start of a huge message is read.
+ */
+export function readText(body: { contentType: 'html' | 'text'; content: string }, fresh = false): string {
+  let t = body.content.slice(0, 300_000);
+  let cut = false;
+  if (body.contentType === 'text') {
+    t = t.replace(/\r\n?/g, '\n');
+    if (fresh) {
+      const own = t.replace(/\n[ \t]*(?:_{20,}|-{3,}[^\n]{4,60}-{3,})[ \t]*\n[\s\S]*$/, '\n').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n');
+      if (own.trim() && own.length < t.length) { t = own; cut = true; }
+    }
+  } else {
+    if (fresh) { const own = collapseQuoted(t).replace(/<details class="pq">[\s\S]*?<\/details>/g, '<br>'); cut = own.length < t.length; t = own; }
+    const word = /\bMsoNormal\b/.test(t); // Word writes every line as a paragraph of its own, with no space between them
+    t = decode(withoutTags(seen(t).replace(/\s+/g, ' ')
+      .replace(/<br\b[^>]{0,200}>|<\/(?:div|li|tr|ul|ol|table|blockquote)\s*>/gi, '\n').replace(/<\/(p|h[1-6])\s*>/gi, (_a, tag: string) => (word && /^p$/i.test(tag) ? '\n' : '\n\n'))
+      .replace(/<li\b[^>]{0,2000}>/gi, '• ').replace(/<\/t[dh]\s*>/gi, ' '), ''));
+  }
+  t = t.replace(/[^\S\n]+|[\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  // What introduced the quotation ("On Monday, Ola wrote:") has nothing to introduce any more.
+  return cut ? t.replace(/(?:^|\n)[^\n]{0,200}\b(?:skrev|wrote|schrieb)\b[^\n]{0,160}:$/i, '').trim() || t : t;
 }
 
 /** How many real pictures a message has: tracking pixels (1 or 2 pixels wide or high) and empty pictures do not count, a table background does. */

@@ -11,7 +11,7 @@ import { Icon, Sheet } from './ui.tsx';
 import { copyText } from './clipboard.ts';
 import { go, useC, useDark } from './ctx.tsx';
 import { plates } from './darkmail.ts';
-import { fitPage } from './pictures.ts';
+import { fitPage, trimEnds } from './pictures.ts';
 
 // A message as it is shown, wherever that is: where it is read, and under an answer to it.
 
@@ -62,6 +62,7 @@ export function Frame({ html, remote, ground, scale, quotes, warn, from, onPictu
   const watch = () => {
     const f = ref.current; const d = f?.contentDocument; const w = f?.contentWindow;
     if (!f || !d || !w) return;
+    trimEnds(d);
     fit();
     const RO = (w as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     if (RO && d.body) new RO(fit).observe(d.body);
@@ -105,11 +106,11 @@ export function LinkSheet({ ask, onClose }: { ask: { href: string; w: LinkWarnin
   return (
     <Sheet title="Check this link" onClose={onClose}>
       <div className="card"><div className="it"><span className="ico warnico"><Icon n="warn" /></span><span className="rw">{ask.w.message}<small className="linkto">{ask.href.length > 140 ? `${ask.href.slice(0, 140)}…` : ask.href}</small></span></div></div>
-      <div className="btns" style={{ marginTop: 14 }}>
+      <div className="btns">
         <button className="p" onClick={onClose}>Do not open</button>
         <button className="q" onClick={() => { onClose(); window.open(ask.href, '_blank', 'noopener,noreferrer'); }}>Open anyway</button>
       </div>
-      <button className="alt" style={{ margin: '10px 16px 0', width: 'calc(100% - 32px)' }} onClick={() => { void copyText(ask.href).then((ok) => c.toast(ok ? 'Link copied' : 'Could not copy')); onClose(); }}>Copy the link</button>
+      <button className="alt" onClick={() => { void copyText(ask.href).then((ok) => c.toast(ok ? 'Link copied' : 'Could not copy')); onClose(); }}>Copy the link</button>
     </Sheet>
   );
 }

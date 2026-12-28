@@ -46,11 +46,11 @@ export function findings(i: HealthInput): Finding[] {
   const out: Finding[] = [];
   const { state } = i;
   for (const a of state.accounts) if (a.needsSignIn) out.push({ level: 'bad', title: `${a.label} needs you to sign in again`, detail: 'Mail keeps its place and nothing is lost. Sign in from the account list.' });
-  if (i.storage.kind === 'memory') out.push({ level: 'bad', title: 'Post cannot save on this phone right now', detail: 'What you do here is kept only until Post is closed. Mail itself is safe in Outlook. Closing Post and opening it again usually fixes this.' });
+  if (i.storage.kind === 'memory') out.push({ level: 'bad', title: 'Post cannot save on this device right now', detail: 'What you do here is kept only until Post is closed. Mail itself is safe in Outlook. Closing Post and opening it again usually fixes this.' });
   const late = overdue(state.outbox, i.now);
   if (state.outbox.length && late >= 2) out.push({ level: 'bad', title: `${state.outbox.length === 1 ? 'A message has' : `${state.outbox.length} messages have`} been waiting to be sent for ${late} min`, detail: state.online ? 'Post tries again every minute. Open Post and pull down the list to try now.' : 'Post sends it as soon as the connection is back.' });
   if (state.online && state.sync.error && !state.sync.running) out.push({ level: 'bad', title: 'The last read of your mail failed', detail: state.sync.error });
-  if (!state.online) out.push({ level: 'warn', title: 'No connection', detail: 'Post shows what is on this phone and sends what waits as soon as it is back.' });
+  if (!state.online) out.push({ level: 'warn', title: 'No connection', detail: 'Post shows what is on this device and sends what waits as soon as it is back.' });
   if (state.waiting && !late) out.push({ level: 'warn', title: `${state.waiting} thing${state.waiting > 1 ? 's' : ''} waiting to go to Outlook` });
   if (state.online && !state.sync.running && state.sync.at && i.now - state.sync.at > 15 * MINUTE) out.push({ level: 'warn', title: `Mail was last read ${ago(state.sync.at, i.now)}`, detail: 'Post reads it again whenever it is open, and every minute.' });
   if (i.device.room && i.device.room.quota > 0 && i.device.room.usage / i.device.room.quota > 0.9) out.push({ level: 'warn', title: 'The phone is almost out of room for Post', detail: `${mb(i.device.room.usage)} of ${mb(i.device.room.quota)} used.` });
@@ -77,7 +77,7 @@ export function healthReport(i: HealthInput): string {
     `Last read of mail: ${ago(state.sync.at, i.now)}${state.sync.running ? ' (running now)' : ''}${state.sync.error ? `; error: ${state.sync.error}` : ''}`,
     `Waiting to go to Outlook: ${state.waiting}`,
     `Messages waiting to be sent: ${waitingOut}${waitingOut ? ` (longest overdue ${overdue(state.outbox, i.now)} min)` : ''}`,
-    `Storage: ${i.storage.kind === 'device' ? 'saved on this phone' : 'NOT saved (memory only)'}${i.storage.reopened ? `; connection reopened ${i.storage.reopened}x` : ''}${i.storage.lastError ? `; last error: ${i.storage.lastError}` : ''}`,
+    `Storage: ${i.storage.kind === 'device' ? 'saved on this device' : 'NOT saved (memory only)'}${i.storage.reopened ? `; connection reopened ${i.storage.reopened}x` : ''}${i.storage.lastError ? `; last error: ${i.storage.lastError}` : ''}`,
     ...(i.device.room ? [`Room: ${mb(i.device.room.usage)} of ${mb(i.device.room.quota)}${i.device.room.persisted === undefined ? '' : i.device.room.persisted ? '; kept' : '; may be cleared by the phone'}`] : []),
     `Alerts: ${state.alertsOn ? 'on' : 'off'}`,
     `Left the inbox list or changed tab (last ${(state.left ?? []).length}): ${leftCounts(state.left ?? [])}`,
