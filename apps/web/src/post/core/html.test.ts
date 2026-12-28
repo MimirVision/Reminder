@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BLANK_PICTURE, collapseQuoted, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, readText, safeBlobType, shareType, stripDangerous, textToHtml, visibleText } from './html.ts';
+import { BLANK_PICTURE, collapseQuoted, cidKey, cidRefs, countPictures, fixPictureUrls, frameDocument, hasRemoteImages, inlineCids, isPictureMail, readText, safeBlobType, shareType, stripDangerous, textToHtml, visibleText, withoutTags } from './html.ts';
 
 const NIGHT = { bg: '#1A1F27', ink: '#EEF0F3', mu: '#A3ABB8', line: '#2A303A', chip: '#2A303A', link: '#8AB4F8' };
 test('a message is a white page unless it is given the colours of a dark one, and a dark one prints black on white', () => {
@@ -248,6 +248,16 @@ test('only what is new in a reply is read, whichever program wrote it', () => {
   assert.equal(readText(text('> bare sitat'), true), '> bare sitat', 'nothing but quotation is given whole');
   assert.equal(readText(html('<blockquote>bare sitat</blockquote>'), true), 'bare sitat');
   assert.equal(readText(html('<p>Ola wrote a long list:</p>'), true), 'Ola wrote a long list:', 'nothing was quoted, so nothing is taken away');
+});
+
+test('taking the tags out quickly gives exactly what the plain pattern gives', () => {
+  const bits = ['<', '>', '<p>', '</p>', '<br', 'a', ' ', '\n', '$&', '"', 'x'.repeat(1998), 'x'.repeat(1999), 'x'.repeat(2000)];
+  let seed = 7;
+  const next = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  for (let i = 0; i < 4000; i++) {
+    const s = Array.from({ length: next(14) }, () => bits[next(bits.length)]).join(''), by = i % 2 ? ' ' : '';
+    assert.equal(withoutTags(s, by), s.replace(/<[^>]{0,2000}>/g, by));
+  }
 });
 
 test('folding stays fast on hostile input', () => {

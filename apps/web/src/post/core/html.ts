@@ -231,9 +231,25 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});
   return ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? ' ';
 });
 
+/**
+ * A text without its tags: exactly what `s.replace(/<[^>]{0,2000}>/g, by)` gives, but the end of a tag is looked for once. The pattern looks 2000 characters
+ * ahead from every "<", which is a second of work on a message made of thousands of tags that never end.
+ */
+export function withoutTags(s: string, by: string): string {
+  let out = '', from = 0, end = -1;
+  for (let at = s.indexOf('<'); at >= 0; at = s.indexOf('<', at + 1)) {
+    if (end < at) end = s.indexOf('>', at);
+    if (end < 0) break;
+    if (end - at > 2001) continue; // too long for a tag
+    out += s.slice(from, at) + by;
+    from = end + 1; at = end;
+  }
+  return out + s.slice(from);
+}
+
 /** The words a person would read in a message: tags, styles, scripts and the hidden "preview" text gone, spaces squeezed. Bounded work for any input. */
 export function visibleText(html: string): string {
-  return decode(seen(html).replace(/<[^>]{0,2000}>/g, ' ')).replace(/[\s\u00a0\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ').trim();
+  return decode(withoutTags(seen(html), ' ')).replace(/[\s\u00a0\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ').trim();
 }
 
 /**
@@ -252,9 +268,9 @@ export function readText(body: { contentType: 'html' | 'text'; content: string }
   } else {
     if (fresh) { const own = collapseQuoted(t).replace(/<details class="pq">[\s\S]*?<\/details>/g, '<br>'); cut = own.length < t.length; t = own; }
     const word = /\bMsoNormal\b/.test(t); // Word writes every line as a paragraph of its own, with no space between them
-    t = decode(seen(t).replace(/\s+/g, ' ')
+    t = decode(withoutTags(seen(t).replace(/\s+/g, ' ')
       .replace(/<br\b[^>]{0,200}>|<\/(?:div|li|tr|ul|ol|table|blockquote)\s*>/gi, '\n').replace(/<\/(p|h[1-6])\s*>/gi, (_a, tag: string) => (word && /^p$/i.test(tag) ? '\n' : '\n\n'))
-      .replace(/<li\b[^>]{0,2000}>/gi, '• ').replace(/<\/t[dh]\s*>/gi, ' ').replace(/<[^>]{0,2000}>/g, ''));
+      .replace(/<li\b[^>]{0,2000}>/gi, '• ').replace(/<\/t[dh]\s*>/gi, ' '), ''));
   }
   t = t.replace(/[^\S\n]+|[\u200b-\u200f\u2060\u034f\ufeff]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   // What introduced the quotation ("On Monday, Ola wrote:") has nothing to introduce any more.
