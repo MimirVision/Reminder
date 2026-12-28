@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, Check, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { cn } from './cn';
 
 interface ToastOpts { tone?: 'default' | 'error'; undo?: () => void }
@@ -22,20 +22,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[100] flex flex-col items-center gap-2 px-4 lg:items-end lg:px-6" aria-live="polite" role="status" data-toasts>
+      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[100] max-md:bottom-[72px] flex flex-col items-center gap-2 px-4 lg:items-end lg:px-6 print:hidden" aria-live="polite" role="status" data-toasts>
         {toasts.map((t) => (
           <div key={t.id} className={cn(
-            'pointer-events-auto flex max-w-md animate-toast-in items-center gap-2.5 rounded-lg py-2 pr-2 pl-3 text-[13px] shadow-pop',
-            t.tone === 'error' ? 'bg-surface text-danger' : 'bg-ink text-surface',
+            'pointer-events-auto flex min-h-10 max-w-md animate-toast-in items-center gap-2.5 rounded-xl py-1.5 pr-1.5 pl-3.5 text-body shadow-dialog',
+            t.tone === 'error' ? 'bg-surface text-danger' : 'bg-side-active text-side-ink',
           )}>
-            {t.tone === 'error' ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0 opacity-80" />}
-            <span className="min-w-0 flex-1">{t.message}</span>
+            {t.tone === 'error' ? <AlertCircle className="size-4 shrink-0" /> : <CheckCircle2 className="size-4 shrink-0 text-[#7ddba4]" />}
+            <span className="min-w-0 flex-1 py-1">{t.message}</span>
             {t.undo && (
-              <button className="rounded px-2 py-0.5 font-medium underline-offset-2 hover:underline" onClick={() => { t.undo!(); dismiss(t.id); }}>
+              <button className="ml-1 h-7 shrink-0 rounded-lg bg-white/10 px-2.5 text-small font-medium transition-colors hover:bg-white/20 focus-visible:outline-white" onClick={() => { t.undo!(); dismiss(t.id); }}>
                 Undo
               </button>
             )}
-            <button aria-label="Dismiss" className="rounded p-1 opacity-60 hover:opacity-100" onClick={() => dismiss(t.id)}>
+            <button aria-label="Dismiss" className="flex size-7 shrink-0 items-center justify-center rounded-lg opacity-60 transition-opacity hover:opacity-100 focus-visible:outline-current" onClick={() => dismiss(t.id)}>
               <X className="size-3.5" />
             </button>
           </div>

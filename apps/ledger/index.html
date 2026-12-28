@@ -9,7 +9,7 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#18191d" />
+    <meta name="theme-color" content="#f5f4f0" />
     <meta name="apple-mobile-web-app-title" content="Ledger" />
     <script>
       // Apply the saved theme before first paint, so dark mode never flashes white.
@@ -18,6 +18,9 @@
         if (t !== 'system') r.dataset.theme = t;
         if (a && a !== 'cobalt') r.dataset.accent = a;
         if (d === 'compact') r.dataset.density = d;
+        // The bar around the page takes the page's colour on a phone, the sidebar's beside it. The app keeps it so.
+        var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches), phone = matchMedia('(max-width: 47.99rem)').matches;
+        document.querySelector('meta[name="theme-color"]').content = phone ? (dark ? '#141518' : '#f5f4f0') : (dark ? '#0f1013' : '#18191d');
       } catch (e) {}
     </script>
     <script>

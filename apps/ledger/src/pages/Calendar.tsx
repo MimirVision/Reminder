@@ -1,26 +1,29 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
-import { Check, ChevronLeft, ChevronRight, Clock, Users } from 'lucide-react';
-import { AgendaView } from '../components/calendar/AgendaView';
+import { CalendarPlus, Check, Clock } from 'lucide-react';
+import { AgendaDay, AgendaView } from '../components/calendar/AgendaView';
 import { TaskChip, sortDay } from '../components/calendar/chips';
 import { ClientsView } from '../components/calendar/ClientsView';
 import { MonthView } from '../components/calendar/MonthView';
 import { YearView } from '../components/calendar/YearView';
-import { FilterMenu } from '../components/FilterMenu';
+import { filterChip, FilterMenu } from '../components/FilterMenu';
 import { Page } from '../components/Shell';
 import { TimeGrid } from '../components/TimeGrid';
 import { useUI } from '../components/ui-state';
 import { useStore } from '../data/store';
 import { addDays, addMonths, endOfMonth, isoWeek, isISODate, monthGrid, parts, startOfMonth, startOfWeek, type ISODate } from '../lib/dates';
-import { formatDate, formatDayLong, formatMonth } from '../lib/format';
+import { formatDate, formatDayLong, formatDayName, formatMonthName, formatRange } from '../lib/format';
 import { holidayName } from '../lib/holidays';
-import { GROUPS, GROUP_COLOR, GROUP_LABEL, groupOf } from '../lib/insights';
+import { GROUPS, GROUP_COLOR, GROUP_LABEL, groupOf, typeColor } from '../lib/insights';
 import { STATUS_LABEL, TYPE_LABEL } from '../lib/labels';
+import { PHONE, useMedia } from '../lib/media';
 import { sortMeetings } from '../lib/meetings';
 import { TASK_STATUSES, TASK_TYPES, type Occurrence, type TaskStatus } from '../lib/types';
 import { useRoute } from '../router';
-import { Button, IconButton } from '../ui/button';
-import { cn } from '../ui/cn';
+import { StatusIcon } from '../ui/badges';
+import { Button } from '../ui/button';
 import { Segmented, Select } from '../ui/field';
+import { PeriodNav } from '../ui/period';
+import { byName } from '../lib/names';
 
 export type CalendarView = 'year' | 'month' | 'week' | 'day' | 'agenda' | 'clients';
 const VIEWS: { value: CalendarView; label: string }[] = [
@@ -28,6 +31,14 @@ const VIEWS: { value: CalendarView; label: string }[] = [
   { value: 'agenda', label: 'Agenda' }, { value: 'clients', label: 'Clients' },
 ];
 const asView = (v: string | null | undefined): CalendarView | null => (VIEWS.some((x) => x.value === v) ? v as CalendarView : null);
+
+/** What can be done here that doesn't show. */
+const HINT: Partial<Record<CalendarView, string>> = {
+  month: 'Drag a task to another day to move it',
+  week: 'Click a time to book a meeting. Drag a task into the hours to set time aside for it',
+  day: 'Click a time to book a meeting. Drag a task into the hours to set time aside for it',
+  clients: 'Click a dot to see what is due that day',
+};
 
 const WORKWEEK_KEY = 'ledger-calendar-workweek';
 const readWorkweek = () => { try { return localStorage.getItem(WORKWEEK_KEY) === '1'; } catch { return false; } };
@@ -89,10 +100,9 @@ export function Calendar() {
 
   const unit: 'year' | 'month' | 'week' | 'day' = view === 'year' ? 'year' : view === 'week' ? 'week' : view === 'day' ? 'day' : 'month';
   const move = (n: number) => setCursor((c) => (unit === 'year' ? `${parts(c)[0] + n}-01-01` : unit === 'month' ? addMonths(startOfMonth(c), n) : addDays(c, (unit === 'day' ? 1 : 7) * n)));
-  const title = unit === 'year' ? String(y) : unit === 'month' ? formatMonth(cursor) : unit === 'day' ? formatDayLong(cursor) : (() => {
-    const w = isoWeek(first);
-    return `Week ${w.week} · ${formatDate(first)} – ${formatDate(last)}`;
-  })();
+  // The period in the page's largest type, its year (or the week's dates) lighter: the heading of a calendar is when, not "Calendar".
+  const [head, tail] = unit === 'year' ? [String(y), ''] : unit === 'month' ? [formatMonthName(cursor), ` ${y}`] : unit === 'day' ? [formatDayName(cursor), ` ${y}`]
+    : [`Week ${isoWeek(first).week}`, ` · ${formatRange(first, last)} ${parts(last)[0]}`];
   const openDay = (d: ISODate) => { setCursor(d); setView('day'); };
 
   const onDrop = (e: DragEvent, day: ISODate) => {
@@ -108,7 +118,12 @@ export function Calendar() {
     onDrop: (e: DragEvent) => onDrop(e, day),
   });
   // Book on the day in view: today when it is showing, otherwise the first day shown.
-  const newMeetingDay = view === 'day' ? cursor : first <= today && today <= last ? today : view === 'month' ? startOfMonth(cursor) : first;
+  const phone = useMedia(PHONE);
+  const [picked, setPicked] = useState<ISODate | null>(null);
+  const near = view === 'day' ? cursor : view === 'month' ? (startOfMonth(today) === startOfMonth(cursor) ? today : startOfMonth(cursor)) : first <= today && today <= last ? today : first;
+  // On a phone the month has a day picked, written out underneath it.
+  const pickedDay = picked && picked >= first && picked <= last ? picked : near;
+  const newMeetingDay = phone && view === 'month' ? pickedDay : near;
   // The legend names only the types on screen.
   const shownGroups = useMemo(() => {
     const present = new Set([...byDay.values()].flat().map((o) => groupOf(o.taskType)));
@@ -116,29 +131,25 @@ export function Calendar() {
   }, [byDay]);
 
   return (
-    <Page title="Calendar" wide actions={repo.meetings && <Button variant="primary" onClick={() => ui.openMeeting({ mode: 'new', date: newMeetingDay })} aria-keyshortcuts="m"><Users /> New meeting</Button>}>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => setCursor(today)}>Today</Button>
-        <div className="flex">
-          <IconButton label={`Previous ${unit}`} onClick={() => move(-1)}><ChevronLeft /></IconButton>
-          <IconButton label={`Next ${unit}`} onClick={() => move(1)}><ChevronRight /></IconButton>
-        </div>
-        <h2 className="mr-2 text-[15px] font-semibold tracking-[-0.01em]" aria-live="polite">{title}</h2>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <FilterMenu label="Client" searchable options={[...snap.clients].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: c.name }))} selected={clients} onChange={setClients} />
-          <FilterMenu label="Status" options={TASK_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} selected={statuses} onChange={setStatuses} />
-          <FilterMenu label="Type" options={TASK_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))} selected={types} onChange={setTypes} />
-          {view === 'week' && (
-            <button type="button" aria-pressed={workweek} onClick={toggleWorkweek} title="Show only Monday to Friday"
-              className={cn('h-8 rounded-md border px-2.5 text-[12.5px] transition-colors', workweek ? 'border-accent/50 bg-accent-soft text-accent-ink' : 'border-line-strong text-ink-2 hover:bg-hover')}>
-              Mon–Fri
-            </button>
-          )}
-          <div className="hidden md:block"><Segmented label="Calendar view" value={view} onChange={setView} options={VIEWS} /></div>
-          <Select className="w-32 md:hidden" aria-label="Calendar view" value={view} onChange={(e) => setView(e.target.value as CalendarView)}>
-            {VIEWS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-          </Select>
-        </div>
+    <Page title="Calendar" barTitle={head + tail} hideTitle wide>
+      <h1 className="sr-only">Calendar</h1>
+      <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-3">
+        <h2 data-title className="mr-auto min-w-0 truncate text-display font-semibold max-md:basis-full" aria-live="polite">{head}<span className="font-normal text-ink-3">{tail}</span></h2>
+        <PeriodNav unit={unit} onMove={move} onNow={() => setCursor(today)} />
+        {repo.meetings && <Button onClick={() => ui.openMeeting({ mode: 'new', date: newMeetingDay })} aria-keyshortcuts="m" title="New meeting" keys="M" className="max-md:ml-auto"><CalendarPlus /> New meeting</Button>}
+      </div>
+      {/* On a phone the row scrolls sideways instead of stacking up above the calendar. */}
+      <div className="mb-4 flex items-center gap-2 md:max-lg:gap-1 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] md:flex-wrap">
+        <div className="mr-auto max-md:hidden"><Segmented label="Calendar view" value={view} onChange={setView} options={VIEWS} /></div>
+        <div className="w-[104px] shrink-0 md:hidden"><Select aria-label="Calendar view" value={view} onChange={(e) => setView(e.target.value as CalendarView)}>
+          {VIEWS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+        </Select></div>
+        {view === 'week' && (
+          <button type="button" aria-pressed={workweek} onClick={toggleWorkweek} title="Show only Monday to Friday" className={filterChip(workweek)}>Mon–Fri</button>
+        )}
+        <FilterMenu label="Client" searchable options={[...snap.clients].sort(byName).map((c) => ({ value: c.id, label: c.name }))} selected={clients} onChange={setClients} />
+        <FilterMenu label="Status" options={TASK_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], icon: <StatusIcon status={s} /> }))} selected={statuses} onChange={setStatuses} />
+        <FilterMenu label="Type" options={TASK_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t], icon: <span aria-hidden className="h-3.5 w-[3px] shrink-0 rounded-full" style={{ background: typeColor(t) }} /> }))} selected={types} onChange={setTypes} />
       </div>
 
       {/* A new view or period arrives with a short rise; moving through days and weeks doesn't flicker. */}
@@ -149,8 +160,11 @@ export function Calendar() {
             taskDropTarget={dropTarget} setTaskDropTarget={setDropTarget} onTaskDrop={onDrop}
             taskCell={(d) => (byDay.get(d) ?? []).map((t) => <TaskChip key={t.id} task={t} today={today} compact={view === 'week'} />)} />
         ) : view === 'month' ? (
-          <MonthView days={days} month={m} today={today} byDay={byDay} meetingsOn={meetingsOn} dropTarget={dropTarget} dropProps={dropProps}
-            openDay={openDay} openWeek={(d) => { setCursor(d); setView('week'); }} />
+          <>
+            <MonthView days={days} month={m} today={today} byDay={byDay} meetingsOn={meetingsOn} dropTarget={dropTarget} dropProps={dropProps}
+              openDay={openDay} openWeek={(d) => { setCursor(d); setView('week'); }} picked={phone ? pickedDay : undefined} onPick={phone ? setPicked : undefined} />
+            {phone && <div className="mt-4"><AgendaDay day={pickedDay} today={today} tasks={byDay.get(pickedDay) ?? []} meetings={meetingsOn(pickedDay)} blocks={blocksOn(pickedDay)} /></div>}
+          </>
         ) : view === 'agenda' ? (
           <AgendaView days={days} today={today} byDay={byDay} meetingsOn={meetingsOn} blocksOn={blocksOn} />
         ) : view === 'year' ? (
@@ -161,19 +175,15 @@ export function Calendar() {
       </div>
 
       {view !== 'year' && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-ink-3">
-          {shownGroups.map((g) => <span key={g} className="inline-flex items-center gap-1.5"><span className="h-3 w-[3px] rounded-sm" style={{ background: GROUP_COLOR[g] }} /> {GROUP_LABEL[g]}</span>)}
-          {shownGroups.length > 0 && <span className="h-3 w-px bg-line-strong" aria-hidden />}
-          {repo.meetings && <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-accent" /> Meeting</span>}
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-[3px] rounded-sm bg-danger" /> Overdue</span>
-          <span className="inline-flex items-center gap-1.5"><Clock className="size-3 text-warn" /> Waiting for client</span>
-          <span className="inline-flex items-center gap-1.5"><Check className="size-3 text-ok" strokeWidth={3} /> Done</span>
-          <span className="ml-auto max-w-xl text-right">
-            {view === 'month' ? 'Drag a task to another day to move it. Click a date for that day by the hour, a week number for the week.'
-              : view === 'clients' ? 'Each dot is a task, in its type’s colour. Click one to see that client’s day.'
-              : view === 'agenda' ? 'Tick tasks off right here. Click anything to open it.'
-              : 'Click an empty time to book a meeting there; drag a meeting to move it. Drag a task between days in the row at the top, or down into the hours to set time aside for it.'}
-          </span>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-caption text-ink-3">
+          {shownGroups.map((g) => <span key={g} className="inline-flex items-center gap-1.5"><span className="h-3 w-[3px] rounded-full" style={{ background: GROUP_COLOR[g] }} />{GROUP_LABEL[g]}</span>)}
+          {repo.meetings && view !== 'clients' && <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-accent" />Meeting</span>}
+          <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] border border-danger/50 bg-danger-soft" />Overdue</span>
+          {view !== 'agenda' && view !== 'clients' && !(phone && view === 'month') && <>
+            <span className="inline-flex items-center gap-1.5"><Clock className="size-3 text-warn" />Waiting for client</span>
+            <span className="inline-flex items-center gap-1.5"><Check className="size-3 text-ok" strokeWidth={3} />Done</span>
+          </>}
+          {HINT[view] && <span className="ml-auto max-md:hidden">{HINT[view]}</span>}
         </div>
       )}
     </Page>

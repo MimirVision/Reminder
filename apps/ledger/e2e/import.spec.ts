@@ -68,7 +68,7 @@ test('a deadline list from Excel becomes tasks for the right clients, and import
   await expect(page.locator('tbody tr[data-task]')).toHaveCount(4);
   const vat = page.locator('tbody tr[data-task]').filter({ hasText: 'E2E Skattemelding merverdiavgift' });
   await expect(vat).toContainText('Nordvik Snekkeri AS');
-  await expect(vat).toContainText('October 2026');
+  await expect(vat).toContainText('October'); // with its year only when that isn't this one
   await vat.locator('td').nth(2).click();
   await expect(page.getByRole('dialog').getByLabel('Tags, separated by commas')).toHaveValue('regnskap');
   await page.keyboard.press('Escape');

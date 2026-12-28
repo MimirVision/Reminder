@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, BookmarkPlus, CalendarClock, Check, ChevronDown, Clock, FileSpreadsheet, ListChecks, Pencil, Plus, Search, Trash2, X, Zap } from 'lucide-react';
+import { ArrowUpDown, BookmarkPlus, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, FileSpreadsheet, ListChecks, MoreHorizontal, Pencil, Plus, Trash2, X, Zap } from 'lucide-react';
 import { useTaskActions, type GroupBy } from '../components/TaskTable';
 import { TaskBoard } from '../components/TaskBoard';
-import { Field, Input, Segmented } from '../ui/field';
+import { Field, Input, SearchInput, Segmented } from '../ui/field';
+import { Tabs, type TabItem } from '../ui/tabs';
+import { Card } from '../ui/card';
+import { ClientAvatar } from '../ui/avatar';
+import { PriorityIcon, StatusIcon } from '../ui/badges';
 import { useToast } from '../ui/toast';
 import { DatePicker } from '../ui/datepicker';
 import { formatDayShort } from '../lib/format';
-import type { ISODate } from '../lib/dates';
+import { addDays, localISODate, type ISODate } from '../lib/dates';
 import type { Occurrence } from '../lib/types';
-import { FilterMenu } from '../components/FilterMenu';
+import { FilterMenu, filterChip } from '../components/FilterMenu';
 import { Page } from '../components/Shell';
 import { TaskTable } from '../components/TaskTable';
 import { useUI } from '../components/ui-state';
@@ -17,15 +21,17 @@ import { applyFilter, BLANK_FILTER, filterToQuery, isFiltered, queryToFilter, SA
 import { PRIORITY_LABEL, STATUS_LABEL, TYPE_LABEL } from '../lib/labels';
 import { PRIORITIES, TASK_STATUSES, TASK_TYPES } from '../lib/types';
 import { useRoute } from '../router';
-import { Button } from '../ui/button';
+import { Button, Kbd } from '../ui/button';
+import { Tip } from '../ui/tooltip';
 import { cn } from '../ui/cn';
-import { Dialog, Menu, MenuItem, MenuLabel, MenuRadio } from '../ui/overlay';
+import { Dialog, Menu, MenuItem, MenuLabel, MenuRadio, MenuSeparator } from '../ui/overlay';
 import { EmptyState } from '../ui/states';
+import { byName } from '../lib/names';
 
 const DUE_OPTIONS: { value: DueFilter; label: string }[] = [
   { value: 'any', label: 'Any date' }, { value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' },
   { value: 'this_week', label: 'This week' }, { value: 'next_14', label: 'Next 14 days' }, { value: 'later', label: 'Later' },
-  { value: 'completed_30', label: 'Completed in the last 30 days' },
+  { value: 'completed_30', label: 'Finished, last 30 days' },
 ];
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'due', label: 'Due date' }, { value: 'priority', label: 'Priority' }, { value: 'client', label: 'Client' }, { value: 'title', label: 'Title' }, { value: 'completed', label: 'Recently completed' },
@@ -34,9 +40,9 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
 const same = (a: TaskFilter, b: TaskFilter) => filterToQuery(a) === filterToQuery(b);
 
 const GROUP_OPTIONS: { value: GroupBy; label: string }[] = [
-  { value: 'none', label: 'No grouping' }, { value: 'day', label: 'Due day' }, { value: 'client', label: 'Client' }, { value: 'status', label: 'Status' },
+  { value: 'none', label: 'No grouping' }, { value: 'day', label: 'Date' }, { value: 'client', label: 'Client' }, { value: 'status', label: 'Status' },
 ];
-// Grouped by due day unless the person chose otherwise: Overdue, Today, Tomorrow… matches how the day is planned.
+// Grouped by date unless the person chose otherwise: Overdue, Today, Tomorrow, This week… matches how work is planned.
 const readGroup = (): GroupBy => { try { return (localStorage.getItem('ledger-group') as GroupBy) || 'day'; } catch { return 'day'; } };
 
 export function Tasks() {
@@ -95,6 +101,9 @@ export function Tasks() {
   }, []);
 
   const tasks = useMemo(() => applyFilter(snap.occurrences, f, today, clientById), [snap.occurrences, f, today, clientById]);
+  // The board's last column: what these filters finished in the past week, when the list itself only holds open work.
+  const finished = useMemo(() => (layout !== 'board' || !f.statuses.length || f.statuses.includes('done') ? [] : applyFilter(snap.occurrences, { ...f, statuses: ['done'], due: 'any', sort: 'completed' }, today, clientById)
+    .filter((o) => o.completedAt && localISODate(new Date(o.completedAt)) > addDays(today, -7))), [layout, snap.occurrences, f, today, clientById]);
   const activeView = SAVED_VIEWS.find((v) => same(viewFilter(v.id), f));
   const mine = snap.workspace.settings.savedViews ?? [];
   const activeMine = activeView ? undefined : mine.find((v) => same(queryToFilter(new URLSearchParams(v.query)), f));
@@ -130,57 +139,44 @@ export function Tasks() {
   };
   const bulkMove = (d: ISODate) => bulk(`moved to ${formatDayShort(d)}`, { dueDate: d });
   const patch = (p: Partial<TaskFilter>) => setF((x) => ({ ...x, ...p }));
-  const clientOptions = useMemo(() => [...snap.clients].sort((a, b) => a.name.localeCompare(b.name))
-    .map((c) => ({ value: c.id, label: c.name, hint: c.status === 'archived' ? 'Archived' : undefined })), [snap.clients]);
+  const clientOptions = useMemo(() => [...snap.clients].sort(byName)
+    .map((c) => ({ value: c.id, label: c.name, icon: <ClientAvatar id={c.id} name={c.name} size="xs" />, hint: c.status === 'archived' ? 'Archived' : undefined })), [snap.clients]);
   const ownCounts = useMemo(() => Object.fromEntries((snap.workspace.settings.savedViews ?? []).map((v) => [v.id, applyFilter(snap.occurrences, queryToFilter(new URLSearchParams(v.query)), today, clientById).length])),
     [snap.occurrences, snap.workspace.settings.savedViews, today, clientById]);
   const viewCounts = useMemo(() => Object.fromEntries(SAVED_VIEWS.map((v) => [v.id, applyFilter(snap.occurrences, viewFilter(v.id), today, clientById).length])),
     [snap.occurrences, today, clientById]);
 
+  const views: TabItem<string>[] = [
+    ...SAVED_VIEWS.map((v) => ({ id: v.id, label: v.name, count: viewCounts[v.id], alert: v.id === 'overdue' })),
+    ...mine.map((v, i) => ({ id: `my-${v.id}`, label: v.name, count: ownCounts[v.id], divide: i === 0 })),
+  ];
+  const openView = (id: string) => {
+    const own = mine.find((v) => `my-${v.id}` === id);
+    setF(own ? queryToFilter(new URLSearchParams(own.query)) : viewFilter(id));
+  };
+  const custom = !activeView && !activeMine && (isFiltered(f) || f.statuses.length > 0);
+  // A filter that belongs to the open view is part of it, not something added on top, so it isn't marked.
+  const ofView = !!activeView || !!activeMine;
+  const bar = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 transition-colors hover:bg-white/10 focus-visible:outline-white';
+
   return (
     <Page title="My Tasks" actions={<>
-      {viewCounts.overdue > 0 && <Button variant="ghost" onClick={() => ui.setCatchUp(true)} title="Go through overdue work one task at a time"><Zap /> <span className="hidden sm:inline">Catch up</span><span className="sr-only sm:hidden">Catch up on overdue work</span></Button>}
       <Button variant="ghost" onClick={() => ui.openImport()} title="Import tasks from Excel or CSV" aria-label="Import tasks from Excel or CSV"><FileSpreadsheet /> <span className="hidden sm:inline">Import</span></Button>
+      {viewCounts.overdue > 0 && <Button onClick={() => ui.setCatchUp(true)} title="Go through overdue work one task at a time"><Zap className="text-accent" /> <span className="hidden sm:inline">Catch up</span><span className="sr-only sm:hidden">Catch up on overdue work</span></Button>}
     </>} titleExtra={
       <Segmented label="Layout" value={layout} onChange={setLayout} options={[{ value: 'list', label: 'List' }, { value: 'board', label: 'Board' }]} />
     }>
-      <div role="tablist" aria-label="Saved views" className="-mx-4 mb-4 flex gap-6 overflow-x-auto border-b border-line px-4 md:-mx-8 md:px-8">
-        {SAVED_VIEWS.map((v) => (
-          <button key={v.id} role="tab" aria-selected={activeView?.id === v.id} onClick={() => setF(viewFilter(v.id))}
-            className={cn(
-              '-mb-px flex shrink-0 items-center gap-1.5 border-b-2 pt-1 pb-2.5 text-[13.5px] transition-colors',
-              activeView?.id === v.id ? 'border-accent font-semibold text-ink' : 'border-transparent text-ink-2 hover:border-line-strong hover:text-ink',
-            )}>
-            {v.name}
-            <span className={cn('num text-[11.5px]', v.id === 'overdue' && viewCounts[v.id] ? 'text-danger' : 'text-ink-3')}>{viewCounts[v.id]}</span>
-          </button>
-        ))}
-        {mine.length > 0 && <span aria-hidden className="my-2 w-px shrink-0 bg-line" />}
-        {mine.map((v) => {
-          const on = activeMine?.id === v.id;
-          return (
-            <div key={v.id} className={cn('group -mb-px flex shrink-0 items-center border-b-2', on ? 'border-accent' : 'border-transparent hover:border-line-strong')}>
-              <button role="tab" aria-selected={on} onClick={() => setF(queryToFilter(new URLSearchParams(v.query)))}
-                className={cn('flex items-center gap-1.5 pt-1 pb-2.5 text-[13.5px] transition-colors', on ? 'font-semibold text-ink' : 'text-ink-2 hover:text-ink')}>
-                {v.name}<span className="num text-[11.5px] text-ink-3">{ownCounts[v.id]}</span>
-              </button>
-              <Menu align="end" label={`Options for ${v.name}`} trigger={
-                <button aria-label={`Options for ${v.name}`} className="mb-1.5 ml-0.5 flex size-5 items-center justify-center rounded text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100 data-[state=open]:opacity-100">
-                  <ChevronDown className="size-3.5" />
-                </button>
-              }>
-                <MenuItem onSelect={() => setNaming({ id: v.id, name: v.name })}><Pencil /> Rename</MenuItem>
-                <MenuItem danger onSelect={() => deleteView(v.id)}><Trash2 /> Delete view</MenuItem>
-              </Menu>
-            </div>
-          );
-        })}
-        {!activeView && !activeMine && (isFiltered(f) || f.statuses.length > 0) && (
-          <button onClick={() => setNaming({ name: '' })} className="-mb-px flex shrink-0 items-center gap-1 border-b-2 border-transparent pt-1 pb-2.5 text-[13px] text-accent hover:text-accent-hover">
-            <BookmarkPlus className="size-3.5" /> Save view
-          </button>
-        )}
-      </div>
+      <Tabs label="Saved views" items={views} value={activeView?.id ?? (activeMine && `my-${activeMine.id}`)} onChange={openView} className="-mx-4 mb-4 px-4 md:-mx-8 md:px-8"
+        trailing={custom ? (
+          <button onClick={() => setNaming({ name: '' })} className="flex shrink-0 items-center gap-1.5 rounded-md text-body font-medium text-accent hover:text-accent-hover"><BookmarkPlus className="size-4" /> Save view</button>
+        ) : activeMine && (
+          <Menu align="end" label={`Options for ${activeMine.name}`} trigger={
+            <button className="-ml-3 flex size-7 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-ink/[0.06] hover:text-ink data-[state=open]:bg-ink/[0.06]"><MoreHorizontal className="size-4" /></button>
+          }>
+            <MenuItem onSelect={() => setNaming({ id: activeMine.id, name: activeMine.name })}><Pencil /> Rename view</MenuItem>
+            <MenuItem danger onSelect={() => deleteView(activeMine.id)}><Trash2 /> Delete view</MenuItem>
+          </Menu>
+        )} />
       <Dialog open={naming !== null} onOpenChange={(o) => !o && setNaming(null)} title={naming?.id ? 'Rename view' : 'Save this view'}
         description={naming?.id ? undefined : 'Keeps these filters and sorting as a tab of its own, on every device.'}
         width="max-w-sm" footer={<><Button onClick={() => setNaming(null)}>Cancel</Button><Button variant="primary" disabled={!naming?.name.trim()} onClick={saveView}>{naming?.id ? 'Rename' : 'Save view'}</Button></>}>
@@ -189,62 +185,64 @@ export function Tasks() {
         </form>
       </Dialog>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-3" />
-          <input ref={searchRef} value={f.search} onChange={(e) => patch({ search: e.target.value })} placeholder="Search tasks, clients, tags…" aria-label="Search tasks"
-            className="h-8 w-full rounded-lg border border-line bg-surface pr-7 pl-8 text-[13px] placeholder:text-ink-3 focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none" />
-          {f.search && <button aria-label="Clear search" onClick={() => patch({ search: '' })} className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-ink-3 hover:text-ink"><X className="size-3.5" /></button>}
+      {/* The filters are one row that scrolls sideways where they don't fit, on a phone under the search; the sort stays in sight. */}
+      <div className="mb-3 flex items-center gap-2 max-sm:flex-wrap">
+        <SearchInput ref={searchRef} value={f.search} onChange={(search) => patch({ search })} label="Search tasks" placeholder="Search tasks, clients, tags…" shortcut="/" className="max-sm:min-w-0 max-sm:flex-1 sm:w-52 sm:shrink-0 lg:w-60 xl:w-72" />
+        <div className="relative -m-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto p-1 [scrollbar-width:none] max-sm:order-last max-sm:-mx-4 max-sm:basis-[calc(100%+2rem)] max-sm:px-4">
+          <FilterMenu label="Client" searchable options={clientOptions} selected={f.clients} onChange={(clients) => patch({ clients })} quiet={ofView} />
+          <FilterMenu label="Status" options={TASK_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], icon: <StatusIcon status={s} /> }))} selected={f.statuses} onChange={(statuses) => patch({ statuses })} quiet={ofView}
+            summary={f.statuses.length === 3 && ['todo', 'in_progress', 'waiting'].every((s) => f.statuses.includes(s as never)) ? 'Open' : undefined} />
+          <FilterMenu label="Priority" options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p], icon: <PriorityIcon priority={p} /> }))} selected={f.priorities} onChange={(priorities) => patch({ priorities })} quiet={ofView} />
+          <FilterMenu label="Type" options={TASK_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))} selected={f.types} onChange={(types) => patch({ types })} quiet={ofView} />
+          <Menu label="Due date filter" trigger={
+            <button className={filterChip(f.due !== 'any', ofView)}>
+              <span className="truncate">{f.due === 'any' ? 'Due date' : DUE_OPTIONS.find((o) => o.value === f.due)?.label}</span>
+              <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+            </button>
+          }>
+            <MenuRadio value={f.due} onChange={(due) => patch({ due })} options={DUE_OPTIONS} />
+          </Menu>
+          {custom && <Button variant="ghost" onClick={() => setF({ ...BLANK_FILTER })} className="!px-2"><X /> Clear</Button>}
         </div>
-        <FilterMenu label="Client" searchable options={clientOptions} selected={f.clients} onChange={(clients) => patch({ clients })} />
-        <FilterMenu label="Status" options={TASK_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} selected={f.statuses} onChange={(statuses) => patch({ statuses })}
-          summary={f.statuses.length === 3 && ['todo', 'in_progress', 'waiting'].every((s) => f.statuses.includes(s as never)) ? 'Open' : undefined} />
-        <FilterMenu label="Priority" options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))} selected={f.priorities} onChange={(priorities) => patch({ priorities })} />
-        <FilterMenu label="Type" options={TASK_TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))} selected={f.types} onChange={(types) => patch({ types })} />
-        <Menu label="Due date filter" trigger={
-          <button className={cn('inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px]', f.due !== 'any' ? 'border-accent/40 bg-accent-soft text-accent-ink' : 'border-line-strong bg-surface text-ink-2 hover:bg-hover')}>
-            {f.due === 'any' ? 'Due date' : DUE_OPTIONS.find((o) => o.value === f.due)?.label}
-            <ChevronDown className="size-3.5 opacity-70" />
-          </button>
-        }>
-          <MenuRadio value={f.due} onChange={(due) => patch({ due })} options={DUE_OPTIONS} />
-        </Menu>
-        {(isFiltered(f) || f.statuses.length > 0) && !activeView && (
-          <Button size="sm" variant="ghost" onClick={() => setF({ ...BLANK_FILTER })}><X /> Clear</Button>
-        )}
-        <div className="ml-auto flex items-center gap-2">
-          <span className="tnum text-[12.5px] text-ink-3" aria-live="polite">{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
-          <Menu align="end" label="Sort and group" trigger={<Button size="sm" variant="ghost"><ArrowUpDown /> {SORT_OPTIONS.find((o) => o.value === f.sort)?.label}{groupBy !== 'none' && ` · grouped by ${({ day: 'day', client: 'client', status: 'status' } as const)[groupBy]}`}</Button>}>
+        <div className="relative flex shrink-0 items-center gap-1 sm:pl-1">
+          <span className="tnum mr-1 text-small whitespace-nowrap text-ink-3 max-xl:sr-only" aria-live="polite">{tasks.length} task{tasks.length === 1 ? '' : 's'}</span>
+          <Menu align="end" label={layout === 'board' ? 'Sort' : 'Sort and group'} trigger={<Button variant="ghost" className="!px-2"><ArrowUpDown /> <span className="max-lg:sr-only">{SORT_OPTIONS.find((o) => o.value === f.sort)?.label}</span></Button>}>
             <MenuLabel>Sort by</MenuLabel>
             <MenuRadio value={f.sort} onChange={(sort) => patch({ sort })} options={SORT_OPTIONS} />
-            <MenuLabel>Group by</MenuLabel>
-            <MenuRadio value={groupBy} onChange={setGroupBy} options={GROUP_OPTIONS} />
+            {layout === 'list' && <>
+              <MenuSeparator />
+              <MenuLabel>Group by</MenuLabel>
+              <MenuRadio value={groupBy} onChange={setGroupBy} options={GROUP_OPTIONS} />
+            </>}
           </Menu>
         </div>
       </div>
 
-      {layout === 'board' ? <TaskBoard tasks={tasks} /> : <div className="overflow-clip rounded-xl border border-line bg-surface">
-        {tasks.length ? <TaskTable tasks={tasks} groupBy={groupBy} selection={selection} addRow={{}} /> : (
-          <EmptyState icon={ListChecks} title={isFiltered(f) ? 'No tasks match these filters' : activeView?.id === 'overdue' ? 'Nothing overdue' : 'No tasks here'}
-            body={isFiltered(f) ? 'Try removing a filter or searching for something else.' : 'Tasks you add, and tasks created by recurring schedules, appear here.'}
-            action={isFiltered(f) ? <Button size="sm" onClick={() => setF(viewFilter('open'))}>Show all open tasks</Button> : <Button size="sm" variant="primary" onClick={() => ui.openNewTask()}><Plus /> New task</Button>} />
+      {layout === 'board' ? <TaskBoard tasks={tasks} finished={finished} /> : <Card>
+        {tasks.length ? <TaskTable tasks={tasks} groupBy={groupBy === 'day' && f.sort === 'completed' ? 'completed' : groupBy} selection={selection} addRow={f.statuses.includes('done') ? undefined : {}} /> : (
+          <EmptyState icon={activeView?.id === 'overdue' && !isFiltered({ ...f, due: 'any' }) ? CheckCircle2 : ListChecks} tone={activeView?.id === 'overdue' ? 'ok' : undefined}
+            title={activeView?.id === 'overdue' ? 'Nothing overdue' : isFiltered(f) ? 'No tasks match these filters' : 'No tasks here'}
+            body={activeView?.id === 'overdue' ? 'Everything due so far is done or has a new date.' : isFiltered(f) ? 'Try removing a filter or searching for something else.' : 'Tasks you add, and tasks created by recurring schedules, appear here.'}
+            action={isFiltered(f) ? <Button onClick={() => setF(viewFilter('open'))}>Show all open tasks</Button> : <Button onClick={() => ui.openNewTask()}><Plus /> New task</Button>} />
         )}
-      </div>}
-      <p className={cn('mt-2 hidden text-[11.5px] text-ink-3', layout === 'list' && 'md:block')}>
-        Keyboard: ↑↓ move · Enter open · D done · W waiting · T tomorrow · X select (Shift for a range) · / search · N new task · ? all shortcuts
+      </Card>}
+      <p className={cn('mt-3 hidden items-center gap-1.5 text-caption text-ink-3', layout === 'list' && tasks.length > 0 && 'md:pointer-fine:flex')}>
+        <Kbd>↑</Kbd><Kbd>↓</Kbd> to move, <Kbd>D</Kbd> done, <Kbd>T</Kbd> tomorrow, <Kbd>X</Kbd> select, <Kbd>?</Kbd> for every shortcut
       </p>
 
       {/* On a phone the actions are icons only, so the bar fits the screen. */}
       {layout === 'list' && picked.length > 0 && (
-        <div role="toolbar" aria-label="Selected tasks" className="sticky bottom-[max(16px,env(safe-area-inset-bottom))] z-20 mx-auto mt-4 flex w-fit max-w-full animate-toast-in items-center gap-0.5 rounded-xl bg-ink py-1.5 pr-1.5 pl-3.5 text-[13px] text-canvas shadow-pop sm:gap-1 sm:pl-4">
-          <span className="tnum mr-1.5 font-medium sm:mr-2">{picked.length}<span className="hidden sm:inline"> selected</span></span>
-          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Mark selected done" title="Done" onClick={() => bulk('marked done', { status: 'done' })}><Check className="size-4" /> <span className="hidden sm:inline">Done</span></button>
-          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Set selected to waiting for client" title="Waiting for client" onClick={() => bulk('set to waiting', { status: 'waiting' })}><Clock className="size-4" /> <span className="hidden sm:inline">Waiting</span></button>
-          <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10" aria-label="Move selected to tomorrow" title="Tomorrow" onClick={() => bulkMove(actions.tomorrow)}><CalendarClock className="size-4" /> <span className="hidden sm:inline">Tomorrow</span></button>
+        <div role="toolbar" aria-label="Selected tasks" className="sticky bottom-4 z-20 mx-auto mt-4 flex w-fit max-w-full animate-toast-in items-center gap-0.5 rounded-xl bg-side-active p-1.5 pl-3.5 text-body font-medium text-side-ink shadow-dialog max-md:bottom-[68px]">
+          <span className="tnum mr-1.5">{picked.length}<span className="hidden sm:inline"> selected</span></span>
+          <span aria-hidden className="mx-1 h-5 w-px bg-white/15" />
+          <Tip label="Mark done" side="top"><button className={bar} aria-label="Mark selected done" onClick={() => bulk('marked done', { status: 'done' })}><Check className="size-4" /> <span className="hidden sm:inline">Done</span></button></Tip>
+          <Tip label="Waiting for client" side="top"><button className={bar} aria-label="Set selected to waiting for client" onClick={() => bulk('set to waiting', { status: 'waiting' })}><Clock className="size-4" /> <span className="hidden sm:inline">Waiting</span></button></Tip>
+          <Tip label={`Move to ${formatDayShort(actions.tomorrow)}`} side="top"><button className={bar} aria-label="Move selected to tomorrow" onClick={() => bulkMove(actions.tomorrow)}><CalendarClock className="size-4" /> <span className="hidden sm:inline">Tomorrow</span></button></Tip>
           <DatePicker value={null} today={today} onChange={bulkMove} trigger={
-            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 hover:bg-white/10">Move<span className="hidden sm:inline"> to…</span> <ChevronDown className="size-3.5" /></button>
+            <button className={bar}><span>Move<span className="hidden sm:inline"> to…</span></span> <ChevronDown className="size-3.5" /></button>
           } />
-          <button aria-label="Clear selection" className="ml-1 inline-flex size-8 items-center justify-center rounded-lg hover:bg-white/10" onClick={() => setSelected(new Set())}><X className="size-4" /></button>
+          <span aria-hidden className="mx-1 h-5 w-px bg-white/15" />
+          <button aria-label="Clear selection" className={cn(bar, '!w-8 justify-center !px-0')} onClick={() => setSelected(new Set())}><X className="size-4" /></button>
         </div>
       )}
     </Page>

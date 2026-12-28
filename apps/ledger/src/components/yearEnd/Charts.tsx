@@ -13,25 +13,10 @@ import { defaultHours, hoursLeft, weekCapacity, weekLoad, weeksBetween, type Ris
 import { cn } from '../../ui/cn';
 import { Popover } from '../../ui/overlay';
 import { Legend, Swatch, Tip, TipRow, useSize } from '../home/charts';
-import { dayMonth, daysText, RISK_LABEL } from './bits';
+import { dayMonth, daysText, Panel, RISK_LABEL } from './bits';
 import type { Season, SeasonRow } from './useSeason';
 
 const RISK_COLOR: Record<RiskLevel, string> = { ok: 'var(--c-ok)', watch: 'var(--c-warn)', late: 'var(--c-danger)' };
-
-function Card({ title, sub, legend, children }: { title: string; sub: string; legend?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section aria-label={title} className="flex min-w-0 flex-col rounded-2xl border border-line bg-surface">
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3.5">
-        <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold">{title}</h3>
-          <p className="mt-0.5 text-[12px] text-ink-3">{sub}</p>
-        </div>
-        {legend}
-      </header>
-      <div className="px-5 pt-4 pb-4">{children}</div>
-    </section>
-  );
-}
 
 // ── Risk ─────────────────────────────────────────────────────────────────────────
 
@@ -77,25 +62,25 @@ export function RiskChart({ season, onOpen }: { season: Season; onOpen: (r: Seas
   const nameOf = (p: Cluster) => (p.rows.length > 1 ? `${p.rows.length} clients` : p.rows[0].client.name.length > 22 ? `${p.rows[0].client.name.slice(0, 21)}…` : p.rows[0].client.name);
 
   return (
-    <Card title="Risk" sub={`Days to each client’s next step against the work left${finished ? ` · ${finished} finished, not shown` : ''}`}
-      legend={<Legend items={counts.filter((c) => c.n).map((c) => ({ label: `${RISK_LABEL[c.l]} (${c.n})`, color: RISK_COLOR[c.l] }))} />}>
+    <Panel title="Risk" sub={`Days to each client’s next step against the work left${finished ? `. ${finished} finished, not shown` : ''}`}
+      actions={<Legend items={counts.filter((c) => c.n).map((c) => ({ label: `${RISK_LABEL[c.l]} (${c.n})`, color: RISK_COLOR[c.l] }))} />}>
       <div ref={box} className="relative w-full" style={{ height: H }} onMouseLeave={() => setHover(null)}>
         {size.w > 0 && (
           <svg width={W} height={H} className="block overflow-visible" role="group" aria-label="Risk chart: clients by days to their next step and hours of work left">
             <rect x={padL} y={padT} width={Math.max(0, zone.x1 - padL)} height={Math.max(0, zone.y1 - padT)} fill="var(--c-danger-soft)" rx={6} />
-            <text x={padL + 8} y={padT + 16} className="fill-[var(--c-danger)] text-[11px] font-medium">Act now</text>
+            <text x={padL + 8} y={padT + 16} className="fill-[var(--c-danger)] text-caption font-medium">Act now</text>
             {yTicks.map((t) => (
               <g key={t}>
                 <line x1={padL} x2={W - padR} y1={sy(t)} y2={sy(t)} stroke={t === 0 ? 'var(--c-line-strong)' : 'var(--c-line)'} strokeWidth={1} />
-                <text x={padL - 6} y={sy(t) + 3.5} textAnchor="end" className="num fill-[var(--c-ink-3)] text-[10.5px]">{t}</text>
+                <text x={padL - 6} y={sy(t) + 3.5} textAnchor="end" className="num fill-[var(--c-ink-3)] text-micro">{t}</text>
               </g>
             ))}
             {xTicks.map((t) => (
-              <text key={t} x={sx(t)} y={H - padB + 15} textAnchor="middle" className="num fill-[var(--c-ink-3)] text-[10.5px]">{t === 0 ? 'Today' : t}</text>
+              <text key={t} x={sx(t)} y={H - padB + 15} textAnchor="middle" className="num fill-[var(--c-ink-3)] text-micro">{t === 0 ? 'Today' : t}</text>
             ))}
             <line x1={sx(0)} x2={sx(0)} y1={padT} y2={H - padB} stroke="var(--c-ink-3)" strokeWidth={1.5} strokeDasharray="6 4" />
-            <text x={W - padR} y={H - 4} textAnchor="end" className="fill-[var(--c-ink-3)] text-[10.5px]">Days to the next step →</text>
-            <text x={4} y={11} className="fill-[var(--c-ink-3)] text-[10.5px]">Hours left ↑</text>
+            <text x={W - padR} y={H - 4} textAnchor="end" className="fill-[var(--c-ink-3)] text-micro">Days to the next step →</text>
+            <text x={4} y={11} className="fill-[var(--c-ink-3)] text-micro">Hours left ↑</text>
             {points.map((p) => {
               const cx = sx(p.x), cy = sy(p.y), on = hover === p.key, n = p.rows.length, r = n > 1 ? 7 : 5;
               const label = n > 1
@@ -108,17 +93,17 @@ export function RiskChart({ season, onOpen }: { season: Season; onOpen: (r: Seas
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (n > 1) setPicking(p.key); else onOpen(p.rows[0]); } }}>
                   <circle cx={cx} cy={cy} r={14} fill="transparent" />
                   <circle cx={cx} cy={cy} r={on ? r + 1.5 : r} fill={RISK_COLOR[p.level]} stroke="var(--c-surface)" strokeWidth={2} />
-                  {n > 1 && <text x={cx} y={cy + 3.5} textAnchor="middle" className="pointer-events-none fill-white text-[9.5px] font-semibold">{n}</text>}
+                  {n > 1 && <text x={cx} y={cy + 3.5} textAnchor="middle" className="pointer-events-none fill-white text-micro font-semibold">{n}</text>}
                   {on && <circle cx={cx} cy={cy} r={r + 5} fill="none" stroke="var(--c-ink-3)" strokeWidth={1} />}
-                  {labelled.has(p.key) && !on && <text x={cx + r + 5} y={cy + 3.5} className="pointer-events-none fill-[var(--c-ink-2)] text-[11px]">{nameOf(p)}</text>}
+                  {labelled.has(p.key) && !on && <text x={cx + r + 5} y={cy + 3.5} className="pointer-events-none fill-[var(--c-ink-2)] text-caption">{nameOf(p)}</text>}
                 </g>
               );
               return n > 1 ? (
-                <Popover key={p.key} open={picking === p.key} onOpenChange={(o) => setPicking(o ? p.key : null)} trigger={mark}>
-                  <ul className="max-h-72 w-64 overflow-auto p-1.5" aria-label="Clients on this spot">
+                <Popover key={p.key} label="Clients on this spot" open={picking === p.key} onOpenChange={(o) => setPicking(o ? p.key : null)} trigger={mark}>
+                  <ul className="max-h-72 w-64 overflow-auto p-1.5">
                     {p.rows.map((q) => (
                       <li key={q.client.id}>
-                        <button onClick={() => { setPicking(null); onOpen(q); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-hover">
+                        <button onClick={() => { setPicking(null); onOpen(q); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-small hover:bg-hover">
                           <Swatch color={RISK_COLOR[q.risk.level]} round /><span className="min-w-0 flex-1 truncate">{q.client.name}</span>
                         </button>
                       </li>
@@ -134,19 +119,19 @@ export function RiskChart({ season, onOpen }: { season: Season; onOpen: (r: Seas
             {hp.rows.length > 1 ? <>
               <p className="mb-1 font-medium text-ink">{hp.rows.length} clients</p>
               {hp.rows.slice(0, 6).map((q) => <TipRow key={q.client.id} color={RISK_COLOR[q.risk.level]} label={q.client.name} value="" />)}
-              {hp.rows.length > 6 && <p className="text-[11px] text-ink-3">+{hp.rows.length - 6} more</p>}
+              {hp.rows.length > 6 && <p className="text-caption text-ink-3">+{hp.rows.length - 6} more</p>}
               <div className="mt-1 border-t border-line pt-1">
                 <TipRow label="Due" value={daysText(hp.x)} />
                 <TipRow label="Hours left each (est.)" value={hp.y} />
               </div>
-              <p className="mt-1 text-[11px] text-ink-3">Click to choose one</p>
+              <p className="mt-1 text-caption text-ink-3">Click to choose one</p>
             </> : <>
               <p className="mb-1 truncate font-medium text-ink">{hp.rows[0].client.name}</p>
               <TipRow color={RISK_COLOR[hp.level]} label="Risk" value={RISK_LABEL[hp.level]} />
               <TipRow label={`Next: ${hp.rows[0].next!.def.short}`} value={dayMonth(hp.rows[0].next!.due.date)} />
               <TipRow label="Due" value={daysText(hp.x)} />
               <TipRow label="Hours left (est.)" value={hp.y} />
-              <p className="mt-1 text-[11px] text-ink-3">Click to open</p>
+              <p className="mt-1 text-caption text-ink-3">Click to open</p>
             </>}
           </Tip>
         )}
@@ -156,8 +141,8 @@ export function RiskChart({ season, onOpen }: { season: Season; onOpen: (r: Seas
           <tbody>{live.map((r) => <tr key={r.client.id}><td>{r.client.name}</td><td>{RISK_LABEL[r.risk.level]}</td><td>{r.next!.def.short}</td><td>{r.next!.daysLeft}</td><td>{hoursLeft(r.data, r.views)}</td></tr>)}</tbody>
         </table></div>
       </div>
-      {!points.length && <p className="text-[12.5px] text-ink-3">Every client has finished. Nothing to chart.</p>}
-    </Card>
+      {!points.length && <p className="text-small text-ink-3">Every client has finished. Nothing to chart.</p>}
+    </Panel>
   );
 }
 
@@ -230,9 +215,9 @@ export function CapacityChart({ season, onPlan }: { season: Season; onPlan?: () 
   const hd = hover !== null ? data[hover] : null;
 
   return (
-    <Card title="Capacity" sub={`${Math.round(planned)} h planned · ${over.length ? `${over.length} week${over.length === 1 ? '' : 's'} over capacity` : 'no week over capacity'}${unplanned ? ` · ${unplanned} not planned yet` : ''}`}
-      legend={(
-        <ul className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11.5px] text-ink-2" aria-label="Legend">
+    <Panel title="Capacity" sub={`${Math.round(planned)} h planned, ${over.length ? `${over.length} week${over.length === 1 ? '' : 's'} over capacity` : 'no week over capacity'}${unplanned ? `, ${unplanned} client${unplanned === 1 ? '' : 's'} not planned yet` : ''}`}
+      actions={(
+        <ul className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-caption text-ink-2" aria-label="Legend">
           <li className="inline-flex items-center gap-1.5"><Swatch color="var(--viz-1)" />Planned hours</li>
           <li className="inline-flex items-center gap-1.5"><Swatch color="var(--c-danger)" />Over capacity</li>
           <li className="inline-flex items-center gap-1.5"><svg width="16" height="4" aria-hidden><line x1="0" x2="16" y1="2" y2="2" stroke="var(--c-ink-3)" strokeWidth="1.5" strokeDasharray="4 3" /></svg>Capacity</li>
@@ -245,7 +230,7 @@ export function CapacityChart({ season, onPlan }: { season: Season; onPlan?: () 
             {Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step).map((t) => (
               <g key={t}>
                 <line x1={padL} x2={W - padR} y1={sy(t)} y2={sy(t)} stroke={t === 0 ? 'var(--c-line-strong)' : 'var(--c-line)'} strokeWidth={1} />
-                <text x={padL - 6} y={sy(t) + 3.5} textAnchor="end" className="num fill-[var(--c-ink-3)] text-[10.5px]">{t}</text>
+                <text x={padL - 6} y={sy(t) + 3.5} textAnchor="end" className="num fill-[var(--c-ink-3)] text-micro">{t}</text>
               </g>
             ))}
             {data.map((d, i) => {
@@ -259,7 +244,7 @@ export function CapacityChart({ season, onPlan }: { season: Season; onPlan?: () 
                     const w = 14 + flag.names.join(' · ').length * 6.2, flip = cx + w > W;
                     return <>
                       <line x1={cx} x2={cx} y1={ty + 3} y2={H - padB} stroke="var(--c-line-strong)" strokeWidth={1} />
-                      <text x={flip ? cx - 3 : cx + 3} y={ty} textAnchor={flip ? 'end' : 'start'} className="fill-[var(--c-ink-2)] text-[10.5px] font-medium" lang="nb">⚑ {flag.names.join(' · ')}</text>
+                      <text x={flip ? cx - 3 : cx + 3} y={ty} textAnchor={flip ? 'end' : 'start'} className="fill-[var(--c-ink-2)] text-micro font-medium" lang="nb">⚑ {flag.names.join(' · ')}</text>
                     </>;
                   })()}
                 </g>
@@ -277,9 +262,9 @@ export function CapacityChart({ season, onPlan }: { season: Season; onPlan?: () 
             })}
             {/* Capacity: a dashed step line, lower in weeks with public holidays. */}
             <path d={data.map((d, i) => `${i ? 'L' : 'M'}${padL + band * i},${sy(d.cap)} L${padL + band * (i + 1)},${sy(d.cap)}`).join(' ')} fill="none" stroke="var(--c-ink-3)" strokeWidth={1.5} strokeDasharray="6 4" />
-            <text x={W - padR} y={sy(data[data.length - 1]?.cap ?? settings.capacity) - 5} textAnchor="end" className="fill-[var(--c-ink-2)] text-[10.5px]">Capacity {settings.capacity} h</text>
+            <text x={W - padR} y={sy(data[data.length - 1]?.cap ?? settings.capacity) - 5} textAnchor="end" className="fill-[var(--c-ink-2)] text-micro">Capacity {settings.capacity} h</text>
             {data.map((d, i) => (i % labelEvery === 0 ? (
-              <text key={d.w} x={padL + band * (i + 0.5)} y={H - 8} textAnchor="middle" className={cn('num text-[10.5px]', d.holiday ? 'fill-[var(--c-warn)]' : 'fill-[var(--c-ink-3)]')}>W{isoWeek(d.w).week}</text>
+              <text key={d.w} x={padL + band * (i + 0.5)} y={H - 8} textAnchor="middle" className={cn('num text-micro', d.holiday ? 'fill-[var(--c-warn)]' : 'fill-[var(--c-ink-3)]')}>W{isoWeek(d.w).week}</text>
             ) : null))}
             {/* Hit targets: the whole week band, taller than any bar. */}
             {data.map((d, i) => (
@@ -295,10 +280,10 @@ export function CapacityChart({ season, onPlan }: { season: Season; onPlan?: () 
             <TipRow color="var(--viz-1)" label="Planned" value={`${hd.h} h`} />
             <TipRow label="Capacity" value={`${hd.cap} h`} />
             {hd.h > hd.cap + 0.05 && <TipRow color="var(--c-danger)" label="Over by" value={`${Math.round((hd.h - hd.cap) * 10) / 10} h`} />}
-            {hd.holiday && <p className="mt-0.5 text-[11px] text-warn">{hd.holiday}</p>}
-            {flags.get(hd.w) && <p className="mt-0.5 text-[11px] text-ink-2" lang="nb">⚑ {flags.get(hd.w)!.names.join(', ')} · {dayMonth(flags.get(hd.w)!.date)}</p>}
+            {hd.holiday && <p className="mt-0.5 text-caption text-warn">{hd.holiday}</p>}
+            {flags.get(hd.w) && <p className="mt-0.5 text-caption text-ink-2" lang="nb">⚑ {flags.get(hd.w)!.names.join(', ')} · {dayMonth(flags.get(hd.w)!.date)}</p>}
             {(who.get(hd.w) ?? []).length > 0 && (
-              <p className="mt-1 border-t border-line pt-1 text-[11px] text-ink-3">{(who.get(hd.w) ?? []).slice(0, 5).map((id) => clientById.get(id)?.name).join(', ')}{(who.get(hd.w) ?? []).length > 5 ? ` +${(who.get(hd.w) ?? []).length - 5}` : ''}</p>
+              <p className="mt-1 border-t border-line pt-1 text-caption text-ink-3">{(who.get(hd.w) ?? []).slice(0, 5).map((id) => clientById.get(id)?.name).join(', ')}{(who.get(hd.w) ?? []).length > 5 ? ` +${(who.get(hd.w) ?? []).length - 5}` : ''}</p>
             )}
           </Tip>
         )}
@@ -308,8 +293,8 @@ export function CapacityChart({ season, onPlan }: { season: Season; onPlan?: () 
           <tbody>{data.map((d) => <tr key={d.w}><td>Week {isoWeek(d.w).week}</td><td>{d.h}</td><td>{d.cap}</td><td>{flags.get(d.w)?.names.join(', ') ?? ''}</td></tr>)}</tbody>
         </table></div>
       </div>
-      {unplanned > 0 && onPlan && <p className="mt-2 text-[12px] text-ink-3">{unplanned} client{unplanned === 1 ? ' has' : 's have'} no week yet. <button onClick={onPlan} className="font-medium text-accent hover:underline">Plan them</button></p>}
-    </Card>
+      {unplanned > 0 && onPlan && <p className="mt-2 text-small text-ink-3">{unplanned} client{unplanned === 1 ? ' has' : 's have'} no week yet. <button onClick={onPlan} className="font-medium text-accent hover:underline">Plan them</button></p>}
+    </Panel>
   );
 }
 

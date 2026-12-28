@@ -77,14 +77,14 @@ export function RequestDocumentsDialog({ client, task, open, onOpenChange }: {
     <Dialog open={open} onOpenChange={onOpenChange} title="Request documents" width="max-w-2xl"
       description={<>Ledger writes the email; your own email program sends it.</>}
       footer={<>
-        <Button variant="ghost" className="mr-auto" onClick={copy}><Copy /> Copy text</Button>
+        <Button variant="ghost" className="mr-auto -ml-3" onClick={copy}><Copy /> Copy text</Button>
         <Button disabled={!chosen.length} onClick={() => void record()}>Mark as requested</Button>
         <Button variant="primary" disabled={!chosen.length} onClick={send}><Mail /> Open in email</Button>
       </>}>
       <div className="flex flex-col gap-4">
         <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1 text-[12.5px] font-medium text-ink-2">What’s missing</legend>
-          {docs.length === 0 && <p className="text-[12.5px] text-ink-3">Nothing is outstanding. Add the documents you need on the client’s Documents tab first.</p>}
+          <legend className="mb-1 text-small font-medium text-ink-2">What’s missing</legend>
+          {docs.length === 0 && <p className="text-small text-ink-3">Nothing is outstanding. Add the documents you need on the client’s Documents tab first.</p>}
           {docs.map((d) => (
             <Checkbox key={d.id} checked={picked.has(d.id)} label={d.text}
               description={d.requestedOn ? `Requested ${formatDate(d.requestedOn)}` : undefined}
@@ -106,7 +106,8 @@ export function RequestDocumentsDialog({ client, task, open, onOpenChange }: {
         <Field label="Subject">
           {(p) => <Input {...p} value={mail.subject} onChange={(e) => setEdited({ ...mail, subject: e.target.value })} />}
         </Field>
-        <Field label="Message" hint={edited ? <button type="button" className="text-accent hover:underline" onClick={() => setEdited(null)}>Start over from the template</button> : 'You can change it here or in your email program.'}>
+        <Field label="Message" action={edited && <button type="button" className="font-medium text-accent hover:underline" onClick={() => setEdited(null)}>Start over from the template</button>}
+          hint={edited ? undefined : 'You can change it here or in your email program.'}>
           {(p) => <Textarea {...p} rows={10} value={mail.body} onChange={(e) => setEdited({ ...mail, body: e.target.value })} />}
         </Field>
         <div className="flex flex-col gap-2.5">

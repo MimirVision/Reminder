@@ -13,17 +13,17 @@ const GO: Record<string, { to: string; label: string }> = {
   s: { to: '/settings', label: 'Settings' },
 };
 
-const SECTIONS: { title: string; rows: [string[], string][] }[] = [
+const SECTIONS: { title: string; rows: [string, string[]][] }[] = [
   { title: 'Anywhere', rows: [
-    [[MOD, 'K'], 'Search, jump or create'], [['N'], 'New task'], [['M'], 'New meeting'], [['?'], 'This list'],
-    ...Object.entries(GO).map(([k, v]) => [['G', k.toUpperCase()], `Go to ${v.label}`] as [string[], string]),
+    ['Search, jump or create', [MOD, 'K']], ['New task', ['N']], ['New meeting', ['M']], ['This list', ['?']],
   ] },
   { title: 'In a task list', rows: [
-    [['↑', '↓'], 'Move between tasks (or J / K)'], [['Enter'], 'Open the task'], [['D'], 'Done, or reopen'], [['W'], 'Waiting for client'],
-    [['T'], 'Move to tomorrow'], [['X'], 'Select (Shift for a range)'], [['/'], 'Search the list'],
+    ['Move between tasks', ['↑', '↓', 'or', 'J', 'K']], ['Open the task', ['Enter']], ['Done, or reopen', ['D']], ['Waiting for client', ['W']],
+    ['Move to tomorrow', ['T']], ['Select (with Shift, a range)', ['X']], ['Search the list', ['/']],
   ] },
-  { title: 'Customizing Home', rows: [
-    [['←', '→'], 'Move a widget (from its handle)'], [['Shift', '←→↑↓'], 'Resize it'], [['Delete'], 'Remove it'],
+  { title: 'Go to', rows: Object.entries(GO).map(([k, v]) => [v.label, ['G', k.toUpperCase()]] as [string, string[]]) },
+  { title: 'While customizing Home', rows: [
+    ['Move the widget', ['←', '→', '↑', '↓']], ['Resize it', ['Shift', '←', '→', '↑', '↓']], ['Remove it', ['Delete']],
   ] },
 ];
 
@@ -49,15 +49,16 @@ export function Shortcuts() {
   }, [navigate, ui, repo]);
   return (
     <Dialog open={open} onOpenChange={setOpen} title="Keyboard shortcuts" width="max-w-2xl">
-      <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
-        {SECTIONS.map((s) => (
-          <section key={s.title} className={s.title === 'Anywhere' ? 'sm:row-span-2' : undefined}>
-            <h3 className="mb-2 text-[11.5px] font-medium tracking-wide text-ink-3 uppercase">{s.title}</h3>
-            <dl className="flex flex-col gap-1.5">
-              {s.rows.map(([keys, label]) => (
-                <div key={label} className="flex items-center gap-3 text-[13px]">
-                  <dt className="flex w-24 shrink-0 gap-1">{keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dt>
-                  <dd className="text-ink-2">{label}</dd>
+      {/* Two columns that each fill from the top, so a short section never leaves a hole beside a long one. */}
+      <div className="gap-x-10 sm:columns-2">
+        {[SECTIONS[0], SECTIONS[2], SECTIONS[1], SECTIONS[3]].map((s) => (
+          <section key={s.title} className="mb-6 break-inside-avoid last:mb-0">
+            <h3 className="border-b border-line pb-2 text-small font-semibold">{s.title}</h3>
+            <dl className="divide-y divide-line/70">
+              {s.rows.map(([label, keys]) => (
+                <div key={label} className="flex h-8 items-center justify-between gap-3 text-small">
+                  <dt className="truncate text-ink-2">{label}</dt>
+                  <dd className="flex shrink-0 items-center gap-1">{keys.map((k) => (k === 'or' ? <span key={k} className="px-0.5 text-caption text-ink-3">or</span> : <Kbd key={k} className="pointer-coarse:!inline-flex">{k}</Kbd>))}</dd>
                 </div>
               ))}
             </dl>

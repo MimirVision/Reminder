@@ -92,12 +92,13 @@ test('the weekly review: prompted on Friday afternoon, slipped work moved to Mon
   await prompt.getByRole('button', { name: 'Start review' }).click();
   await expect(page).toHaveURL(/\/review$/);
   await expect(page.getByRole('heading', { name: 'Weekly review', level: 1 })).toBeVisible();
-  await expect(page.getByText(/^Week 51 · 14 Dec – 20 Dec/)).toBeVisible();
+  await expect(page.getByText(/^Week 51 · 14–20 Dec/)).toBeVisible();
 
   const slipped = page.getByRole('list', { name: 'Due this week' });
   const first = slipped.getByRole('listitem').first();
-  const title = (await first.getByRole('button').first().textContent())!.split(' · ')[0];
-  await first.getByRole('button', { name: /^Move .* to Mon 21 Dec$/ }).click();
+  const move = first.getByRole('button', { name: /^Move .* to Mon 21 Dec$/ });
+  const title = (await move.getAttribute('aria-label'))!.replace(/^Move (.*) to Mon 21 Dec$/, '$1');
+  await move.click();
   await expect(page.getByText('Moved to Mon 21 Dec')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Due next week' })).toContainText(title);
 

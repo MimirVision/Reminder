@@ -2,6 +2,7 @@ import { addDays, localISODate, startOfWeek, type ISODate } from './dates';
 import { PRIORITY_RANK } from './labels';
 import type { Client, Occurrence, Priority, TaskStatus, TaskType } from './types';
 import { isOpen, PRIORITIES, TASK_STATUSES, TASK_TYPES } from './types';
+import { compareNames } from './names';
 
 export type DueFilter = 'any' | 'overdue' | 'today' | 'this_week' | 'next_14' | 'later' | 'completed_30';
 export type SortKey = 'due' | 'priority' | 'client' | 'title' | 'completed';
@@ -69,12 +70,12 @@ export function applyFilter(tasks: Occurrence[], f: TaskFilter, today: ISODate, 
 
 export function sortTasks(tasks: Occurrence[], sort: SortKey, clientById: Map<string, Client>): Occurrence[] {
   const name = (o: Occurrence) => clientById.get(o.clientId)?.name ?? '';
-  const byDue = (a: Occurrence, b: Occurrence) => a.dueDate.localeCompare(b.dueDate) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || name(a).localeCompare(name(b)) || a.title.localeCompare(b.title);
+  const byDue = (a: Occurrence, b: Occurrence) => a.dueDate.localeCompare(b.dueDate) || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || compareNames(name(a), name(b)) || compareNames(a.title, b.title);
   const cmp: Record<SortKey, (a: Occurrence, b: Occurrence) => number> = {
     due: byDue,
     priority: (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || byDue(a, b),
-    client: (a, b) => name(a).localeCompare(name(b)) || byDue(a, b),
-    title: (a, b) => a.title.localeCompare(b.title) || byDue(a, b),
+    client: (a, b) => compareNames(name(a), name(b)) || byDue(a, b),
+    title: (a, b) => compareNames(a.title, b.title) || byDue(a, b),
     completed: (a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? '') || byDue(a, b),
   };
   return [...tasks].sort(cmp[sort]);

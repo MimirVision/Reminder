@@ -244,6 +244,9 @@ export function periodText(start: ISODate, end: ISODate, locale = 'en-GB'): stri
   return ys === ye ? `${cap(month(ms, 'short'))}–${month(me, 'short')} ${ys}` : `${cap(month(ms, 'short'))} ${ys} – ${month(me, 'short')} ${ye}`;
 }
 
+/** A period's name without this year in it, for lists: "November", "Week 46", "Sep–Oct". Another year is always said. */
+export const shortPeriod = (label: string, today: ISODate) => (label.includes(' – ') ? label : label.replace(new RegExp(`(\\S),? ${today.slice(0, 4)}$`), '$1'));
+
 /** The period a task is for: its schedule's period, or the one an imported task brought along. Null if neither. */
 export function taskPeriod(o: { periodKey: string | null; periodStart: ISODate | null; periodEnd: ISODate | null }): string | null {
   if (o.periodKey) return periodLabel(o.periodKey);

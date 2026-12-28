@@ -9,11 +9,12 @@ import type { NewMeeting } from '../data/repo';
 import { Button } from '../ui/button';
 import { cn } from '../ui/cn';
 import { DatePicker } from '../ui/datepicker';
-import { Field, Input, Select, Textarea } from '../ui/field';
+import { Field, FieldButton, Input, Select, Textarea } from '../ui/field';
 import { Confirm, Dialog } from '../ui/overlay';
 import { useUI } from './ui-state';
 import { ReminderPicker } from './Notifications';
 import { notifySettings } from '../lib/reminders';
+import { byName } from '../lib/names';
 
 const LENGTHS = [15, 30, 45, 60, 90, 120];
 
@@ -47,7 +48,7 @@ function Editor() {
   useEffect(() => { if (ed.mode === 'edit' && !existing) close(); }, [existing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const errors = meetingErrors(m);
-  const clients = snap.clients.filter((c) => c.status === 'active' || c.id === m.clientId).sort((a, b) => a.name.localeCompare(b.name));
+  const clients = snap.clients.filter((c) => c.status === 'active' || c.id === m.clientId).sort(byName);
   const length = isTime(m.start) && isTime(m.end) ? durationMinutes(m) : 0;
 
   // Moving the start keeps the meeting's length.
@@ -73,9 +74,9 @@ function Editor() {
       <Dialog open onOpenChange={(o) => !o && close()} title={existing ? 'Meeting' : 'New meeting'} width="max-w-xl"
         footer={<>
           {existing && (
-            <div className="mr-auto flex items-center gap-1">
-              <Button variant="ghost" size="sm" className="text-danger" onClick={() => setConfirm(true)}><Trash2 /> Delete</Button>
-              <Button variant="ghost" size="sm" onClick={() => { close(); ui.openNewTask({ clientId: m.clientId ?? undefined, dueDate: m.date, title: `Follow up: ${m.title}` }); }}><ListPlus /> Follow-up task</Button>
+            <div className="mr-auto -ml-3 flex items-center">
+              <Button variant="ghost" className="!text-danger" onClick={() => setConfirm(true)}><Trash2 /> Delete</Button>
+              <Button variant="ghost" onClick={() => { close(); ui.openNewTask({ clientId: m.clientId ?? undefined, dueDate: m.date, title: `Follow up: ${m.title}` }); }}><ListPlus /> Follow-up task</Button>
             </div>
           )}
           <Button onClick={close}>Cancel</Button>
@@ -85,7 +86,7 @@ function Editor() {
           <Field label="Title" error={tried ? errors.title : null}>
             {(p) => <Input {...p} autoFocus={!existing} value={m.title} maxLength={200} placeholder="e.g. Year-end planning call" onChange={(e) => set('title', e.target.value)} />}
           </Field>
-          <Field label="Client" hint="Optional. Leave empty for an internal meeting.">
+          <Field label="Client">
             {(p) => (
               <Select {...p} value={m.clientId ?? ''} onChange={(e) => set('clientId', e.target.value || null)}>
                 <option value="">No client (internal)</option>
@@ -93,39 +94,39 @@ function Editor() {
               </Select>
             )}
           </Field>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_auto_auto]">
-            <Field label="Day">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-[1fr_auto_auto]">
+            <Field label="Day" className="max-sm:col-span-2">
               {(p) => (
                 <DatePicker value={m.date} today={today} onChange={(d) => set('date', d)} trigger={
-                  <button {...p} type="button" className="flex h-8 w-full items-center gap-2 rounded-md border border-line-strong bg-surface px-2.5 text-left text-[13px] hover:bg-hover">
-                    <CalendarDays className="size-4 text-ink-3" /><span className="truncate">{formatDayLong(m.date)}</span>
-                  </button>
+                  <FieldButton {...p} icon={CalendarDays}>{formatDayLong(m.date)}</FieldButton>
                 } />
               )}
             </Field>
             <Field label="Starts" error={tried ? errors.time : null}>
-              {(p) => <Input {...p} type="time" step={300} className="w-28" value={m.start} onChange={(e) => setStart(e.target.value)} />}
+              {(p) => <Input {...p} type="time" step={300} className="num sm:!w-28" value={m.start} onChange={(e) => setStart(e.target.value)} />}
             </Field>
             <Field label="Ends">
-              {(p) => <Input {...p} type="time" step={300} className="w-28" value={m.end} onChange={(e) => set('end', e.target.value)} />}
+              {(p) => <Input {...p} type="time" step={300} className="num sm:!w-28" value={m.end} onChange={(e) => set('end', e.target.value)} />}
             </Field>
           </div>
           <div className="-mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Length">
             {LENGTHS.map((n) => (
-              <button key={n} type="button" aria-pressed={length === n} disabled={!isTime(m.start)}
+              <button key={n} type="button" aria-label={formatDuration(n)} aria-pressed={length === n} disabled={!isTime(m.start)}
                 onClick={() => set('end', fromMinutes(Math.min(toMinutes(m.start) + n, 23 * 60 + 59)))}
-                className={cn('h-6 rounded-md border px-2 text-[12px] transition-colors', length === n ? 'border-accent/50 bg-accent-soft text-accent-ink' : 'border-line text-ink-2 hover:bg-hover')}>
-                {formatDuration(n)}
+                className={cn('num h-6 rounded-md border px-2 text-caption font-medium transition-colors', length === n ? 'border-transparent bg-accent-soft text-accent-ink' : 'border-line text-ink-2 hover:border-line-strong hover:bg-hover hover:text-ink')}>
+                {n === 90 ? '1½ h' : formatDuration(n)}
               </button>
             ))}
           </div>
-          <Field label="Notify me" hint={repo.notify ? undefined : 'Choosing per meeting needs the database update (Settings).'}>
-            {(p) => <ReminderPicker id={p.id} kind="minutes" value={m.notifyMinutes} disabled={!repo.notify} inheritedFrom="Settings"
-              inherited={notifySettings(snap.workspace.settings.notifications).meetingMinutes} onChange={(v) => set('notifyMinutes', v)} />}
-          </Field>
-          <Field label="Where" hint="A room, an address, or Teams/phone.">
-            {(p) => <Input {...p} value={m.location} maxLength={500} placeholder="e.g. Teams" onChange={(e) => set('location', e.target.value)} />}
-          </Field>
+          <div className="grid grid-cols-1 gap-x-3 gap-y-4 sm:grid-cols-2">
+            <Field label="Where">
+              {(p) => <Input {...p} value={m.location} maxLength={500} placeholder="A room, an address or Teams" onChange={(e) => set('location', e.target.value)} />}
+            </Field>
+            <Field label="Notify me" hint={repo.notify ? undefined : 'Choosing per meeting needs the database update (Settings).'}>
+              {(p) => <ReminderPicker id={p.id} kind="minutes" value={m.notifyMinutes} disabled={!repo.notify} inheritedFrom="Settings"
+                inherited={notifySettings(snap.workspace.settings.notifications).meetingMinutes} onChange={(v) => set('notifyMinutes', v)} />}
+            </Field>
+          </div>
           <Field label="Notes">
             {(p) => <Textarea {...p} rows={3} value={m.notes} maxLength={10000} placeholder="Agenda, what to bring, what was agreed…" onChange={(e) => set('notes', e.target.value)} />}
           </Field>

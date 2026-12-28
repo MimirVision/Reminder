@@ -48,7 +48,7 @@ test('rescheduling one occurrence changes only that task, and history records it
   await panel.getByRole('button', { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/ }).first().click();
   await page.getByRole('button', { name: 'In a week' }).click();
   await expect(panel.getByText(/Moved from/)).toBeVisible();
-  await expect(panel.getByText(/The schedule is unchanged/)).toBeVisible();
+  await expect(panel.getByText(/the schedule is unchanged/)).toBeVisible();
   await expect(panel.getByText(/moved from .* to /)).toBeVisible();
   await page.keyboard.press('Escape');
   // No longer overdue.
@@ -90,7 +90,7 @@ test('the calendar and the list show the same tasks, and the keyboard reaches ev
   await page.goto('/calendar');
   await expect(page.getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByRole('radio', { name: 'Week' }).click();
-  await expect(page.getByText(/^Week \d+ ·/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Week \d+ ·/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox', { name: 'Search' }).fill('Nordvik');
   await page.keyboard.press('Enter');
@@ -378,6 +378,30 @@ test('nothing is lost or broken by Escape, odd links or a phone screen', async (
   await page.goto('/tasks');
   const firstTitle = page.locator('tbody tr[data-task]').first().locator('td').nth(2);
   expect((await firstTitle.boundingBox())!.width).toBeGreaterThan(200);
+});
+
+test('on a phone the filters and the date picker come up from the bottom edge, whole', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/tasks');
+  /** Where the panel ends up once it has slid in: from edge to edge, down to the bottom. */
+  const place = async (name: string) => {
+    const box = (await page.getByRole('dialog', { name }).boundingBox())!;
+    return [box.x, box.x + box.width, Math.round(box.y + box.height)];
+  };
+  await page.getByRole('button', { name: 'Client', exact: true }).click();
+  await expect.poll(() => place('Filter by client')).toEqual([0, 390, 844]);
+  await page.getByRole('option', { name: 'Nordvik Snekkeri AS' }).click();
+  await page.getByRole('dialog', { name: 'Filter by client' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('tbody tr[data-task]').first()).toContainText('Nordvik Snekkeri AS');
+
+  await page.getByRole('navigation', { name: 'Tab bar' }).getByRole('button', { name: 'New task' }).click();
+  const due = page.getByRole('dialog', { name: 'New task' }).getByLabel('Due date');
+  const before = await due.textContent();
+  await due.click();
+  await expect.poll(() => place('Choose a date')).toEqual([0, 390, 844]);
+  await page.getByRole('dialog', { name: 'Choose a date' }).getByRole('button', { name: 'In a week' }).click();
+  await expect(page.getByRole('dialog', { name: 'Choose a date' })).toHaveCount(0);
+  await expect(due).not.toHaveText(before!);
 });
 
 test('a schedule can be copied to other clients as separate schedules', async ({ page }) => {

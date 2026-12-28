@@ -13,6 +13,12 @@
   --color-hover: var(--c-hover);
   --color-line: var(--c-line);
   --color-line-strong: var(--c-line-strong);
+  --color-control: var(--c-control);
+  --color-track: var(--c-track);
+  --color-raised: var(--c-raised);
+  --color-band: var(--c-band);
+  --color-well: var(--c-well);
+  --color-scrim: var(--c-scrim);
   --color-ink: var(--c-ink);
   --color-ink-2: var(--c-ink-2);
   --color-ink-3: var(--c-ink-3);
@@ -36,6 +42,25 @@
   --color-side-ink: var(--c-side-ink);
   --color-side-ink-2: var(--c-side-ink-2);
   --color-side-ink-3: var(--c-side-ink-3);
+  /* The accent, light enough for the dark sidebar whichever colour is chosen. */
+  --color-side-accent: color-mix(in oklab, var(--c-accent) 58%, #ffffff);
+
+  /* Type, in one-pixel steps: two sizes side by side always look meant. Eight sizes are all the app uses. */
+  --text-micro: 10.5px;
+  --text-caption: 11.5px;
+  --text-small: 12.5px;
+  --text-body: 13.5px;
+  --text-title: 15px;
+  --text-title--letter-spacing: -0.01em;
+  --text-heading: 18px;
+  --text-heading--line-height: 1.35;
+  --text-heading--letter-spacing: -0.015em;
+  --text-display: 24px;
+  --text-display--line-height: 1.2;
+  --text-display--letter-spacing: -0.02em;
+  --text-hero: 32px;
+  --text-hero--line-height: 1.1;
+  --text-hero--letter-spacing: -0.025em;
 
   --radius-sm: 5px;
   --radius-md: 7px;
@@ -43,9 +68,16 @@
   --radius-xl: 14px;
   --radius-2xl: 16px;
 
-  --shadow-pop: 0 0 0 1px var(--c-line), 0 8px 24px -6px rgb(20 20 30 / 0.14), 0 2px 6px -2px rgb(20 20 30 / 0.08);
-  --shadow-panel: -1px 0 0 var(--c-line), -16px 0 40px -20px rgb(20 20 30 / 0.18);
-  --shadow-soft: 0 1px 2px rgb(20 20 30 / 0.05);
+  /* Height, from a card on the page to a dialog over it. The hairline is part of the shadow, so edges stay crisp. */
+  --shadow-card: 0 1px 2px rgb(24 25 29 / 0.03);
+  --shadow-soft: 0 1px 2px rgb(24 25 29 / 0.07);
+  --shadow-pop: 0 0 0 1px var(--c-line-pop), 0 2px 6px -1px rgb(24 25 29 / 0.08), 0 12px 28px -8px rgb(24 25 29 / 0.18);
+  --shadow-dialog: 0 0 0 1px var(--c-line-pop), 0 8px 20px -6px rgb(24 25 29 / 0.12), 0 32px 64px -16px rgb(24 25 29 / 0.28);
+  --shadow-panel: 0 0 0 1px var(--c-line-pop), -24px 0 56px -28px rgb(24 25 29 / 0.28);
+  /* A filled button: a hint of light along its top edge. */
+  --shadow-fill: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(24 25 29 / 0.16);
+
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   --animate-fade-in: fade-in 140ms ease-out;
   --animate-pop-in: pop-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
@@ -55,6 +87,8 @@
   --animate-fade-out: fade-out 120ms ease-in forwards;
   --animate-pop-out: pop-out 110ms ease-in forwards;
   --animate-slide-out: slide-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  --animate-sheet-in: sheet-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-sheet-out: sheet-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
   /* A page or a widget arriving. */
   --animate-rise-in: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   /* A task ticked off: the circle pops and a ring spreads from it. */
@@ -65,6 +99,8 @@
 @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(0.98) } to { opacity: 1; transform: none } }
 @keyframes slide-in { from { transform: translateX(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes sheet-in { from { transform: translateY(100%) } to { transform: none } }
+@keyframes sheet-out { from { transform: none } to { transform: translateY(100%) } }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
 @keyframes fade-out { from { opacity: 1 } to { opacity: 0 } }
 @keyframes pop-out { from { opacity: 1; transform: none } to { opacity: 0; transform: translateY(2px) scale(0.98) } }
@@ -81,9 +117,20 @@
   --c-hover: #f4f3ef;
   --c-line: #e7e5df;
   --c-line-strong: #d9d7d0;
+  --c-line-pop: rgb(24 25 29 / 0.09);
+  /* The outline of something to tick: strong enough to be seen as a control, not as a hairline. */
+  --c-control: #bebcb4;
+  /* The empty part of a bar or ring, the raised part of a segmented control, and the shade behind a dialog. */
+  --c-track: #ebe9e3;
+  --c-raised: #ffffff;
+  /* The heading of a group inside a list. */
+  --c-band: #faf9f6;
+  /* A column that holds cards. */
+  --c-well: color-mix(in srgb, var(--c-sunken) 75%, var(--c-canvas));
+  --c-scrim: rgb(22 23 28 / 0.32);
   --c-ink: #16171b;
   --c-ink-2: #4e5059;
-  --c-ink-3: #686a73;
+  --c-ink-3: #64666f;
   --c-accent: #2b59e3;
   --c-accent-hover: #1e47c4;
   --c-accent-soft: #eaf0fe;
@@ -111,7 +158,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --c-canvas: #141518; --c-surface: #1c1d21; --c-sunken: #18191c; --c-hover: #24252a; --c-line: #2c2d33; --c-line-strong: #3a3b42;
+    --c-canvas: #141518; --c-surface: #1c1d21; --c-sunken: #18191c; --c-hover: #24252a; --c-line: #2c2d33; --c-line-strong: #3a3b42; --c-line-pop: #34353c; --c-control: #55565f; --c-track: #2d2e35; --c-raised: #33343b; --c-band: #212227; --c-scrim: rgb(5 5 8 / 0.55);
     --c-ink: #ededf0; --c-ink-2: #b6b7be; --c-ink-3: #9294a0; --c-accent: #6f93ff; --c-accent-hover: #86a5ff; --c-accent-soft: #1f2a4a;
     --c-accent-ink: #a9c0ff; --c-on-accent: #0b0c10; --c-danger: #f07a6c; --c-danger-soft: #3a2220; --c-danger-strong: #b8392d; --c-warn: #e6ab55; --c-warn-soft: #36291a; --c-ok: #5fc58a;
     --c-ok-soft: #1c3226; --c-info: #a9c0ff; --c-info-soft: #1f2a4a;
@@ -120,7 +167,7 @@
   }
 }
 :root[data-theme='dark'] {
-  --c-canvas: #141518; --c-surface: #1c1d21; --c-sunken: #18191c; --c-hover: #24252a; --c-line: #2c2d33; --c-line-strong: #3a3b42;
+  --c-canvas: #141518; --c-surface: #1c1d21; --c-sunken: #18191c; --c-hover: #24252a; --c-line: #2c2d33; --c-line-strong: #3a3b42; --c-line-pop: #34353c; --c-control: #55565f; --c-track: #2d2e35; --c-raised: #33343b; --c-band: #212227; --c-scrim: rgb(5 5 8 / 0.55);
     --c-ink: #ededf0; --c-ink-2: #b6b7be; --c-ink-3: #9294a0; --c-accent: #6f93ff; --c-accent-hover: #86a5ff; --c-accent-soft: #1f2a4a;
     --c-accent-ink: #a9c0ff; --c-on-accent: #0b0c10; --c-danger: #f07a6c; --c-danger-soft: #3a2220; --c-danger-strong: #b8392d; --c-warn: #e6ab55; --c-warn-soft: #36291a; --c-ok: #5fc58a;
     --c-ok-soft: #1c3226; --c-info: #a9c0ff; --c-info-soft: #1f2a4a;
@@ -157,6 +204,18 @@
 :root[data-theme='dark'][data-accent='rose'] { --c-accent: #f27aa0; --c-accent-hover: #f693b2; --c-accent-soft: #3e1f2b; --c-accent-ink: #f8a7c0; }
 :root[data-theme='dark'][data-accent='graphite'] { --c-accent: #d8d9de; --c-accent-hover: #ffffff; --c-accent-soft: #2a2b31; --c-accent-ink: #e4e5e9; }
 
+/* Client avatars: eight hues, each mixed into the surface behind it and the ink on it, so one set serves both themes. */
+:root {
+  --av-1: #2f7d68; --av-2: #6a55b8; --av-3: #a5662a; --av-4: #2d74a8; --av-5: #b0445f; --av-6: #66792c; --av-7: #3f5fd0; --av-8: #97539a;
+  --av-ground: 15%; --av-ink: 78%;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --av-ground: 34%; --av-ink: 38%; } }
+:root[data-theme='dark'] { --av-ground: 34%; --av-ink: 38%; }
+@layer components {
+  .avatar { background: color-mix(in oklab, var(--av) var(--av-ground), var(--c-surface)); color: color-mix(in oklab, var(--av) var(--av-ink), var(--c-ink)); }
+  .avatar-dark { background: color-mix(in oklab, var(--av) 58%, #18191d); color: color-mix(in oklab, var(--av) 18%, #ffffff); }
+}
+
 /* Row heights in task lists; compact density fits more on screen. */
 :root { --row-h: 42px; --row-h-stacked: 52px; }
 :root[data-density='compact'] { --row-h: 34px; --row-h-stacked: 44px; }
@@ -174,28 +233,79 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-.tnum { font-variant-numeric: tabular-nums; }
-/* Dates, counts and amounts: a monospace with even figures, so columns of them line up and read as data. */
+/* Dates, counts and amounts: the text face with figures of even width, so columns line up and nothing jumps as it counts. */
+.num, .tnum { font-variant-numeric: tabular-nums; }
 @layer components {
-  .num { font-family: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 0.94em; letter-spacing: -0.01em; }
+  /* What is typed exactly as shown (@client, a file name): the only text in the code font. */
+  .code { font-family: var(--font-mono); font-size: 0.93em; letter-spacing: -0.01em; }
 }
 
-:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 4px; }
-input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+/* The ring follows the control's own corners. In the base layer, so a component that shows focus its own way (a row, a
+   menu item, a dialog) can say so. */
+@layer base {
+  :focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+  /* Text that doesn't fit ends in "…" until the field is used, instead of in half a letter. */
+  input { text-overflow: ellipsis; }
+}
 
-::selection { background: var(--c-accent-soft); }
+::selection { background: color-mix(in oklab, var(--c-accent) 22%, transparent); }
 
-/* Native checkboxes, radios and sliders take the accent, so they match the rest of the app in both themes. */
-input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--c-accent); }
-
-/* Checkboxes show where the keyboard is, like every other control. */
-input[type='checkbox']:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+/* Radios and sliders take the accent; tick boxes are drawn, so they look the same in every browser and in both themes. */
+input[type='radio'], input[type='range'] { accent-color: var(--c-accent); }
+@layer base {
+  input[type='checkbox'] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    margin: 0;
+    border: 1.5px solid var(--c-control);
+    border-radius: 5px;
+    background: var(--c-surface);
+    cursor: pointer;
+    transition: background-color 120ms, border-color 120ms, opacity 120ms;
+  }
+  input[type='checkbox']::before {
+    content: '';
+    display: block;
+    width: 9px;
+    height: 9px;
+    background: var(--c-on-accent);
+    clip-path: polygon(12% 47%, 0 60%, 39% 98%, 100% 20%, 87% 8%, 38% 72%);
+    transform: scale(0);
+    transition: transform 140ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  input[type='checkbox']:hover:not(:disabled) { border-color: var(--c-ink-3); }
+  input[type='checkbox']:checked, input[type='checkbox']:indeterminate { background: var(--c-accent); border-color: var(--c-accent); }
+  input[type='checkbox']:checked:hover:not(:disabled) { background: var(--c-accent-hover); border-color: var(--c-accent-hover); }
+  input[type='checkbox']:checked::before { transform: scale(1); }
+  input[type='checkbox']:indeterminate::before { clip-path: inset(38% 4% 38% 4% round 1px); transform: scale(1); }
+  input[type='checkbox']:disabled { opacity: 0.5; cursor: default; }
+  /* A switch: a setting that is on or off from the moment it is touched, not a choice in a form. */
+  input[type='checkbox'].switch { position: relative; width: 36px; height: 21px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--c-control) 72%, var(--c-ink-3)); transition: background-color 160ms, opacity 120ms; }
+  input[type='checkbox'].switch::before { position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 999px; background: var(--c-surface); clip-path: none; transform: none; box-shadow: 0 1px 2px rgb(24 25 29 / 0.25); transition: translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  input[type='checkbox'].switch:hover:not(:disabled) { background: var(--c-ink-3); }
+  input[type='checkbox'].switch:checked { background: var(--c-accent); }
+  input[type='checkbox'].switch:checked:hover:not(:disabled) { background: var(--c-accent-hover); }
+  input[type='checkbox'].switch:checked::before { translate: 15px 0; transform: none; background: var(--c-on-accent); }
+}
+/* These are drawn without a border that could change colour, so they keep the ring. */
+@layer base {
+  input:is([type='checkbox'], [type='radio'], [type='range']):focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+}
+@media (forced-colors: active) {
+  input[type='checkbox'] { appearance: auto; }
+  input[type='checkbox']::before { display: none; }
+}
 
 /* Quiet scrollbars that match the surfaces. */
 * { scrollbar-width: thin; scrollbar-color: var(--c-line-strong) transparent; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 }
 
 /* Skeleton shimmer. */
@@ -208,8 +318,9 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--c-accent); outli
  * Their text stays on one line, so a hidden cell can't make its row tall.
  */
 @media (width < 40rem) { .col-sm { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
-@media (width < 48rem) { .col-md { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
-@media (width < 64rem) { .col-lg { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
+/* By the width of the table itself: beside the sidebar there is less room than the screen suggests. */
+@container (width < 42rem) { .col-mid { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
+@container (width < 60rem) { .col-wide { width: 0 !important; padding: 0 !important; overflow: hidden; visibility: hidden; white-space: nowrap; } }
 
 /* Printing (the year-end season, a client): the page itself on white, without the app around it. */
 @media print {

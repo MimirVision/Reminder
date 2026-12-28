@@ -1,7 +1,7 @@
 // Copies a recurring schedule to other clients: the same work, rhythm, due-date rule, lead time and checklist, as a
 // separate schedule for each. The copies are independent; changing one later changes only that one.
 import { useMemo, useState } from 'react';
-import { Copy } from 'lucide-react';
+import { AlertTriangle, Copy } from 'lucide-react';
 import { useStore } from '../data/store';
 import type { NewSchedule } from '../data/repo';
 import { formatDate } from '../lib/format';
@@ -61,14 +61,14 @@ export function CopyScheduleDialog({ schedule, open, onOpenChange, onDone }: {
         <ClientsPicker selected={selected} onChange={setSelected} exclude={[schedule.clientId]}
           onGroup={(g) => setSelected((cur) => cur.filter((id) => !(similar.has(id) && g.ids.includes(id))))}
           hint={(id) => (similar.has(id) ? 'has one already' : null)} />
-        <ul className="list-disc pl-5 text-[12.5px] text-ink-3">
+        <ul className="list-disc pl-5 text-small text-ink-3">
           <li>Copied: the title, type, checklist, due-date rule, how early tasks are created, notifications, and priority{schedule.endDate && schedule.endDate > today ? `, and the end date (${formatDate(schedule.endDate)})` : ''}.</li>
           <li>Each copy starts from the current period: tasks for earlier periods aren’t created.</li>
           <li>The copies are separate schedules. Changing one later changes only that one; {clientById.get(schedule.clientId)?.name ?? 'this client'}’s stays as it is.</li>
         </ul>
         {doubles > 0 && (
-          <p className="rounded-lg bg-warn-soft px-3 py-2 text-[12.5px] text-warn">
-            {doubles} of the ticked clients already {doubles === 1 ? 'has' : 'have'} a “{schedule.title}” schedule with the same rhythm. They would get a second one.
+          <p className="flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2.5 text-small text-warn">
+            <AlertTriangle className="mt-px size-4 shrink-0" /> {doubles} of the ticked clients already {doubles === 1 ? 'has' : 'have'} a “{schedule.title}” schedule with the same rhythm. They would get a second one.
           </p>
         )}
       </div>

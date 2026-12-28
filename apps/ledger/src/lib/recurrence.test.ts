@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, addMonths, isoWeek, monthGrid, todayIn, weekday } from './dates';
-import { describeDueRule, dueDateFor, listPeriods, periodContaining, periodLabel, upcomingPeriods, validateRecurrence } from './recurrence';
+import { describeDueRule, dueDateFor, listPeriods, periodContaining, periodLabel, shortPeriod, upcomingPeriods, validateRecurrence } from './recurrence';
 import type { Recurrence } from './types';
 
 const rec = (r: Partial<Recurrence>): Recurrence => ({
@@ -117,6 +117,14 @@ describe('periods', () => {
     expect(describeDueRule({ kind: 'month_offset', from: 'end', months: 1, day: 10, adjust: 'next_business_day' }))
       .toBe('10th of the month after the period, next business day if a weekend or holiday');
     expect(describeDueRule({ kind: 'days_after_end', days: 14 })).toBe('14 days after the period ends');
+  });
+});
+
+describe('short period names', () => {
+  it('leaves this year out, and always says another', () => {
+    const short = (l: string) => shortPeriod(l, '2026-12-28');
+    expect(['November 2026', 'Week 46, 2026', 'Sep–Oct 2026', 'Q3 2026'].map(short)).toEqual(['November', 'Week 46', 'Sep–Oct', 'Q3']);
+    expect(['November 2025', 'Week 1, 2027', '2026', 'FY 2026/27', 'Dec 2025 – Jan 2026'].map(short)).toEqual(['November 2025', 'Week 1, 2027', '2026', 'FY 2026/27', 'Dec 2025 – Jan 2026']);
   });
 });
 

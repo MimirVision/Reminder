@@ -9,6 +9,7 @@ import { endOfMonth, fromParts, isISODate, type ISODate } from './dates';
 import { linkByDeadline } from './chains';
 import { isSheetDate, serialToDate, type Cell } from './sheet';
 import { isOpen, type Client, type Occurrence, type Priority, type TaskStatus, type TaskType } from './types';
+import { byName } from './names';
 
 export type Field = 'title' | 'client' | 'reference' | 'due' | 'period' | 'status' | 'description' | 'type' | 'priority' | 'tags';
 
@@ -287,7 +288,7 @@ export function readRows(rows: Cell[][], headerRow: number, m: Mapping, clients:
       priority: parsePriority(cellText(get(r, 'priority'))), tags: [...new Set([...tags, ...(assignment ? [`oppdrag:${assignment.toLowerCase()}`] : [])])],
     });
   }
-  const list = [...fileClients.values()].sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+  const list = [...fileClients.values()].sort(byName);
   return { rows: out, skipped, clients: list, unknownStatuses: [...unknown] };
 }
 
