@@ -123,8 +123,8 @@ function Countdown({ s, today, onPick }: { s: DeadlineSummary; today: ISODate; o
   );
 }
 
-/** Where the line runs, from the top of the road. */
-const AXIS = 98;
+/** How high the road is (two steps' words under it, then the mark for today), and where the line runs from its top. */
+const ROAD = 170, AXIS = 98;
 
 /** The season from December to the end of November, with each step where its date falls. */
 export function Road({ season, onPick, clientName }: { season: Season; onPick: (key: MilestoneKey) => void; clientName: (id: string) => string }) {
@@ -157,7 +157,7 @@ export function Road({ season, onPick, clientName }: { season: Season; onPick: (
   return (
     <Panel title="The season" flush actions={<span className="text-small text-ink-3">December {year} to November {year + 1}</span>}>
       <div ref={box} className="relative overflow-x-auto px-[18px] pt-3 pb-4">
-        <div className="relative h-[164px] min-w-[820px]">
+        <div className="relative min-w-[820px]" style={{ height: ROAD }}>
           {months.map((m, i) => (
             <span key={m} className={cn('absolute inset-y-0 border-l pl-2 text-caption text-ink-3', i === 0 ? 'border-transparent !pl-0' : 'border-line/80')} style={{ left: at(m) }}>{formatMonth(m).slice(0, 3)}</span>
           ))}
@@ -166,7 +166,7 @@ export function Road({ season, onPick, clientName }: { season: Season; onPick: (
           <span title={`Closing the books: ${dayMonth(closingFrom)} to ${dayMonth(closingTo)}`} className="absolute h-3 rounded-full bg-accent/15" style={{ top: AXIS - 6, left: at(closingFrom), width: `calc(${at(closingTo)} - ${at(closingFrom)})` }} />
           {today > start && <span className="absolute left-0 h-[3px] rounded-full bg-accent/55" style={{ top: AXIS - 1.5, width: at(today) }} />}
           {inSeason && (
-            <span className="absolute top-0 bottom-0 w-px bg-accent" style={{ left: at(today) }}>
+            <span className="absolute top-5 bottom-0 w-px bg-accent" style={{ left: at(today) }}>
               <span className={cn('absolute bottom-0 rounded-full bg-accent px-1.5 py-px text-micro font-medium text-on-accent', share(today) > 90 ? 'right-1' : 'left-1')}>Today</span>
             </span>
           )}
@@ -178,12 +178,12 @@ export function Road({ season, onPick, clientName }: { season: Season; onPick: (
             const edge = share(g.date) < 5 ? 'start' : share(g.date) > 93 ? 'end' : 'mid';
             return (
               <div key={g.date} className="absolute" style={{
-                left: at(g.date), ...(up ? { bottom: 164 - AXIS - 7 } : { top: AXIS - 7 }),
+                left: at(g.date), ...(up ? { bottom: ROAD - AXIS - 7 } : { top: AXIS - 7 }),
                 transform: `translateX(${edge === 'start' ? '-7px' : edge === 'end' ? 'calc(-100% + 7px)' : '-50%'})`,
               }}>
                 <Popover label={g.items.map((s) => s.def.short).join(', ')} align="center" trigger={
                   <button className={cn('group flex rounded-md', up ? 'flex-col' : 'flex-col-reverse', edge === 'start' ? 'items-start' : edge === 'end' ? 'items-end' : 'items-center')}>
-                    <span className={cn('flex flex-col gap-px leading-tight', edge === 'start' ? 'items-start' : edge === 'end' ? 'items-end' : 'items-center')}>
+                    <span className={cn('-mx-1 flex flex-col gap-px bg-surface px-1 leading-tight', edge === 'start' ? 'items-start' : edge === 'end' ? 'items-end' : 'items-center')}>
                       {g.items.map((s) => (
                         <span key={s.key} className={cn('text-caption font-medium whitespace-nowrap group-hover:text-ink', s.done === s.total ? 'text-ok' : s.overdue ? 'text-danger' : 'text-ink-2')}>
                           <span lang="nb">{s.def.short}</span> <span className="num font-normal text-ink-3">{s.done}/{s.total}</span>
